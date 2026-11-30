@@ -1,6 +1,7 @@
 import {
   Alert,
   Button,
+  Checkbox,
   Group,
   NumberInput,
   SegmentedControl,
@@ -120,7 +121,7 @@ const columns: DataTableColumn<GoodsReceipt>[] = [
     render: (row) =>
       row.irsaliye_no
         ? `${row.irsaliye_no}${row.irsaliye_date ? ` · ${formatDate(row.irsaliye_date)}` : ''}`
-        : '-',
+        : 'İrsaliyesiz',
   },
   { key: 'lines', header: 'Satır', align: 'right', render: (row) => row.lines.length },
   {
@@ -252,6 +253,9 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
   const [pieces, setPieces] = useState<Record<number, PieceDraft[]>>({});
   const [irsaliyeNo, setIrsaliyeNo] = useState('');
   const [irsaliyeDate, setIrsaliyeDate] = useState(today);
+  // Material that came without an irsaliye (handed over, the irsaliye to
+  // follow…): no number, and the note says why.
+  const [noIrsaliye, setNoIrsaliye] = useState(false);
   const [note, setNote] = useState('');
   // The receipt's new plate sheets and their codes, shown once it is saved.
   const [coded, setCoded] = useState<{ number: string; sheets: CodedSheet[] } | null>(null);
@@ -273,8 +277,13 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
       notify.warning('Sipariş seçin');
       return;
     }
-    if (!irsaliyeNo.trim()) {
-      notify.warning('İrsaliye numarasını girin');
+    if (noIrsaliye) {
+      if (!note.trim()) {
+        notify.warning('İrsaliye neden yok? Nedenini nota yazın');
+        return;
+      }
+    } else if (!irsaliyeNo.trim()) {
+      notify.warning('İrsaliye numarasını girin (irsaliye yoksa "İrsaliye yok" işaretleyin)');
       return;
     }
     const picked = lines.data
@@ -313,9 +322,9 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
     try {
       const receipt = await create.mutateAsync({
         purchase_order: orderId,
-        irsaliye_no: irsaliyeNo.trim(),
-        irsaliye_date: irsaliyeDate || null,
-        note,
+        irsaliye_no: noIrsaliye ? '' : irsaliyeNo.trim(),
+        irsaliye_date: noIrsaliye ? null : irsaliyeDate || null,
+        note: note.trim(),
         lines: picked.map((r) => ({
           po_line: r.line.po_line,
           quantity: String(r.qty),
@@ -378,17 +387,25 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
         <Group grow align="flex-start">
           <TextInput
             label="İrsaliye No"
-            withAsterisk
-            value={irsaliyeNo}
+            withAsterisk={!noIrsaliye}
+            disabled={noIrsaliye}
+            value={noIrsaliye ? '' : irsaliyeNo}
             onChange={(e) => setIrsaliyeNo(e.currentTarget.value)}
           />
           <TextInput
             label="İrsaliye Tarihi"
             type="date"
-            value={irsaliyeDate}
+            disabled={noIrsaliye}
+            value={noIrsaliye ? '' : irsaliyeDate}
             onChange={(e) => setIrsaliyeDate(e.currentTarget.value)}
           />
         </Group>
+        <Checkbox
+          label="İrsaliye yok"
+          description="Malzeme irsaliyesiz geldiyse işaretleyin; nedenini nota yazın."
+          checked={noIrsaliye}
+          onChange={(e) => setNoIrsaliye(e.currentTarget.checked)}
+        />
         {lines.data ? (
           <>
             {receivable === 0 ? (
@@ -409,7 +426,13 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
             Sipariş satırları yükleniyor…
           </Text>
         ) : null}
-        <Textarea label="Not" value={note} onChange={(e) => setNote(e.currentTarget.value)} />
+        <Textarea
+          label={noIrsaliye ? 'Not (irsaliye neden yok?)' : 'Not'}
+          withAsterisk={noIrsaliye}
+          placeholder={noIrsaliye ? 'Örn. elden teslim, irsaliye sonra gelecek' : undefined}
+          value={note}
+          onChange={(e) => setNote(e.currentTarget.value)}
+        />
       </Stack>
     </FormModal>
   );
@@ -504,7 +527,7 @@ function ReceiptDetail({ receipt, onClose }: { receipt: GoodsReceipt; onClose: (
                 {receipt.supplier_name}
               </Text>
               <Text size="sm">
-                <strong>İrsaliye:</strong> {receipt.irsaliye_no || '-'}
+                <strong>İrsaliye:</strong> {receipt.irsaliye_no || 'İrsaliyesiz'}
                 {receipt.irsaliye_date ? ` · ${formatDate(receipt.irsaliye_date)}` : ''}
               </Text>
               <Text size="sm">
