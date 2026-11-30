@@ -358,7 +358,9 @@ it('receives a purchase order with the irsaliye, line by line', async () => {
 
   // No irsaliye number, no receipt.
   fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve İşle' }));
-  expect(notify.warning).toHaveBeenCalledWith('İrsaliye numarasını girin');
+  expect(notify.warning).toHaveBeenCalledWith(
+    'İrsaliye numarasını girin (irsaliye yoksa "İrsaliye yok" işaretleyin)',
+  );
 
   fireEvent.change(within(dialog).getByLabelText(/İrsaliye No/), { target: { value: 'IRS-77' } });
   fireEvent.change(within(dialog).getByLabelText('Bu teslimat 0018 0012 0040 000 001'), {
@@ -377,6 +379,43 @@ it('receives a purchase order with the irsaliye, line by line', async () => {
       { po_line: 301, quantity: '4' },
       { po_line: 302, quantity: '20' },
     ],
+  });
+});
+
+it('receives without an irsaliye when ticked, with the reason in the note', async () => {
+  renderPage('/warehouse/goods-receipts?view=kabuller');
+  fireEvent.click(await screen.findByRole('button', { name: 'Yeni Mal Kabul' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Yeni Mal Kabul' });
+
+  const order = within(dialog).getByLabelText(/Sipariş/);
+  order.focus();
+  fireEvent.change(order, { target: { value: 'Tedarik' } });
+  fireEvent.click(await screen.findByRole('option', { name: /#41 · Tedarikçi A/, hidden: true }));
+  await within(dialog).findByText('Planlama kalemi yok');
+
+  // Ticked: the number is off, and the note (why) is asked for instead.
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: /İrsaliye yok/ }));
+  expect(within(dialog).getByLabelText(/İrsaliye No/)).toBeDisabled();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve İşle' }));
+  expect(notify.warning).toHaveBeenCalledWith('İrsaliye neden yok? Nedenini nota yazın');
+  expect(
+    calls().some((c) => c.method === 'POST' && c.url.pathname === '/warehouse/goods-receipts/'),
+  ).toBe(false);
+
+  fireEvent.change(within(dialog).getByLabelText(/irsaliye neden yok/), {
+    target: { value: 'Elden teslim, irsaliye sonra gelecek' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve İşle' }));
+  await waitFor(() => expect(notify.success).toHaveBeenCalledWith('MK-2026-0002 işlendi'));
+
+  const create = calls().find(
+    (c) => c.method === 'POST' && c.url.pathname === '/warehouse/goods-receipts/',
+  )!;
+  expect(create.body).toMatchObject({
+    purchase_order: 41,
+    irsaliye_no: '',
+    irsaliye_date: null,
+    note: 'Elden teslim, irsaliye sonra gelecek',
   });
 });
 
