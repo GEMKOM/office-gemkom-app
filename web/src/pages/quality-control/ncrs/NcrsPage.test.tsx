@@ -273,6 +273,71 @@ it('the assigned group submits a draft with root cause, corrective action and di
   });
 });
 
+it('a responsible person from another group fills in and submits from ?ncr=', async () => {
+  // Gürol on NCR-2026-0174: group is Satın Alma, he is in İmalat but listed
+  // under "Sorumlu Kişiler".
+  const responsible: AuthUser = {
+    id: 9,
+    username: 'imalat',
+    user_groups: ['imalat'],
+    user_group_ids: [4],
+  };
+  useAuthMock.mockReturnValue({
+    user: responsible,
+    isAdmin: false,
+    isImpersonating: false,
+    permissionsVersion: 0,
+  });
+  fetchMock.mockImplementation((url, init) => {
+    const { pathname } = new URL(String(url));
+    if ((init?.method ?? 'GET') === 'GET' && pathname === '/quality-control/ncrs/1/')
+      return json({
+        ...NCRS[0],
+        assigned_members: [9],
+        assigned_members_data: [{ id: 9, name: 'Gürol Özden' }],
+        approval_history: [],
+      });
+    return defaultBackend(url, init);
+  });
+  renderPage('/quality-control/ncrs/?ncr=NCR-2026-0001');
+  expect(await screen.findByText('Uygunsuzluk Raporu')).toBeInTheDocument();
+  const footer = screen.getByRole('button', { name: 'Yazdır' }).parentElement!;
+  fireEvent.click(within(footer).getByRole('button', { name: 'Onaya Gönder' }));
+  const dialog = await screen.findByRole('dialog', { name: 'NCR-2026-0001 · Onaya Gönder' });
+  fireEvent.change(within(dialog).getByLabelText(/Uygunsuzluk neden oluştu/), {
+    target: { value: 'Yanlış malzeme geldi' },
+  });
+  fireEvent.change(within(dialog).getByLabelText(/Tekrarlanmaması için/), {
+    target: { value: 'Giriş kontrolü' },
+  });
+  fireEvent.click(within(dialog).getByLabelText('Yeniden İşleme'));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Onaya Gönder' }));
+
+  await waitFor(() => expect(notify.success).toHaveBeenCalledWith('NCR başarıyla gönderildi'));
+  expect(notify.warning).not.toHaveBeenCalled();
+  const post = calls().find((c) => c.method === 'POST')!;
+  expect(post.url.pathname).toBe('/quality-control/ncrs/1/submit/');
+});
+
+it('a user outside the group who is not responsible gets no submit button', async () => {
+  const outsider: AuthUser = {
+    id: 10,
+    username: 'baska',
+    user_groups: ['imalat'],
+    user_group_ids: [4],
+  };
+  useAuthMock.mockReturnValue({
+    user: outsider,
+    isAdmin: false,
+    isImpersonating: false,
+    permissionsVersion: 0,
+  });
+  renderPage('/quality-control/ncrs/?ncr=NCR-2026-0001');
+  expect(await screen.findByText('Uygunsuzluk Raporu')).toBeInTheDocument();
+  const footer = screen.getByRole('button', { name: 'Yazdır' }).parentElement!;
+  expect(within(footer).queryByRole('button', { name: 'Onaya Gönder' })).toBeNull();
+});
+
 it('the create form asks for the required fields', async () => {
   renderPage();
   await screen.findByText('2026-0001');
