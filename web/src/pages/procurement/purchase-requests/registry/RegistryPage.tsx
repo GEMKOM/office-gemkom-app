@@ -46,6 +46,7 @@ import {
 // Port of procurement/purchase-requests/registry/registry.js.
 
 const EMPTY: PurchaseRequestRow[] = [];
+const REVISABLE_STATUSES = new Set(['submitted', 'approved', 'rejected', 'cancelled']);
 
 /** Legacy canWriteProcurement. */
 export function canWriteProcurement(): boolean {
@@ -160,9 +161,13 @@ export function RegistryPage() {
 
   const revise = useCallback(
     async (row: PurchaseRequestRow) => {
+      const label = row.request_number || row.id;
       const ok = await confirm({
         title: 'Revize Et',
-        message: `"${row.request_number || row.id}" numaralı talebi revize etmek istediğinize emin misiniz? Talep iptal edilecektir ve talebin bir kopyası taslaklara kaydedilecektir.`,
+        message:
+          row.status === 'cancelled'
+            ? `"${label}" numaralı talep iptal edilmiş. Revize etmek istediğinize emin misiniz? Talep iptal olarak kalacaktır ve talebin bir kopyası taslaklara kaydedilecektir.`
+            : `"${label}" numaralı talebi revize etmek istediğinize emin misiniz? Talep iptal edilecektir ve talebin bir kopyası taslaklara kaydedilecektir.`,
         confirmLabel: 'Revize Et',
         cancelLabel: 'İptal',
       });
@@ -308,7 +313,9 @@ export function RegistryPage() {
           label: 'Revize Et',
           icon: 'fas fa-edit',
           color: 'warning',
-          hidden: row.status === 'cancelled',
+          // The statuses the backend's revise accepts; a cancelled request (e.g. its
+          // order was deleted) is revised into a new draft and stays cancelled.
+          hidden: !REVISABLE_STATUSES.has(String(row.status)),
           onClick: (r) => void revise(r),
         },
       ];

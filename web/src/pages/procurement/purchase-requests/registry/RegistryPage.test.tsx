@@ -102,9 +102,11 @@ describe('RegistryPage', () => {
     expect(within(row1).getByRole('link', { name: /PLR-7/ })).toHaveAttribute('href', '/planning/department-requests/?talep=PLR-7');
     expect(within(row1).getByRole('link', { name: /44/ })).toHaveAttribute('href', '/finance/purchase-orders/?order=44');
     const row2 = screen.getByText('Rulman').closest('tr')!;
-    expect(within(row2).queryByRole('button', { name: 'Revize Et' })).toBeNull();
+    expect(within(row2).getByRole('button', { name: 'Revize Et' })).toBeInTheDocument();
     const row3 = screen.getByText('Cıvata').closest('tr')!;
     expect(within(row3).getByRole('button', { name: 'Değerlendirildi' })).toBeInTheDocument();
+    // Not a status the backend revises.
+    expect(within(row3).queryByRole('button', { name: 'Revize Et' })).toBeNull();
   });
 
   it('reads filters from the URL and Temizle shows every user', async () => {
@@ -186,8 +188,22 @@ describe('RegistryPage', () => {
     const row = (await screen.findByText('Konveyör')).closest('tr')!;
     fireEvent.click(within(row).getByRole('button', { name: 'Revize Et' }));
     const confirmDialog = await screen.findByRole('dialog', { name: 'Revize Et' });
+    expect(confirmDialog).toHaveTextContent('Talep iptal edilecektir');
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Revize Et' }));
     await waitFor(() => expect(callsTo('/procurement/purchase-requests/1/revise/', 'POST')).toHaveLength(1));
+    expect(notify.success).toHaveBeenCalledWith('Talep başarıyla revize edildi');
+  });
+
+  it('revises a cancelled request (e.g. its order was deleted) into a draft', async () => {
+    renderPage();
+    const row = (await screen.findByText('Rulman')).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Revize Et' }));
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Revize Et' });
+    expect(confirmDialog).toHaveTextContent(
+      '"SAT-2" numaralı talep iptal edilmiş. Revize etmek istediğinize emin misiniz? Talep iptal olarak kalacaktır ve talebin bir kopyası taslaklara kaydedilecektir.',
+    );
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Revize Et' }));
+    await waitFor(() => expect(callsTo('/procurement/purchase-requests/2/revise/', 'POST')).toHaveLength(1));
     expect(notify.success).toHaveBeenCalledWith('Talep başarıyla revize edildi');
   });
 });
