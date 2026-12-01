@@ -7,6 +7,7 @@ import {
   cancelPurchaseRequest,
   invalidatePurchaseRequests,
   purchaseRequestListQueryOptions,
+  purchaseRequestSuppliersQueryOptions,
   revisePurchaseRequest,
   statusChoicesQueryOptions,
   type PurchaseRequestDetail,
@@ -31,7 +32,10 @@ import { RequestDetailsModal } from '../shared/RequestDetailsModal';
 import { useTalepDeepLink } from '../shared/useTalepDeepLink';
 import { EvaluationModal } from './EvaluationModal';
 import {
+  applyWithSearchScope,
+  CLEARED_FILTERS,
   FALLBACK_STATUSES,
+  listSummary,
   PROCUREMENT_TEAM_GROUP,
   registryCounts,
   registryParams,
@@ -52,12 +56,10 @@ export function RegistryPage() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   // The registry opens on the current user's requests (legacy default).
+  const defaultRequestor = user?.id ? String(user.id) : '';
   const { values, apply } = useUrlFilters<RegistryFilters>({
-    request_number: '',
-    requestor: user?.id ? String(user.id) : '',
-    status: '',
-    priority: '',
-    created_at__gte: '',
+    ...CLEARED_FILTERS,
+    requestor: defaultRequestor,
     page: '1',
     page_size: '20',
   });
@@ -82,6 +84,7 @@ export function RegistryPage() {
 
   const users = useUsers({ group: PROCUREMENT_TEAM_GROUP });
   const statuses = useQuery(statusChoicesQueryOptions());
+  const suppliers = useQuery(purchaseRequestSuppliersQueryOptions());
   const deepLink = useTalepDeepLink((talep, hadResults) =>
     hadResults
       ? `API arama hatası: ${talep} için tam eşleşme bulunamadı`
@@ -94,10 +97,28 @@ export function RegistryPage() {
   const filters = useMemo<FilterConfig<keyof RegistryFilters>[]>(
     () => [
       {
-        key: 'request_number',
+        key: 'q',
         type: 'text',
-        label: 'Talep No',
-        placeholder: 'Talep numarası girin...',
+        label: 'Arama',
+        placeholder: 'Talep no, başlık, tedarikçi, malzeme, iş emri…',
+      },
+      {
+        key: 'supplier',
+        type: 'select',
+        label: 'Tedarikçi',
+        placeholder: 'Tümü',
+        searchable: true,
+        options: (suppliers.data ?? []).map((s) => ({
+          value: String(s.id),
+          label: `${s.name} (${s.count})`,
+        })),
+      },
+      {
+        key: 'job_no',
+        type: 'text',
+        label: 'İş Emri',
+        placeholder: 'İş emri no',
+        suggestions: 'jobOrders',
       },
       {
         key: 'requestor',
@@ -132,9 +153,9 @@ export function RegistryPage() {
           { value: 'critical', label: 'Kritik' },
         ],
       },
-      { key: 'created_at__gte', type: 'date', label: 'Oluşturulma Tarihi' },
+      { key: 'created', type: 'dateRange', label: 'Oluşturulma Tarihi' },
     ],
-    [users.data, statuses.data, statuses.isError, user],
+    [users.data, statuses.data, statuses.isError, suppliers.data, user],
   );
 
   const revise = useCallback(
@@ -182,6 +203,21 @@ export function RegistryPage() {
   const columns = useMemo<DataTableColumn<PurchaseRequestRow>[]>(
     () => [
       ...baseColumns({ truncateDescription: true }),
+      {
+        key: 'supplier_names',
+        header: 'Tedarikçi',
+        sortable: false,
+        maxWidth: 'clamp(160px, 16vw, 260px)',
+        cellTitle: (row) => (row.supplier_names ?? []).join(', '),
+        render: (row) => listSummary(row.supplier_names),
+      },
+      {
+        key: 'job_nos',
+        header: 'İş Emri',
+        sortable: false,
+        cellTitle: (row) => (row.job_nos ?? []).join(', '),
+        render: (row) => <span style={{ whiteSpace: 'nowrap' }}>{listSummary(row.job_nos)}</span>,
+      },
       {
         key: 'planning_request_keys',
         header: 'Planlama Talepleri',
@@ -313,21 +349,15 @@ export function RegistryPage() {
             inline
             filters={filters}
             values={values}
-            onApply={(next) => apply({ ...next, page: '1' })}
-            onClear={() =>
-              apply({
-                request_number: '',
-                requestor: '',
-                status: '',
-                priority: '',
-                created_at__gte: '',
-                page: '1',
-              })
+            onApply={(next) =>
+              apply({ ...applyWithSearchScope(values, next, defaultRequestor), page: '1' })
             }
+            onClear={() => apply({ ...CLEARED_FILTERS, page: '1' })}
           />
         }
         data={list.isError ? EMPTY : rows}
         columns={columns}
+        columnsKey="procurement-purchase-request-registry"
         getRowId={(row) => String(row.id)}
         loading={list.isFetching}
         sortable
