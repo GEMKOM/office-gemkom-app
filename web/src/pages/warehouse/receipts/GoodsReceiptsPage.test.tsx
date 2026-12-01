@@ -232,6 +232,30 @@ beforeEach(() => {
     if (method === 'POST' && u.pathname === '/warehouse/goods-receipts/') {
       return json(plateOrder ? PLATE_RECEIPT : RECEIPT, 201);
     }
+    if (method === 'POST' && u.pathname === '/warehouse/goods-receipts/close-line/') {
+      return json({ po_line: 302, closed_at: '2026-12-01T09:00:00Z', close_reason: 'x' });
+    }
+    if (method === 'POST' && u.pathname === '/warehouse/goods-receipts/reopen-line/') {
+      return json({ po_line: 302, closed_at: null, close_reason: '' });
+    }
+    if (
+      u.pathname === '/warehouse/goods-receipts/pending-lines/' &&
+      u.searchParams.get('closed') === 'true'
+    ) {
+      return json({
+        count: 1,
+        overdue_count: 0,
+        suppliers: [{ id: 7, name: 'Tedarikçi A', lines: 1 }],
+        results: [
+          {
+            ...PENDING[1],
+            closed_at: '2026-12-01T09:00:00Z',
+            closed_by: 'Depo Sorumlusu',
+            close_reason: 'Mal Kabul öncesi teslim alındı',
+          },
+        ],
+      });
+    }
     if (u.pathname === '/warehouse/goods-receipts/pending-lines/') {
       return json({
         count: 2,
@@ -318,6 +342,43 @@ it('opens on Bekleyen Siparişler and receives a whole order from one button', a
     purchase_order: 41,
     lines: [{ po_line: 302, quantity: '20' }],
   });
+});
+
+it('closes a line with a reason, posting nothing', async () => {
+  renderPage();
+  expect(await screen.findByText('0003 0012 0000 000 001')).toBeInTheDocument();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Satırı Kapat' })[1]!);
+  const dialog = await screen.findByRole('dialog', { name: 'Satırı Kapat' });
+  expect(within(dialog).getByText(/stoğa bir şey işlenmez/)).toBeInTheDocument();
+
+  // No reason, no close.
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Satırı Kapat' }));
+  expect(notify.warning).toHaveBeenCalledWith('Satırı neden kapattığınızı yazın');
+  expect(calls().some((c) => c.url.pathname.endsWith('/close-line/'))).toBe(false);
+
+  fireEvent.change(within(dialog).getByLabelText(/Neden kapatılıyor/), {
+    target: { value: 'Mal Kabul öncesi teslim alındı' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Satırı Kapat' }));
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith('0003 0012 0000 000 001 satırı kapatıldı'),
+  );
+  const close = calls().find((c) => c.url.pathname === '/warehouse/goods-receipts/close-line/')!;
+  expect(close.body).toEqual({ po_line: 302, reason: 'Mal Kabul öncesi teslim alındı' });
+});
+
+it('lists the closed lines with their reason and reopens one', async () => {
+  renderPage('/warehouse/goods-receipts?closed=true');
+  expect(await screen.findByText('Mal Kabul öncesi teslim alındı')).toBeInTheDocument();
+  expect(screen.getByText('1 kapatılmış satır')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Kabul Et' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Geri Aç' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Evet, Geri Aç' }));
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith('0003 0012 0000 000 001 satırı yeniden açıldı'),
+  );
+  const reopen = calls().find((c) => c.url.pathname === '/warehouse/goods-receipts/reopen-line/')!;
+  expect(reopen.body).toEqual({ po_line: 302 });
 });
 
 it('switches to the posted receipts', async () => {
@@ -528,7 +589,9 @@ describe('a sized plate / bar order line', () => {
       length_mm: '2500',
       quantity: 2,
     });
-    expect(pieceInput('boy', { ...emptyPiece(), length: 0.75, quantity: 1 })?.length_mm).toBe('750');
+    expect(pieceInput('boy', { ...emptyPiece(), length: 0.75, quantity: 1 })?.length_mm).toBe(
+      '750',
+    );
     // A plate stays in mm.
     expect(
       pieceInput('plate', { ...emptyPiece(), width: 1500, length: 3000, quantity: 1 })?.length_mm,
