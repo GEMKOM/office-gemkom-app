@@ -5,18 +5,31 @@ import type {
   StatusChoice,
 } from '@/api/procurement/purchaseRequests';
 import type { UserOption } from '@/api/reference/users';
-import type { FilterOption } from '@/ui';
+import type { DateRange, FilterOption } from '@/ui';
 
 export const PROCUREMENT_TEAM_GROUP = 'satn-alma';
 
 export type RegistryFilters = {
-  request_number: string;
+  q: string;
+  supplier: string;
+  job_no: string;
   requestor: string;
   status: string;
   priority: string;
-  created_at__gte: string;
+  created: DateRange;
   page: string;
   page_size: string;
+};
+
+/** The filter values Temizle goes back to (every user, nothing else). */
+export const CLEARED_FILTERS: Omit<RegistryFilters, 'page' | 'page_size'> = {
+  q: '',
+  supplier: '',
+  job_no: '',
+  requestor: '',
+  status: '',
+  priority: '',
+  created: { start: '', end: '' },
 };
 
 /** getStatusChoices failed: the legacy fallback list. */
@@ -27,15 +40,58 @@ export const FALLBACK_STATUSES: StatusChoice[] = [
   { value: 'cancelled', label: 'İptal Edildi' },
 ];
 
-/** Filter values → list params (legacy loadRequests; empty values dropped). */
+/** Filter values → list params (empty values dropped). */
 export function registryParams(values: RegistryFilters): PurchaseRequestListParams {
   const params: PurchaseRequestListParams = {};
+  const q = values.q.trim();
+  const jobNo = values.job_no.trim();
+  if (q) params.q = q;
+  if (values.supplier) params.supplier = values.supplier;
+  if (jobNo) params.job_no = jobNo;
   if (values.requestor) params.requestor = values.requestor;
   if (values.status) params.status = values.status;
   if (values.priority) params.priority = values.priority;
-  if (values.created_at__gte) params.created_at__gte = values.created_at__gte;
-  if (values.request_number.trim()) params.request_number = values.request_number.trim();
+  if (values.created.start) params.created_after = values.created.start;
+  if (values.created.end) params.created_before = values.created.end;
   return params;
+}
+
+type SearchKeys = Pick<RegistryFilters, 'q' | 'supplier' | 'job_no' | 'requestor'>;
+
+const searching = (v: Partial<SearchKeys>) =>
+  Boolean(v.q?.trim() || v.supplier || v.job_no?.trim());
+
+/**
+ * The registry opens on the current user's own requests. A search started
+ * from there (Arama, Tedarikçi or İş Emri filled in, Talep Eden left as it
+ * was) looks across every user, or a supplier's requests would seem missing
+ * because someone else raised them. A Talep Eden picked in the same apply
+ * is kept.
+ */
+export function applyWithSearchScope<T extends SearchKeys>(
+  current: T,
+  next: Partial<T>,
+  defaultRequestor: string,
+): Partial<T> {
+  const startsSearch = !searching(current) && searching({ ...current, ...next });
+  const requestorUntouched = (next.requestor ?? current.requestor) === current.requestor;
+  if (
+    startsSearch &&
+    requestorUntouched &&
+    defaultRequestor &&
+    current.requestor === defaultRequestor
+  ) {
+    return { ...next, requestor: '' };
+  }
+  return next;
+}
+
+/** Up to three values, then "+N"; '-' when there are none. */
+export function listSummary(values: readonly string[] | undefined): string {
+  if (!values?.length) return '-';
+  return values.length > 3
+    ? `${values.slice(0, 3).join(', ')} +${values.length - 3}`
+    : values.join(', ');
 }
 
 function userName(u: {

@@ -145,6 +145,10 @@ export interface PendingLine {
   destination: string;
   piece_kind: 'plate' | 'boy' | null;
   size_summary?: string;
+  /** Satırı kapat: when, by whom and why the line was closed by hand (closed lists). */
+  closed_at?: string | null;
+  closed_by?: string | null;
+  close_reason?: string;
 }
 
 export interface PendingSupplier {
@@ -168,6 +172,8 @@ export interface PendingLinesParams {
   overdue?: 'true' | 'false';
   /** Orders placed on or after this day (YYYY-MM-DD). */
   ordered_since?: string;
+  /** The lines closed by hand ("Satırı kapat") instead of the open ones. */
+  closed?: 'true';
 }
 
 const BASE = '/warehouse/goods-receipts/';
@@ -239,4 +245,20 @@ export function createGoodsReceipt(data: GoodsReceiptInput) {
 
 export function cancelGoodsReceipt(id: number) {
   return apiFetch<GoodsReceipt>(`${BASE}${id}/cancel/`, { method: 'POST' });
+}
+
+/**
+ * Satırı kapat: stop waiting for an order line (it came outside Mal Kabul, or
+ * never will). Nothing is posted to stock; the reason is required.
+ */
+export function closeOrderLine(poLine: number, reason: string) {
+  return apiFetch<unknown>(`${BASE}close-line/`, {
+    method: 'POST',
+    body: { po_line: poLine, reason },
+  });
+}
+
+/** Undo Satırı kapat: the line is waited for again on Bekleyen Siparişler. */
+export function reopenOrderLine(poLine: number) {
+  return apiFetch<unknown>(`${BASE}reopen-line/`, { method: 'POST', body: { po_line: poLine } });
 }
