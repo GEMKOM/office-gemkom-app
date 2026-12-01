@@ -34,6 +34,11 @@ export interface PurchaseRequestRow {
   purchase_orders?: (number | string)[] | null;
   po_count?: number | null;
   evaluated_po_count?: number | null;
+  /** The suppliers of its live orders, or of its offers while it has none (list rows). */
+  supplier_names?: string[];
+  /** The jobs its lines are allocated to, sorted (list rows). */
+  job_nos?: string[];
+  requestor_full_name?: string | null;
   [key: string]: unknown;
 }
 
@@ -153,6 +158,7 @@ export const purchaseRequestKeys = {
   detail: (id: number) => ['purchaseRequests', 'detail', id] as const,
   allFiles: (id: number) => ['purchaseRequests', 'allFiles', id] as const,
   statusChoices: ['purchaseRequests', 'statusChoices'] as const,
+  suppliers: ['purchaseRequests', 'suppliers'] as const,
   drafts: ['purchaseRequests', 'drafts'] as const,
 };
 
@@ -192,16 +198,37 @@ async function legacy<T>(promise: Promise<T>, fallback: string, read = false): P
 
 // ---------------------------------------------------------------- lists
 
+/**
+ * The backend's PurchaseRequestFilter. `q` matches every word against the
+ * request number, title, description, requestor name, item code / name, job
+ * no, planning request (GS) number, supplier name / code and order no (#123 /
+ * PO-123 = the request of that order). `supplier`, `job_no` and `status` take
+ * comma-separated lists; a job also matches its sub-jobs.
+ */
 export type PurchaseRequestListParams = QueryParams & {
   page?: number;
   page_size?: number;
   ordering?: string;
+  q?: string;
+  supplier?: string;
+  job_no?: string;
   request_number?: string;
   requestor?: string;
   status?: string;
   priority?: string;
   created_at__gte?: string;
+  /** YYYY-MM-DD, inclusive. */
+  created_after?: string;
+  created_before?: string;
 };
+
+/** A supplier that sent offers on requests, for the registry's Tedarikçi filter. */
+export interface PurchaseRequestSupplier {
+  id: number;
+  name: string;
+  /** How many requests it sent offers on. */
+  count: number;
+}
 
 const LIST_PATHS = {
   all: ['/procurement/purchase-requests/', 'Talepler yüklenirken hata oluştu'],
@@ -235,6 +262,18 @@ export function purchaseRequestListQueryOptions(
     queryKey: purchaseRequestKeys.list(kind, params),
     queryFn: ({ signal }) => getPurchaseRequestList(kind, params, signal),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** GET /procurement/purchase-requests/suppliers/: the suppliers with offers, by name. */
+export function purchaseRequestSuppliersQueryOptions() {
+  return queryOptions({
+    queryKey: purchaseRequestKeys.suppliers,
+    queryFn: ({ signal }) =>
+      apiFetch<PurchaseRequestSupplier[]>('/procurement/purchase-requests/suppliers/', {
+        signal,
+      }).then((rows) => (Array.isArray(rows) ? rows : [])),
+    staleTime: 5 * 60_000,
   });
 }
 
@@ -681,7 +720,10 @@ export function activePaymentTermsQueryOptions() {
     queryKey: ['purchaseRequests', 'activePaymentTerms'] as const,
     queryFn: async ({ signal }) =>
       extractResults<{ id: number; name: string }>(
-        await apiFetch<unknown>('/procurement/payment-terms/', { params: { status: 'active' }, signal }),
+        await apiFetch<unknown>('/procurement/payment-terms/', {
+          params: { status: 'active' },
+          signal,
+        }),
       ),
     staleTime: 5 * 60_000,
   });

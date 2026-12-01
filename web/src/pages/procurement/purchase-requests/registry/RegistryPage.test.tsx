@@ -5,6 +5,7 @@ import { useLocation } from 'react-router';
 import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
 import { callsTo, json, page } from '../testUtils';
+import { applyWithSearchScope, listSummary } from './logic';
 import { RegistryPage } from './RegistryPage';
 
 vi.mock('@/auth/authService', () => ({
@@ -18,7 +19,7 @@ vi.mock('@/auth/AuthProvider', () => ({
 }));
 
 const ROWS = [
-  { id: 1, request_number: 'SAT-1', title: 'Konveyör', status: 'submitted', po_count: 2, evaluated_po_count: 1, planning_request_keys: ['PLR-7'], purchase_orders: [44] },
+  { id: 1, request_number: 'SAT-1', title: 'Konveyör', status: 'submitted', po_count: 2, evaluated_po_count: 1, planning_request_keys: ['PLR-7'], purchase_orders: [44], supplier_names: ['Acme Çelik', 'Boya Kimya', 'Cem Metal', 'Demir Ltd.'], job_nos: ['293-05-01'] },
   { id: 2, request_number: 'SAT-2', title: 'Rulman', status: 'cancelled', po_count: 0 },
   { id: 3, request_number: 'SAT-3', title: 'Cıvata', status: 'completed', po_count: 1, evaluated_po_count: 1 },
 ];
@@ -69,6 +70,11 @@ beforeEach(() => {
       if (u.searchParams.has('request_number') && !u.searchParams.has('page')) return json(page([ROWS[0]]));
       return json({ count: 30, next: null, previous: null, results: ROWS });
     }
+    if (u.pathname === '/procurement/purchase-requests/suppliers/')
+      return json([
+        { id: 3, name: 'Acme Çelik', count: 4 },
+        { id: 8, name: 'Boya Kimya', count: 1 },
+      ]);
     if (u.pathname === '/procurement/purchase-requests/1/') return json(DETAIL);
     if (u.pathname === '/procurement/status-choices/') return json([{ value: 'submitted', label: 'Gönderildi' }]);
     if (u.pathname === '/users/dropdown/') return json([{ id: 7, username: 'veli' }]);
@@ -110,6 +116,55 @@ describe('RegistryPage', () => {
     await waitFor(() => expect(lastListParams()).toEqual({ ordering: '-request_number', page: '1', page_size: '20' }));
   });
 
+  it('sends the search and the new filters in the URL to the list', async () => {
+    renderPage(
+      '/procurement/purchase-requests/registry/?q=boru&supplier=3&job_no=293-05&requestor=' +
+        '&created_start=2026-11-01&created_end=2026-11-30',
+    );
+    await screen.findByText('Konveyör');
+    expect(lastListParams()).toEqual({
+      q: 'boru',
+      supplier: '3',
+      job_no: '293-05',
+      created_after: '2026-11-01',
+      created_before: '2026-11-30',
+      ordering: '-request_number',
+      page: '1',
+      page_size: '20',
+    });
+    // the supplier pill names the supplier from /purchase-requests/suppliers/
+    expect(await screen.findByText('Tedarikçi: Acme Çelik (4)')).toBeInTheDocument();
+    expect(screen.getByLabelText('Arama')).toHaveValue('boru');
+  });
+
+  it("a search typed on the user's own list looks across every user", async () => {
+    renderPage('/procurement/purchase-requests/registry/?page=3');
+    await screen.findByText('Konveyör');
+    expect(lastListParams()).toMatchObject({ requestor: '5', page: '3' });
+    fireEvent.change(screen.getByLabelText('Arama'), { target: { value: '293-05' } });
+    await waitFor(() => expect(lastListParams().q).toBe('293-05'));
+    expect(lastListParams()).toEqual({ q: '293-05', ordering: '-request_number', page: '1', page_size: '20' });
+    expect(screen.getByTestId('location')).toHaveTextContent('q=293-05');
+    expect(screen.getByTestId('location')).toHaveTextContent('requestor=');
+  });
+
+  it('a search keeps a requestor picked before it', async () => {
+    renderPage('/procurement/purchase-requests/registry/?requestor=7');
+    await screen.findByText('Konveyör');
+    fireEvent.change(screen.getByLabelText('Arama'), { target: { value: 'boya' } });
+    await waitFor(() => expect(lastListParams().q).toBe('boya'));
+    expect(lastListParams().requestor).toBe('7');
+  });
+
+  it('shows the suppliers and jobs of each request', async () => {
+    renderPage();
+    const row = (await screen.findByText('Konveyör')).closest('tr')!;
+    expect(within(row).getByText('Acme Çelik, Boya Kimya, Cem Metal +1')).toBeInTheDocument();
+    expect(within(row).getByText('293-05-01')).toBeInTheDocument();
+    const row2 = screen.getByText('Rulman').closest('tr')!;
+    expect(within(row2).getAllByText('-').length).toBeGreaterThan(0);
+  });
+
   it('opens ?talep= with the approval workflow and cancels the request', async () => {
     renderPage('/procurement/purchase-requests/registry/?talep=SAT-1');
     const dialog = await screen.findByRole('dialog', { name: 'Talep Detayları - SAT-1' });
@@ -134,5 +189,32 @@ describe('RegistryPage', () => {
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Revize Et' }));
     await waitFor(() => expect(callsTo('/procurement/purchase-requests/1/revise/', 'POST')).toHaveLength(1));
     expect(notify.success).toHaveBeenCalledWith('Talep başarıyla revize edildi');
+  });
+});
+
+describe('applyWithSearchScope', () => {
+  const base = { q: '', supplier: '', job_no: '', requestor: '5' };
+
+  it("clears the default requestor when a search starts", () => {
+    expect(applyWithSearchScope(base, { q: 'boru' }, '5')).toEqual({ q: 'boru', requestor: '' });
+    expect(applyWithSearchScope(base, { ...base, supplier: '3' }, '5')).toMatchObject({ requestor: '' });
+    expect(applyWithSearchScope(base, { job_no: '293-05' }, '5')).toMatchObject({ requestor: '' });
+  });
+
+  it('keeps a requestor picked in the same apply, another user, or an ongoing search', () => {
+    expect(applyWithSearchScope(base, { q: 'boru', requestor: '7' }, '5')).toEqual({ q: 'boru', requestor: '7' });
+    expect(applyWithSearchScope({ ...base, requestor: '7' }, { q: 'boru' }, '5')).toEqual({ q: 'boru' });
+    expect(applyWithSearchScope({ ...base, q: 'bor' }, { q: 'boru' }, '5')).toEqual({ q: 'boru' });
+    expect(applyWithSearchScope(base, { status: 'submitted' } as never, '5')).toEqual({ status: 'submitted' });
+    expect(applyWithSearchScope(base, { q: '   ' }, '5')).toEqual({ q: '   ' });
+  });
+});
+
+describe('listSummary', () => {
+  it('shows three values then +N', () => {
+    expect(listSummary(undefined)).toBe('-');
+    expect(listSummary([])).toBe('-');
+    expect(listSummary(['a', 'b'])).toBe('a, b');
+    expect(listSummary(['a', 'b', 'c', 'd', 'e'])).toBe('a, b, c +2');
   });
 });
