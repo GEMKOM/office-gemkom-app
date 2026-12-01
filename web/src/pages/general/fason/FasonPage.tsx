@@ -2,6 +2,9 @@ import {
   Alert,
   Anchor,
   Button,
+  Checkbox,
+  NumberInput,
+  Tooltip,
   Group,
   SegmentedControl,
   Select,
@@ -17,9 +20,11 @@ import {
   fasonJobQueryOptions,
   fasonJobsQueryOptions,
   useFasonAction,
+  type FasonActionName,
   type FasonFile,
   type FasonJob,
   type FasonJobDetail,
+  type FasonSupplier,
   type FasonMaterialStep,
   type FasonPurchaseStep,
   type FasonTab,
@@ -173,7 +178,22 @@ const columns: DataTableColumn<FasonJob>[] = [
       <StatusBadge color={MATERIAL_COLOR[row.material_step]}>{row.material_label}</StatusBadge>
     ),
   },
-  { key: 'suppliers', header: 'Tedarikçi', render: (row) => row.suppliers.join(', ') || '-' },
+  {
+    key: 'suppliers',
+    header: 'Tedarikçi',
+    // The order's supplier; while the order waits, the one proposed on the
+    // purchase request.
+    render: (row) =>
+      row.suppliers.length ? (
+        row.suppliers.join(', ')
+      ) : row.proposed_suppliers?.length ? (
+        <Text size="sm" fs="italic" title="Satınalma talebinde önerilen; sipariş bekleniyor">
+          {row.proposed_suppliers.join(', ')} (önerilen)
+        </Text>
+      ) : (
+        '-'
+      ),
+  },
   {
     key: 'created_at',
     header: 'Açıldı',
@@ -250,7 +270,7 @@ export function FasonPage({ view = 'requester' }: { view?: FasonView } = {}) {
         />
       ) : null}
       {Number.isFinite(openId) && openId > 0 ? (
-        <FasonJobModal key={openId} jobId={openId} onClose={() => apply({ job: '' })} />
+        <FasonJobModal key={openId} jobId={openId} view={view} onClose={() => apply({ job: '' })} />
       ) : null}
     </>
   );
@@ -299,11 +319,20 @@ function Mark({
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'İşlem yapılamadı');
 
 /** One fason job: what goes out, purchasing, the material steps, sending, the discussion. */
-export function FasonJobModal({ jobId, onClose }: { jobId: number; onClose: () => void }) {
+export function FasonJobModal({
+  jobId,
+  onClose,
+  view = 'requester',
+}: {
+  jobId: number;
+  onClose: () => void;
+  view?: FasonView;
+}) {
   const job = useQuery(fasonJobQueryOptions(jobId));
   const act = useFasonAction(jobId);
   const [handing, setHanding] = useState(false);
   const [sending, setSending] = useState(false);
+  const [returning, setReturning] = useState(false);
   const data = job.data;
 
   const run = async (body: Parameters<typeof act.mutateAsync>[0], done: string) => {
@@ -331,10 +360,12 @@ export function FasonJobModal({ jobId, onClose }: { jobId: number; onClose: () =
           data ? (
             <JobActions
               job={data}
+              view={view}
               busy={act.isPending}
               run={run}
               onHand={() => setHanding(true)}
               onSend={() => setSending(true)}
+              onReturn={() => setReturning(true)}
             />
           ) : undefined
         }
@@ -385,6 +416,15 @@ export function FasonJobModal({ jobId, onClose }: { jobId: number; onClose: () =
                     { label: 'Gidecek Malzeme', value: data.material_note || '-', span: 12 },
                   ],
                 },
+                ...(data.supplier_details?.length
+                  ? [
+                      {
+                        title: 'Tedarikçi',
+                        icon: 'fas fa-industry',
+                        content: <Suppliers suppliers={data.supplier_details} />,
+                      },
+                    ]
+                  : []),
                 {
                   title: 'Fason Kalemleri',
                   icon: 'fas fa-list',
@@ -429,57 +469,150 @@ export function FasonJobModal({ jobId, onClose }: { jobId: number; onClose: () =
           }}
         />
       ) : null}
+      {returning && data ? (
+        <ReturnModal
+          job={data}
+          busy={act.isPending}
+          onClose={() => setReturning(false)}
+          onSave={async (body) => {
+            if (await run({ action: 'receive_return', ...body }, 'Dönen iş teslim alındı'))
+              setReturning(false);
+          }}
+        />
+      ) : null}
     </>
   );
 }
 
+// The steps each page is for: their buttons show while the step is not done,
+// disabled with the reason when it can't be done yet. Another step's button
+// shows only when it can be done now (a warehouse user on Fason Talepleri).
+const ALL_ACTIONS: FasonActionName[] = ['hand_over', 'receive', 'send', 'receive_return'];
+const VIEW_ACTIONS: Record<FasonView, FasonActionName[]> = {
+  requester: ['hand_over'],
+  warehouse: ['receive', 'send', 'receive_return'],
+  procurement: ['send'],
+};
+
+/**
+ * The page's buttons for the steps still to do: each enabled when it can be
+ * done now, else disabled with the reason on hover (and under the buttons).
+ */
 function JobActions({
   job,
+  view,
   busy,
   run,
   onHand,
   onSend,
+  onReturn,
 }: {
   job: FasonJobDetail;
+  view: FasonView;
   busy: boolean;
   run: (body: { action: 'receive' }, done: string) => Promise<boolean>;
   onHand: () => void;
   onSend: () => void;
+  onReturn: () => void;
 }) {
+  const buttons: Record<
+    FasonActionName,
+    { label: string; icon: string; color?: string; onClick: () => void; can: boolean }
+  > = {
+    hand_over: {
+      label: 'Depoya Teslim Et',
+      icon: 'fas fa-hand-holding',
+      onClick: onHand,
+      can: job.can_hand_over,
+    },
+    receive: {
+      label: 'Malzemeyi Teslim Al',
+      icon: 'fas fa-inbox',
+      onClick: () => void run({ action: 'receive' }, 'Malzeme teslim alındı; gönderime hazır'),
+      can: job.can_receive,
+    },
+    send: {
+      label: 'Tedarikçiye Gönder',
+      icon: 'fas fa-truck',
+      color: 'grape',
+      onClick: onSend,
+      can: job.can_send,
+    },
+    receive_return: {
+      label: 'Dönen İşi Teslim Al',
+      icon: 'fas fa-truck-loading',
+      color: 'teal',
+      onClick: onReturn,
+      can: false,
+    },
+  };
+  const own = VIEW_ACTIONS[view];
+  const shown = ALL_ACTIONS.map((name) => ({ name, ...buttons[name], state: job.actions?.[name] }))
+    // Without step states (an older backend) only what may be done now shows.
+    .filter((b) => (!b.state ? b.can : own.includes(b.name) ? !b.state.done : b.state.enabled));
+  if (!shown.length) return null;
   return (
     <Group gap="xs">
-      {job.can_hand_over ? (
-        <Button
-          size="xs"
-          onClick={onHand}
-          disabled={busy}
-          leftSection={<FaIcon icon="fas fa-hand-holding" />}
-        >
-          Depoya Teslim Et
-        </Button>
-      ) : null}
-      {job.can_receive ? (
-        <Button
-          size="xs"
-          disabled={busy}
-          leftSection={<FaIcon icon="fas fa-inbox" />}
-          onClick={() => void run({ action: 'receive' }, 'Malzeme teslim alındı; gönderime hazır')}
-        >
-          Teslim Al
-        </Button>
-      ) : null}
-      {job.can_send ? (
-        <Button
-          size="xs"
-          color="grape"
-          disabled={busy}
-          onClick={onSend}
-          leftSection={<FaIcon icon="fas fa-truck" />}
-        >
-          Tedarikçiye Gönder
-        </Button>
-      ) : null}
+      {shown.map((b) => {
+        const enabled = b.state ? b.state.enabled : b.can;
+        const reason = b.state?.reason ?? '';
+        const button = (
+          <Button
+            key={b.name}
+            size="xs"
+            color={b.color}
+            disabled={busy || !enabled}
+            onClick={b.onClick}
+            leftSection={<FaIcon icon={b.icon} />}
+            data-reason={reason || undefined}
+          >
+            {b.label}
+          </Button>
+        );
+        return reason && !enabled ? (
+          <Tooltip key={b.name} label={reason} withArrow multiline maw={260}>
+            <span aria-label={`${b.label}: ${reason}`}>{button}</span>
+          </Tooltip>
+        ) : (
+          button
+        );
+      })}
     </Group>
+  );
+}
+
+/** Where the job goes: name, contact, phone, e-mail and address. */
+function Suppliers({ suppliers }: { suppliers: FasonSupplier[] }) {
+  return (
+    <Stack gap="sm">
+      {suppliers.map((s) => (
+        <SupplierCard key={s.id} supplier={s} />
+      ))}
+    </Stack>
+  );
+}
+
+function SupplierCard({ supplier }: { supplier: FasonSupplier }) {
+  const contact = [supplier.contact_person, supplier.phone, supplier.email].filter(Boolean);
+  return (
+    <div data-testid="fason-supplier">
+      <Group gap="xs">
+        <Text size="sm" fw={600}>
+          {supplier.name}
+        </Text>
+        {supplier.source === 'proposed' ? (
+          <StatusBadge color="yellow">Önerilen · sipariş bekleniyor</StatusBadge>
+        ) : null}
+      </Group>
+      {contact.length ? (
+        <Text size="sm">
+          <FaIcon icon="fas fa-user" /> {contact.join(' · ')}
+        </Text>
+      ) : null}
+      <Text size="sm" c={supplier.address ? undefined : 'dimmed'}>
+        <FaIcon icon="fas fa-map-marker-alt" /> {supplier.address || 'Adres girilmemiş'}
+      </Text>
+    </div>
   );
 }
 
@@ -602,7 +735,7 @@ function Steps({ job }: { job: FasonJobDetail }) {
         <Mark label="Tedarikçiye gönderildi" at={null} by={null} />
       )}
       <Mark
-        label="Döndü (Mal Kabul)"
+        label="Döndü (depo teslim aldı)"
         at={null}
         by={null}
         done={job.material_step === 'returned' || job.material_step === 'pulled'}
@@ -660,6 +793,8 @@ function SendModal({
   );
   const [irsaliye, setIrsaliye] = useState('');
   const [note, setNote] = useState('');
+  const order = job.unsent_orders.find((o) => String(o.id) === po);
+  const supplier = order ? job.supplier_details?.find((s) => s.name === order.supplier) : undefined;
   return (
     <FormModal
       opened
@@ -685,6 +820,7 @@ function SendModal({
           onChange={setPo}
           allowDeselect={false}
         />
+        {supplier ? <SupplierCard supplier={supplier} /> : null}
         <TextInput
           label="İrsaliye No"
           value={irsaliye}
@@ -693,6 +829,176 @@ function SendModal({
         <Textarea
           label="Not"
           rows={2}
+          value={note}
+          onChange={(e) => setNote(e.currentTarget.value)}
+        />
+      </Stack>
+    </FormModal>
+  );
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+/**
+ * Fason Sevkiyatı's Teslim Al for the work coming back, like a Mal Kabul:
+ * the order, each line's quantity (partial allowed), the irsaliye or, when
+ * there is none, a note saying why. It makes the same Mal Kabul record.
+ */
+function ReturnModal({
+  job,
+  busy,
+  onClose,
+  onSave,
+}: {
+  job: FasonJobDetail;
+  busy: boolean;
+  onClose: () => void;
+  onSave: (body: {
+    purchase_order: number;
+    lines: { po_line: number; quantity: string }[];
+    irsaliye_no: string;
+    irsaliye_date: string | null;
+    note: string;
+  }) => Promise<void>;
+}) {
+  const orders = job.returnable_orders ?? [];
+  const [po, setPo] = useState<string | null>(orders.length === 1 ? String(orders[0]!.id) : null);
+  // Only what the user changed; untouched lines take everything still to come.
+  const [quantities, setQuantities] = useState<Record<number, number | string>>({});
+  const [irsaliyeNo, setIrsaliyeNo] = useState('');
+  const [irsaliyeDate, setIrsaliyeDate] = useState(today);
+  const [noIrsaliye, setNoIrsaliye] = useState(false);
+  const [note, setNote] = useState('');
+  const order = orders.find((o) => String(o.id) === po);
+
+  const save = () => {
+    if (!order) {
+      notify.warning('Sipariş seçin');
+      return;
+    }
+    if (noIrsaliye) {
+      if (!note.trim()) {
+        notify.warning('İrsaliye neden yok? Nedenini nota yazın');
+        return;
+      }
+    } else if (!irsaliyeNo.trim()) {
+      notify.warning('İrsaliye numarasını girin (irsaliye yoksa "İrsaliye yok" işaretleyin)');
+      return;
+    }
+    const picked = order.lines
+      .map((l) => ({ line: l, qty: Number(quantities[l.po_line] ?? l.receivable) || 0 }))
+      .filter((r) => r.qty > 0);
+    if (!picked.length) {
+      notify.warning('Teslim alınan en az bir satır girin');
+      return;
+    }
+    const over = picked.find((r) => r.qty > Number(r.line.receivable));
+    if (over) {
+      notify.warning(`${over.line.item_name}: en fazla ${Number(over.line.receivable)}`);
+      return;
+    }
+    void onSave({
+      purchase_order: order.id,
+      lines: picked.map((r) => ({ po_line: r.line.po_line, quantity: String(r.qty) })),
+      irsaliye_no: noIrsaliye ? '' : irsaliyeNo.trim(),
+      irsaliye_date: noIrsaliye ? null : irsaliyeDate || null,
+      note: note.trim(),
+    });
+  };
+
+  return (
+    <FormModal
+      opened
+      onClose={onClose}
+      title="Dönen İşi Teslim Al"
+      icon="fas fa-truck-loading"
+      size="xl"
+      submitLabel="Kaydet ve İşle"
+      submitting={busy}
+      onSubmit={(event) => {
+        event.preventDefault();
+        save();
+      }}
+    >
+      <Stack gap="sm">
+        <Select
+          label="Sipariş / Tedarikçi"
+          data={orders.map((o) => ({ value: String(o.id), label: `#${o.id} · ${o.supplier}` }))}
+          value={po}
+          onChange={(value) => {
+            setPo(value);
+            setQuantities({});
+          }}
+          allowDeselect={false}
+        />
+        <Group grow align="flex-start">
+          <TextInput
+            label="İrsaliye No"
+            withAsterisk={!noIrsaliye}
+            disabled={noIrsaliye}
+            value={noIrsaliye ? '' : irsaliyeNo}
+            onChange={(e) => setIrsaliyeNo(e.currentTarget.value)}
+          />
+          <TextInput
+            label="İrsaliye Tarihi"
+            type="date"
+            disabled={noIrsaliye}
+            value={noIrsaliye ? '' : irsaliyeDate}
+            onChange={(e) => setIrsaliyeDate(e.currentTarget.value)}
+          />
+        </Group>
+        <Checkbox
+          label="İrsaliye yok"
+          description="İş irsaliyesiz döndüyse işaretleyin; nedenini nota yazın."
+          checked={noIrsaliye}
+          onChange={(e) => setNoIrsaliye(e.currentTarget.checked)}
+        />
+        {order ? (
+          <Table withTableBorder fz="sm" aria-label="Dönen satırlar">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Kalem</Table.Th>
+                <Table.Th>İş No</Table.Th>
+                <Table.Th ta="right">Sipariş</Table.Th>
+                <Table.Th ta="right">Gelen</Table.Th>
+                <Table.Th ta="right">Bu Teslim</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {order.lines.map((l) => (
+                <Table.Tr key={l.po_line}>
+                  <Table.Td>
+                    {l.item_name}
+                    {l.description ? ` · ${l.description}` : ''}
+                  </Table.Td>
+                  <Table.Td>{l.job_no || '-'}</Table.Td>
+                  <Table.Td ta="right">
+                    {Number(l.ordered)} {l.unit}
+                  </Table.Td>
+                  <Table.Td ta="right">{Number(l.received)}</Table.Td>
+                  <Table.Td ta="right">
+                    <NumberInput
+                      size="xs"
+                      w={100}
+                      ml="auto"
+                      min={0}
+                      max={Number(l.receivable)}
+                      aria-label={`Teslim alınan ${l.item_name} ${l.description}`.trim()}
+                      value={quantities[l.po_line] ?? Number(l.receivable)}
+                      onChange={(value) =>
+                        setQuantities((prev) => ({ ...prev, [l.po_line]: value }))
+                      }
+                    />
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        ) : null}
+        <Textarea
+          label={noIrsaliye ? 'Not (irsaliye neden yok?)' : 'Not'}
+          withAsterisk={noIrsaliye}
+          placeholder={noIrsaliye ? 'Örn. elden teslim, irsaliye sonra gelecek' : undefined}
           value={note}
           onChange={(e) => setNote(e.currentTarget.value)}
         />
