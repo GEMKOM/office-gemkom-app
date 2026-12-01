@@ -351,6 +351,32 @@ export function summarizePlans(plans: Plans): { jobCount: number; taskCount: num
   return { jobCount, taskCount };
 }
 
+/** Job numbers that have new rows, in `order` (the tree order). */
+export function plannedJobs(plans: Plans, order: readonly string[]): string[] {
+  return order.filter((no) => (plans.get(no) ?? []).length > 0);
+}
+
+/**
+ * Planned jobs that are not ticked. Empty while nothing is ticked: a plan
+ * built by clicking a job (no ticks) is meant for that job.
+ */
+export function plannedOutsideSelection(
+  plans: Plans,
+  order: readonly string[],
+  selected: readonly string[],
+): string[] {
+  if (selected.length === 0) return [];
+  const ticked = new Set(selected);
+  return plannedJobs(plans, order).filter((no) => !ticked.has(no));
+}
+
+/** "a, b, c ve 2 iş emri daha": a short list of job numbers for a sentence. */
+export function shortJobList(jobNos: readonly string[], max = 4): string {
+  const shown = jobNos.slice(0, max).join(', ');
+  const rest = jobNos.length - max;
+  return rest > 0 ? `${shown} ve ${rest} iş emri daha` : shown;
+}
+
 /** temp_id from a bulk_plan error → the row key it came from. */
 export function rowKeyForTempId(rows: readonly PlanRow[], tempId: number): string | null {
   const index = -tempId - 1;
