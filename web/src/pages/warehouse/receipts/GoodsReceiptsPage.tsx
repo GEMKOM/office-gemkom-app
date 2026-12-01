@@ -17,12 +17,14 @@ import { stockKeys } from '@/api/procurement/stock';
 import { countErrorMessage } from '@/api/warehouse/counts';
 import {
   cancelGoodsReceipt,
+  closeOrderLine,
   createGoodsReceipt,
   goodsReceiptQueryOptions,
   goodsReceiptsQueryOptions,
   orderLinesQueryOptions,
   pendingLinesQueryOptions,
   receiptKeys,
+  reopenOrderLine,
   searchReceivableOrders,
   type GoodsReceipt,
   type OrderLineState,
@@ -71,6 +73,8 @@ const URL_DEFAULTS = {
   overdue: '',
   since: '90',
   ppage: '1',
+  // 'true': the lines closed by hand ("Satırı kapat") instead of the open ones.
+  closed: '',
 };
 type FilterKeys = 'search' | 'status';
 
@@ -97,6 +101,11 @@ const filterConfig: FilterConfig<FilterKeys>[] = [
 /** Who may receive (the backend checks the same: access_warehouse, staff, superuser). */
 function canReceive(): boolean {
   return isAdmin() || hasPerm('access_warehouse');
+}
+
+/** Satırı kapat / Geri Aç on Bekleyen Siparişler: the warehouse or procurement. */
+function canCloseLines(): boolean {
+  return canReceive() || hasPerm('access_procurement');
 }
 
 const columns: DataTableColumn<GoodsReceipt>[] = [
@@ -712,6 +721,84 @@ const pendingColumns: DataTableColumn<PendingLine>[] = [
   },
 ];
 
+/** Kapatılanlar: why, by whom and when a line was closed by hand. */
+const closedColumn: DataTableColumn<PendingLine> = {
+  key: 'close_reason',
+  header: 'Kapatılma',
+  render: (row) => (
+    <Stack gap={0}>
+      <Text size="sm">{row.close_reason || '-'}</Text>
+      <Text size="xs" c="dimmed">
+        {[row.closed_by, row.closed_at ? formatDateTime(row.closed_at) : null]
+          .filter(Boolean)
+          .join(' · ')}
+      </Text>
+    </Stack>
+  ),
+};
+const closedColumns = [...pendingColumns.filter((c) => c.key !== 'expected_date'), closedColumn];
+
+/**
+ * Satırı kapat: an order line that came outside Mal Kabul (before it was used,
+ * or booked on the planning line by hand) or will never come leaves the list.
+ * Nothing is posted to stock; the reason is required.
+ */
+function CloseLineModal({ line, onClose }: { line: PendingLine; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [reason, setReason] = useState('');
+  const close = useMutation({
+    mutationFn: () => closeOrderLine(line.po_line, reason.trim()),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: receiptKeys.all }),
+  });
+  return (
+    <FormModal
+      opened
+      onClose={onClose}
+      title="Satırı Kapat"
+      icon="fas fa-ban"
+      submitLabel="Satırı Kapat"
+      submitting={close.isPending}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!reason.trim()) {
+          notify.warning('Satırı neden kapattığınızı yazın');
+          return;
+        }
+        close.mutate(undefined, {
+          onSuccess: () => {
+            notify.success(`${line.item_code} satırı kapatıldı`);
+            onClose();
+          },
+          onError: (error) => notify.error(countErrorMessage(error, 'Satır kapatılamadı')),
+        });
+      }}
+    >
+      <Stack gap="sm">
+        <Text size="sm">
+          <strong>
+            Sipariş #{line.purchase_order} · {line.supplier_name}
+          </strong>
+          <br />
+          {line.item_code} · {line.item_name} · kalan {qty(line.remaining, line.item_unit)}
+        </Text>
+        <Alert color="yellow" icon={<FaIcon icon="fas fa-info-circle" />}>
+          Satır Bekleyen Siparişler&apos;den çıkar; stoğa bir şey işlenmez. Malzeme Mal Kabul
+          dışında geldiyse (Mal Kabul kullanılmadan önce, ya da planlama kaleminde teslim edildi
+          diye işaretlendiyse) veya hiç gelmeyecekse kapatın. Kapatılanlar&apos;dan geri açılabilir.
+        </Alert>
+        <Textarea
+          label="Neden kapatılıyor?"
+          withAsterisk
+          minRows={2}
+          placeholder="Örn. Mal Kabul öncesi teslim alındı, GS-9918 ile geldi"
+          value={reason}
+          onChange={(e) => setReason(e.currentTarget.value)}
+        />
+      </Stack>
+    </FormModal>
+  );
+}
+
 /** Bekleyen Siparişler: PO lines still to arrive, across orders. */
 function PendingOrders({
   values,
@@ -726,6 +813,17 @@ function PendingOrders({
 }) {
   const page = Math.max(1, Number.parseInt(values.ppage, 10) || 1);
   const since = sinceDate(values.since);
+  const closedView = values.closed === 'true';
+  const queryClient = useQueryClient();
+  const [closing, setClosing] = useState<PendingLine | null>(null);
+  const reopen = useMutation({
+    mutationFn: (line: PendingLine) => reopenOrderLine(line.po_line),
+    onSuccess: (_data, line) => {
+      notify.success(`${line.item_code} satırı yeniden açıldı`);
+      void queryClient.invalidateQueries({ queryKey: receiptKeys.all });
+    },
+    onError: (error) => notify.error(countErrorMessage(error, 'Satır açılamadı')),
+  });
   const list = useQuery({
     ...pendingLinesQueryOptions({
       page,
@@ -736,6 +834,7 @@ function PendingOrders({
         ? { overdue: values.overdue }
         : {}),
       ...(since ? { ordered_since: since } : {}),
+      ...(closedView ? { closed: 'true' as const } : {}),
     }),
     placeholderData: keepPreviousData,
   });
@@ -744,7 +843,7 @@ function PendingOrders({
       notify.error(countErrorMessage(list.error, 'Bekleyen siparişler yüklenemedi'));
   }, [list.isError, list.error]);
   const suppliers = list.data?.suppliers ?? [];
-  const filters: FilterConfig<'psearch' | 'supplier' | 'overdue' | 'since'>[] = [
+  const filters: FilterConfig<'psearch' | 'supplier' | 'overdue' | 'since' | 'closed'>[] = [
     {
       type: 'text',
       key: 'psearch',
@@ -777,62 +876,112 @@ function PendingOrders({
       searchable: false,
       options: SINCE_OPTIONS,
     },
+    {
+      type: 'select',
+      key: 'closed',
+      label: 'Satırlar',
+      placeholder: 'Bekleyenler',
+      searchable: false,
+      options: [{ value: 'true', label: 'Kapatılanlar' }],
+    },
   ];
   const label = (row: PendingLine) =>
     `#${row.purchase_order} · ${row.supplier_name} · ${row.pr_number}`;
   return (
-    <DataTable
-      title="Bekleyen Siparişler"
-      icon="fas fa-hourglass-half"
-      toolbar={
-        <Group gap="xs">
-          {list.data ? (
-            <Text size="xs" c="dimmed">
-              {list.data.count} satır · {list.data.overdue_count} geciken
-            </Text>
-          ) : null}
-          {toolbar}
-        </Group>
-      }
-      filters={
-        <FilterBar
-          inline
-          filters={filters}
-          values={{
-            psearch: values.psearch,
-            supplier: values.supplier,
-            overdue: values.overdue,
-            since: values.since,
-          }}
-          onApply={(next) => apply({ ...next, ppage: '1' })}
-          onClear={() => apply({ psearch: '', supplier: '', overdue: '', since: '90', ppage: '1' })}
-        />
-      }
-      data={list.data?.results ?? EMPTY_PENDING}
-      columns={pendingColumns}
-      getRowId={(row) => String(row.po_line)}
-      loading={list.isFetching}
-      rowActions={
-        canReceive()
-          ? () => [
-              {
-                key: 'order',
-                label: 'Kabul Et',
-                icon: 'fas fa-check',
-                color: 'success',
-                onClick: (row) => onReceive({ order: row.purchase_order, label: label(row) }),
-              },
-            ]
-          : undefined
-      }
-      pagination={{
-        page,
-        pageSize: PAGE_SIZE,
-        total: list.data?.count ?? 0,
-        onPageChange: (next) => apply({ ppage: String(next) }),
-      }}
-      emptyMessage="Bu filtrelerle bekleyen sipariş satırı yok"
-    />
+    <>
+      <DataTable
+        title="Bekleyen Siparişler"
+        icon="fas fa-hourglass-half"
+        toolbar={
+          <Group gap="xs">
+            {list.data ? (
+              <Text size="xs" c="dimmed">
+                {closedView
+                  ? `${list.data.count} kapatılmış satır`
+                  : `${list.data.count} satır · ${list.data.overdue_count} geciken`}
+              </Text>
+            ) : null}
+            {toolbar}
+          </Group>
+        }
+        filters={
+          <FilterBar
+            inline
+            filters={filters}
+            values={{
+              psearch: values.psearch,
+              supplier: values.supplier,
+              overdue: values.overdue,
+              since: values.since,
+              closed: values.closed,
+            }}
+            onApply={(next) => apply({ ...next, ppage: '1' })}
+            onClear={() =>
+              apply({ psearch: '', supplier: '', overdue: '', since: '90', closed: '', ppage: '1' })
+            }
+          />
+        }
+        data={list.data?.results ?? EMPTY_PENDING}
+        columns={closedView ? closedColumns : pendingColumns}
+        getRowId={(row) => String(row.po_line)}
+        loading={list.isFetching}
+        rowActions={
+          closedView
+            ? canCloseLines()
+              ? () => [
+                  {
+                    key: 'reopen',
+                    label: 'Geri Aç',
+                    icon: 'fas fa-undo',
+                    onClick: (row: PendingLine) => {
+                      void confirm({
+                        title: 'Satırı Geri Aç',
+                        message: `${row.item_code} satırı yeniden Bekleyen Siparişler'e alınsın mı?`,
+                        confirmLabel: 'Evet, Geri Aç',
+                      }).then((ok) => {
+                        if (ok) reopen.mutate(row);
+                      });
+                    },
+                  },
+                ]
+              : undefined
+            : canCloseLines()
+              ? () => [
+                  ...(canReceive()
+                    ? [
+                        {
+                          key: 'order',
+                          label: 'Kabul Et',
+                          icon: 'fas fa-check',
+                          color: 'success' as const,
+                          onClick: (row: PendingLine) =>
+                            onReceive({ order: row.purchase_order, label: label(row) }),
+                        },
+                      ]
+                    : []),
+                  {
+                    key: 'close',
+                    label: 'Satırı Kapat',
+                    icon: 'fas fa-ban',
+                    onClick: (row: PendingLine) => setClosing(row),
+                  },
+                ]
+              : undefined
+        }
+        pagination={{
+          page,
+          pageSize: PAGE_SIZE,
+          total: list.data?.count ?? 0,
+          onPageChange: (next) => apply({ ppage: String(next) }),
+        }}
+        emptyMessage={
+          closedView
+            ? 'Bu filtrelerle kapatılmış satır yok'
+            : 'Bu filtrelerle bekleyen sipariş satırı yok'
+        }
+      />
+      {closing ? <CloseLineModal line={closing} onClose={() => setClosing(null)} /> : null}
+    </>
   );
 }
 

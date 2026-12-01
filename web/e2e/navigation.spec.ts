@@ -80,7 +80,8 @@ test('admin: the menu puts the cutting pages under Planlama', async ({ page, con
   );
   await main.getByRole('link', { name: 'Lineer Kesim sayfasına dön' }).click();
   await expect(page).toHaveURL(/\/planning\/linear-cutting\/?$/);
-  expect(await cardTitles(page)).toEqual([
+  // The hub draws its cards after the route change: wait for them (retrying).
+  await expect(main.locator('article h3')).toHaveText([
     'Dashboard',
     'Kesimler',
     'Görevler',
