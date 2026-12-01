@@ -52,10 +52,13 @@ import {
   newSubRow,
   nextSequenceBase,
   planHasTemplate,
+  plannedJobs,
+  plannedOutsideSelection,
   removeRow,
   rowKeyForTempId,
   rowsFromTemplate,
   setRowDepartment,
+  shortJobList,
   summarizePlans,
   validatePlan,
   type PlanRow,
@@ -166,6 +169,8 @@ function Planner({ jobNo, onClose, onSaved }: { jobNo: string; onClose: () => vo
   const [detailTemplateId, setDetailTemplateId] = useState('');
   const [pendingBulk, setPendingBulk] = useState<PendingBulk | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
+  // Kaydet with rows on jobs that are not ticked: those job numbers, until the user picks.
+  const [confirmOutside, setConfirmOutside] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<PlanError | null>(null);
   const lastCheckedIndex = useRef<number | null>(null);
@@ -214,6 +219,7 @@ function Planner({ jobNo, onClose, onSaved }: { jobNo: string; onClose: () => vo
   }, [jobs, search, filter, plans]);
 
   const selectedPlannable = jobs.filter((j) => j.can_plan && selected.has(j.job_no)).map((j) => j.job_no);
+  const jobOrder = jobs.map((j) => j.job_no);
   const { jobCount, taskCount } = summarizePlans(plans);
 
   // ---- plan changes -------------------------------------------------------
@@ -222,6 +228,7 @@ function Planner({ jobNo, onClose, onSaved }: { jobNo: string; onClose: () => vo
   const commitPlans = (next: Plans, touched: readonly string[]) => {
     setPlans(next);
     setConfirmClose(false);
+    setConfirmOutside(null);
     setError((e) => (e && e.jobNo !== null && touched.includes(e.jobNo) ? null : e));
   };
 
@@ -378,6 +385,7 @@ function Planner({ jobNo, onClose, onSaved }: { jobNo: string; onClose: () => vo
   const changeSelection = (next: ReadonlySet<string>) => {
     setSelected(next);
     setPendingBulk(null);
+    setConfirmOutside(null);
   };
 
   const checkJob = (job: PlannerJob, index: number, checked: boolean, shiftKey: boolean) => {
@@ -397,6 +405,13 @@ function Planner({ jobNo, onClose, onSaved }: { jobNo: string; onClose: () => vo
     }
     lastCheckedIndex.current = index;
     changeSelection(next);
+    // Until the user opens a job, the right side shows one picked for them —
+    // on a fresh tree that is the parent. Ticking a job opens it instead, so
+    // "Şablonu ekle" / "Görev ekle" don't quietly fill a job nobody ticked.
+    // Once rows were added there, it stays put (Kaydet asks about them).
+    if (checked && focusedState === null && rowsOf(focused).length === 0 && job.can_plan) {
+      setFocused(job.job_no);
+    }
   };
 
   const checkVisible = (checked: boolean) => {
@@ -423,14 +438,31 @@ function Planner({ jobNo, onClose, onSaved }: { jobNo: string; onClose: () => vo
   };
 
   const focusJob = (no: string) => {
-    if (!jobByNo.has(no) || focused === no) return;
+    // Clicking the job already shown still counts as choosing it.
+    if (!jobByNo.has(no) || focusedState === no) return;
     setFocused(no);
   };
 
   // ---- save / close -------------------------------------------------------
 
-  const save = async () => {
-    for (const job of jobs) {
+  /**
+   * `check`: stop and ask when jobs that are not ticked have rows (while
+   * something is ticked). `selected`: save only the ticked jobs' rows.
+   * `all`: save every plan.
+   */
+  const save = async (scope: 'check' | 'selected' | 'all' = 'check') => {
+    setConfirmOutside(null);
+    if (scope === 'check') {
+      const outside = plannedOutsideSelection(plans, jobOrder, selectedPlannable);
+      if (outside.length > 0) {
+        setConfirmOutside(outside);
+        setConfirmClose(false);
+        return;
+      }
+    }
+    const ticked = new Set(selectedPlannable);
+    const targets = scope === 'selected' ? jobs.filter((j) => ticked.has(j.job_no)) : jobs;
+    for (const job of targets) {
       const problem = validatePlan(rowsOf(job.job_no))[0];
       if (problem) {
         const message = `${job.job_no}: ${problem.message}`;
@@ -443,7 +475,7 @@ function Planner({ jobNo, onClose, onSaved }: { jobNo: string; onClose: () => vo
     }
     const payload = buildBulkPlanPayload(
       plans,
-      jobs.map((j) => j.job_no),
+      targets.map((j) => j.job_no),
     );
     if (payload.plans.length === 0) return;
     setSaving(true);
@@ -479,6 +511,7 @@ function Planner({ jobNo, onClose, onSaved }: { jobNo: string; onClose: () => vo
   const requestClose = () => {
     if (saving) return;
     if (taskCount > 0) {
+      setConfirmOutside(null);
       setConfirmClose(true);
       return;
     }
@@ -608,6 +641,7 @@ function Planner({ jobNo, onClose, onSaved }: { jobNo: string; onClose: () => vo
               rows={rowsOf(focused)}
               error={error && focused && error.jobNo === focused ? error : null}
               copyTargets={selectedPlannable.filter((no) => no !== focused).length}
+              notTicked={selectedPlannable.length > 0 && !!focused && !selected.has(focused)}
               departments={departments}
               departmentLabel={departmentLabel}
               templateData={templateData('Şablon…')}
@@ -634,6 +668,7 @@ function Planner({ jobNo, onClose, onSaved }: { jobNo: string; onClose: () => vo
           {taskCount ? (
             <>
               <strong>{jobCount}</strong> iş emrine toplam <strong>{taskCount}</strong> görev eklenecek
+              {`: ${shortJobList(plannedJobs(plans, jobOrder))}`}
             </>
           ) : (
             'Henüz eklenecek görev yok'
@@ -647,6 +682,26 @@ function Planner({ jobNo, onClose, onSaved }: { jobNo: string; onClose: () => vo
             </Button>
             <Button size="xs" color="red" onClick={onClose}>
               Kaydetmeden kapat
+            </Button>
+          </div>
+        ) : null}
+        {confirmOutside ? (
+          <div className={classes.closeConfirm} role="alert">
+            <span>
+              {`Seçili olmayan iş emirlerine de görev eklenecek: ${shortJobList(
+                confirmOutside.map((no) => `${no} (${rowsOf(no).length} görev)`),
+              )}.`}
+            </span>
+            <Button size="xs" variant="subtle" onClick={() => setConfirmOutside(null)}>
+              Vazgeç
+            </Button>
+            {selectedPlannable.some((no) => rowsOf(no).length > 0) ? (
+              <Button size="xs" onClick={() => void save('selected')}>
+                Yalnızca seçililere kaydet
+              </Button>
+            ) : null}
+            <Button size="xs" variant="outline" onClick={() => void save('all')}>
+              Hepsini kaydet
             </Button>
           </div>
         ) : null}
@@ -877,6 +932,8 @@ interface DetailProps {
   rows: readonly PlanRow[];
   error: PlanError | null;
   copyTargets: number;
+  /** Other jobs are ticked but this one is not. */
+  notTicked: boolean;
   departments: readonly { value: string; label: string }[];
   departmentLabel: (value: string | null | undefined) => string;
   templateData: { value: string; label: string }[];
@@ -906,6 +963,11 @@ function Detail(props: DetailProps) {
           <JobStatusBadges job={job} />
         </div>
         <div className={classes.detailTitle}>{job.title || ''}</div>
+        {props.notTicked && job.can_plan ? (
+          <div className={classes.muted} data-tp-not-ticked>
+            {`Bu iş emri seçili değil: buraya eklenen görevler yalnızca ${job.job_no} için kaydedilir. Seçili iş emirlerine eklemek için soldaki «Seçililere uygula»yı ya da aşağıdaki «Seçililere kopyala»yı kullanın.`}
+          </div>
+        ) : null}
       </div>
       {error ? (
         <Alert color="red" py={8} mb={12} icon={<FaIcon icon="fas fa-exclamation-circle" />}>
