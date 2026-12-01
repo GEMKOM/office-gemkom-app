@@ -3,10 +3,13 @@ import {
   cloneRows,
   displayOrder,
   formatServerError,
+  shortJobList,
   newMainRow,
   newSubRow,
   nextSequenceBase,
   planHasTemplate,
+  plannedJobs,
+  plannedOutsideSelection,
   removeRow,
   rowKeyForTempId,
   rowsFromTemplate,
@@ -162,4 +165,32 @@ it('server errors read as one line with Turkish field names', () => {
   );
   expect(formatServerError({ detail: 'Yetkiniz yok' })).toBe('Yetkiniz yok');
   expect(formatServerError(undefined)).toBe('');
+});
+
+it('planned jobs follow the tree order; untouched or emptied jobs are left out', () => {
+  const plans = new Map<string, PlanRow[]>([
+    ['007-21-02', [newMainRow([], [], 'design', '')]],
+    ['007-21', [newMainRow([], [], 'design', '')]],
+    ['007-21-01', []],
+  ]);
+  const order = ['007-21', '007-21-01', '007-21-02'];
+  expect(plannedJobs(plans, order)).toEqual(['007-21', '007-21-02']);
+});
+
+it('rows on a job that is not ticked are flagged only while something is ticked', () => {
+  const row = () => [newMainRow([], [], 'design', '')];
+  // The reported case: children ticked, but the rows landed on the parent.
+  const plans = new Map<string, PlanRow[]>([['007-21', row()], ['007-21-01', row()]]);
+  const order = ['007-21', '007-21-01', '007-21-02'];
+  expect(plannedOutsideSelection(plans, order, ['007-21-01', '007-21-02'])).toEqual(['007-21']);
+  // The parent ticked on purpose: nothing to flag.
+  expect(plannedOutsideSelection(plans, order, ['007-21', '007-21-01'])).toEqual([]);
+  // Nothing ticked: plans built job by job are saved as they are.
+  expect(plannedOutsideSelection(plans, order, [])).toEqual([]);
+});
+
+it('job lists stay short in a sentence', () => {
+  expect(shortJobList(['a'])).toBe('a');
+  expect(shortJobList(['a', 'b', 'c', 'd'])).toBe('a, b, c, d');
+  expect(shortJobList(['a', 'b', 'c', 'd', 'e', 'f'])).toBe('a, b, c, d ve 2 iş emri daha');
 });

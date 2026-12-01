@@ -28,6 +28,9 @@ beforeAll(() => {
 afterAll(() => restoreLayout());
 
 beforeEach(() => {
+  // The plan opens on the current month: freeze the clock in the fixtures' week.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(T0);
   backend = mockBackend((url, method) => {
     if (url.pathname === '/machines/')
       return json({ count: 1, results: [{ id: 5, name: 'Testere 1' }] });
@@ -58,7 +61,10 @@ beforeEach(() => {
   });
   vi.spyOn(notify, 'success');
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 it('sends the session and completed filters (legacy never did: it read them with a missing method)', () => {
   expect(linearApiFilters({ session: 'LC-0004', completed: 'false' })).toEqual({
