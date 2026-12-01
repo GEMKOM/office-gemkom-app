@@ -151,10 +151,14 @@ function TreeCell({ row }: { row: TrackingRow }) {
   for (let i = 0; i < level; i++) {
     const style = { '--i': i } as CSSProperties;
     if (i < level - 1) {
-      lines.push(<div key={`t${i}`} className={classes.treeLine} data-kind="through" style={style} />);
+      lines.push(
+        <div key={`t${i}`} className={classes.treeLine} data-kind="through" style={style} />,
+      );
     } else {
       lines.push(<div key={`h${i}`} className={classes.treeLine} data-kind="half" style={style} />);
-      lines.push(<div key={`e${i}`} className={classes.treeLine} data-kind="elbow" style={style} />);
+      lines.push(
+        <div key={`e${i}`} className={classes.treeLine} data-kind="elbow" style={style} />,
+      );
     }
   }
   const buttons = [];
@@ -238,7 +242,13 @@ function StatusIcon({ row }: { row: TrackingRow }) {
     }
   }
   return (
-    <i className={`fas ${glyph} ${classes.statusIcon}`} data-tone={tone} title={label} aria-label={label} role="img" />
+    <i
+      className={`fas ${glyph} ${classes.statusIcon}`}
+      data-tone={tone}
+      title={label}
+      aria-label={label}
+      role="img"
+    />
   );
 }
 
@@ -299,21 +309,43 @@ function DepartmentLink({ task }: { task: TaskRow }) {
   return <span className={classes.deptName}>{value}</span>;
 }
 
+/** Başlık shows at most this many characters; the rest is "…" (full text on hover). */
+export const TITLE_MAX_CHARS = 40;
+
+/** A title cut to TITLE_MAX_CHARS, ending in "…" when it was longer. */
+export function trimTitle(text: string, max = TITLE_MAX_CHARS): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean;
+}
+
 function TitleCell({ row }: { row: TrackingRow }) {
   if (isTaskRow(row)) {
     const title = row.title || row.description || '';
-    if (row.parent) return <div className={classes.titleTask}>{title || '-'}</div>;
+    if (row.parent) {
+      return (
+        <div className={classes.titleTask} title={title || undefined}>
+          {title ? trimTitle(title) : '-'}
+        </div>
+      );
+    }
     return (
       <div className={classes.titleWrap}>
         <DepartmentLink task={row} />
-        {title ? <div className={classes.titleSub}>{title}</div> : null}
+        {title ? (
+          <div className={classes.titleSub} title={title}>
+            {trimTitle(title)}
+          </div>
+        ) : null}
       </div>
     );
   }
   if (!row.title) return <>-</>;
   return (
-    <div className={row.hierarchy_level > 0 ? classes.titleChild : classes.titleRoot} title={row.title}>
-      {row.title}
+    <div
+      className={row.hierarchy_level > 0 ? classes.titleChild : classes.titleRoot}
+      title={row.title}
+    >
+      {trimTitle(row.title)}
     </div>
   );
 }
@@ -376,11 +408,15 @@ function TargetDateCell({ row }: { row: TrackingRow }) {
   if (isTaskRow(row)) return <span className={classes.date}>{text}</span>;
 
   const previous = !tight ? previousTargetDate(row) : null;
-  const previousText = previous ? formatDate(previous, { year: 'numeric', month: 'short', day: 'numeric' }) : null;
+  const previousText = previous
+    ? formatDate(previous, { year: 'numeric', month: 'short', day: 'numeric' })
+    : null;
   const days = Math.ceil(
-    (new Date(new Date(value).setHours(0, 0, 0, 0)).getTime() - new Date().setHours(0, 0, 0, 0)) / 86_400_000,
+    (new Date(new Date(value).setHours(0, 0, 0, 0)).getTime() - new Date().setHours(0, 0, 0, 0)) /
+      86_400_000,
   );
-  const tone = row.status === 'completed' ? 'normal' : days < 0 ? 'late' : days <= 7 ? 'soon' : 'normal';
+  const tone =
+    row.status === 'completed' ? 'normal' : days < 0 ? 'late' : days <= 7 ? 'soon' : 'normal';
   return (
     <div className={classes.stack}>
       <div className={classes.stackRow}>
@@ -454,11 +490,13 @@ function TaskProjection({ row }: { row: TaskRow }) {
   const end = schedule.projected_end_date || schedule.actual_end_date;
   if (!end) return <>-</>;
   const text = shortDate(end, s.fit.tight);
-  const variance = schedule.projected_variance_wd ?? schedule.end_variance_wd ?? schedule.overdue_wd;
+  const variance =
+    schedule.projected_variance_wd ?? schedule.end_variance_wd ?? schedule.overdue_wd;
   const badge =
     completed && schedule.classification === 'unplanned'
       ? { label: 'Bitti', family: 'green' as const }
-      : (CLASSIFICATION_BADGES[schedule.classification ?? ''] ?? CLASSIFICATION_BADGES.not_started!);
+      : (CLASSIFICATION_BADGES[schedule.classification ?? ''] ??
+        CLASSIFICATION_BADGES.not_started!);
   const late = variance !== null && variance !== undefined && variance > 0;
   const prefix = completed || schedule.actual_end_date ? '' : '~';
   return (
@@ -497,7 +535,10 @@ function JobProjection({ row }: { row: JobRow }) {
         ) : null}
         {/* Working days lost to undelivered material: a late verdict then reads as procurement's. */}
         {typeof lostWd === 'number' && lostWd > 0 ? (
-          <span className={classes.materialChip} title="Malzeme beklemesinden kaynaklanan kayıp iş günü">
+          <span
+            className={classes.materialChip}
+            title="Malzeme beklemesinden kaynaklanan kayıp iş günü"
+          >
             ⏳ {formatWorkDays(lostWd)} g malzeme
           </span>
         ) : null}
@@ -685,9 +726,13 @@ export function buildColumns(fit: Fit): DataTableColumn<TrackingRow>[] {
       header: 'Başlık',
       sortable: true,
       width: fit.widths.title,
+      // Never wider than its fitted width, however long a title is.
+      maxWidth: fit.widths.title,
       accessor: (row) =>
         isTaskRow(row) && !row.parent
-          ? [row.department_display || row.department, row.title || row.description].filter(Boolean).join(' ')
+          ? [row.department_display || row.department, row.title || row.description]
+              .filter(Boolean)
+              .join(' ')
           : row.title || (isTaskRow(row) ? row.description : null),
       render: (row) => <TitleCell row={row} />,
     },
@@ -707,7 +752,8 @@ export function buildColumns(fit: Fit): DataTableColumn<TrackingRow>[] {
       align: 'center',
       width: fit.widths.target_completion_date,
       accessor: (row) => row.target_completion_date ?? null,
-      exportValue: (row) => (row.target_completion_date ? formatDate(row.target_completion_date) : '-'),
+      exportValue: (row) =>
+        row.target_completion_date ? formatDate(row.target_completion_date) : '-',
       render: (row) => <TargetDateCell row={row} />,
     },
     {
@@ -730,10 +776,16 @@ export function buildColumns(fit: Fit): DataTableColumn<TrackingRow>[] {
       width: fit.widths._projected_completion,
       // The value lives in the forecast maps, not on the row.
       exportable: false,
-      render: (row) => (isTaskRow(row) ? <TaskProjection row={row} /> : <JobProjection row={row} />),
+      render: (row) =>
+        isTaskRow(row) ? <TaskProjection row={row} /> : <JobProjection row={row} />,
     },
     // Dropped from the list, kept in the Excel export.
-    { key: 'status_display', header: 'Durum', exportOnly: true, exportValue: (row) => jobStatusLabel(row) },
+    {
+      key: 'status_display',
+      header: 'Durum',
+      exportOnly: true,
+      exportValue: (row) => jobStatusLabel(row),
+    },
     {
       key: 'quantity',
       header: 'Miktar',
@@ -758,7 +810,13 @@ export function buildColumns(fit: Fit): DataTableColumn<TrackingRow>[] {
 }
 
 /** "Aksiyonları Gizle / Göster" button for the table header. */
-export function ToggleActionsButton({ hidden, onToggle }: { hidden: boolean; onToggle: () => void }) {
+export function ToggleActionsButton({
+  hidden,
+  onToggle,
+}: {
+  hidden: boolean;
+  onToggle: () => void;
+}) {
   return (
     <Button
       size="xs"
