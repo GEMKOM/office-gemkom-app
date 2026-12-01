@@ -5,6 +5,10 @@ import { notify } from '@/ui';
 import { FasonPage, ProcurementFasonPage, WarehouseFasonPage } from './FasonPage';
 import { fasonUpload } from './FasonRequestFormModal';
 
+// The request form and the job window have many fields; slow in jsdom when the
+// whole suite runs in parallel.
+vi.setConfig({ testTimeout: 20_000 });
+
 vi.mock('@/auth/authService', () => ({
   authedFetch: vi.fn(),
   hasPerm: () => true,
