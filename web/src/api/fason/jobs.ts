@@ -20,8 +20,19 @@ export type FasonPurchaseStep =
   | 'ordered'
   | 'cancelled';
 
+/** A job's lines may go to different suppliers: partly sent / back until every line is. */
 export type FasonMaterialStep =
-  'waiting' | 'handed_over' | 'received' | 'sent' | 'returned' | 'pulled';
+  | 'waiting'
+  | 'handed_over'
+  | 'received'
+  | 'partly_sent'
+  | 'sent'
+  | 'partly_returned'
+  | 'returned'
+  | 'pulled';
+
+/** Where one line's work stands, on its own order. */
+export type FasonLineStep = 'no_order' | 'to_send' | 'at_supplier' | 'partly_back' | 'back';
 
 export type FasonTab =
   'open' | 'warehouse' | 'to_receive' | 'to_send' | 'at_supplier' | 'done' | 'all';
@@ -139,9 +150,17 @@ export interface FasonJobDetail extends FasonJob {
     pulled_quantity: string;
     purchase_step: FasonPurchaseStep;
     purchase_label: string;
-    orders: { id: number; supplier: string }[];
+    orders: { id: number; supplier: string; sent?: boolean }[];
+    material_step?: FasonLineStep;
+    material_label?: string;
   }[];
-  unsent_orders: { id: number; supplier: string; lines: number }[];
+  unsent_orders: {
+    id: number;
+    supplier: string;
+    lines: number;
+    /** What the order carries (each order goes out on its own). */
+    items?: { item_name: string; description: string; job_no: string; quantity: string }[];
+  }[];
   shipments: {
     id: number;
     supplier: string;

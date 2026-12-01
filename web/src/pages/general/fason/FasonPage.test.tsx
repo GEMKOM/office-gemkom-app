@@ -523,3 +523,69 @@ it('shows a step that has to wait, disabled, with the reason; the proposed suppl
   // Done steps leave no button.
   expect(within(dialog).queryByRole('button', { name: 'Malzemeyi Teslim Al' })).toBeNull();
 });
+
+it('follows a job split across suppliers: each line its own order and state, each order sent on its own', async () => {
+  const split = {
+    ...DETAIL,
+    material_step: 'partly_sent',
+    material_label: 'Kısmen fasonda',
+    suppliers: ['Kaplamacı A.Ş.', 'Sezgin Metal', 'Tornacı'],
+    can_send: true,
+    lines: [
+      {
+        ...DETAIL.lines[0],
+        id: 1,
+        description: 'P-26',
+        material_step: 'at_supplier',
+        material_label: 'Fasonda',
+      },
+      {
+        ...DETAIL.lines[0],
+        id: 2,
+        description: 'P-40',
+        orders: [{ id: 78, supplier: 'Kaplamacı A.Ş.', sent: false }],
+        material_step: 'to_send',
+        material_label: 'Gönderilecek',
+      },
+    ],
+    unsent_orders: [
+      {
+        id: 78,
+        supplier: 'Kaplamacı A.Ş.',
+        lines: 1,
+        items: [
+          { item_name: 'BÜKÜM İŞLEMİ', description: 'P-40', job_no: '304-02', quantity: '3.00' },
+        ],
+      },
+    ],
+    actions: {
+      hand_over: { done: true, enabled: false, reason: '' },
+      receive: { done: true, enabled: false, reason: '' },
+      send: { done: false, enabled: true, reason: '' },
+      receive_return: {
+        done: false,
+        enabled: false,
+        reason: 'Gönderilen siparişlerde dönecek satır yok.',
+      },
+    },
+  };
+  fetchMock.mockImplementation(async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/fason/jobs/5/') return json(split);
+    if (path === '/fason/jobs/') return json({ count: 1, results: [split] });
+    return json({});
+  });
+  renderWithProviders(<WarehouseFasonPage />, { route: '/warehouse/fason?tab=to_send&job=5' });
+  // Three suppliers: two by name, the third as +1.
+  expect(await screen.findByText('Kaplamacı A.Ş., Sezgin Metal +1')).toBeInTheDocument();
+  const dialog = await screen.findByRole('dialog', { name: /Fason · DR-2026-0042/ });
+  const lines = await within(dialog).findByRole('table', { name: 'Satınalma kalemleri' });
+  expect(within(lines).getByText('Fasonda').closest('tr')).toHaveTextContent('P-26');
+  expect(within(lines).getByText('Gönderilecek').closest('tr')).toHaveTextContent(
+    '#78 Kaplamacı A.Ş.',
+  );
+  // The send form shows what this order carries.
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Tedarikçiye Gönder' }));
+  const send = await screen.findByRole('dialog', { name: 'Tedarikçiye Gönder' });
+  expect(within(send).getByTestId('fason-send-items')).toHaveTextContent('P-40 · 304-02 × 3');
+});

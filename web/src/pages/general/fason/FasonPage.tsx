@@ -25,6 +25,7 @@ import {
   type FasonJob,
   type FasonJobDetail,
   type FasonSupplier,
+  type FasonLineStep,
   type FasonMaterialStep,
   type FasonPurchaseStep,
   type FasonTab,
@@ -127,7 +128,9 @@ const MATERIAL_COLOR: Record<FasonMaterialStep, StatusFamily> = {
   waiting: 'yellow',
   handed_over: 'orange',
   received: 'blue',
+  partly_sent: 'orange',
   sent: 'purple',
+  partly_returned: 'blue',
   returned: 'green',
   pulled: 'grey',
 };
@@ -185,7 +188,7 @@ const columns: DataTableColumn<FasonJob>[] = [
     // purchase request.
     render: (row) =>
       row.suppliers.length ? (
-        row.suppliers.join(', ')
+        <SupplierNames names={row.suppliers} />
       ) : row.proposed_suppliers?.length ? (
         <Text size="sm" fs="italic" title="Satınalma talebinde önerilen; sipariş bekleniyor">
           {row.proposed_suppliers.join(', ')} (önerilen)
@@ -200,6 +203,26 @@ const columns: DataTableColumn<FasonJob>[] = [
     render: (row) => formatDate(row.department_request.created_at),
   },
 ];
+
+const LINE_COLOR: Record<FasonLineStep, StatusFamily> = {
+  no_order: 'yellow',
+  to_send: 'orange',
+  at_supplier: 'purple',
+  partly_back: 'blue',
+  back: 'green',
+};
+
+/** A job's suppliers (its lines may go to several): two by name, the rest as +N. */
+function SupplierNames({ names }: { names: string[] }) {
+  if (names.length <= 2) return <>{names.join(', ')}</>;
+  return (
+    <Tooltip label={names.join(', ')} withArrow multiline maw={280}>
+      <Text size="sm" span>
+        {names.slice(0, 2).join(', ')} +{names.length - 2}
+      </Text>
+    </Tooltip>
+  );
+}
 
 /**
  * Fason Talepleri: the workshop's outsourced work (büküm, işleme, galvaniz…),
@@ -665,7 +688,8 @@ function Rows({ job }: { job: FasonJobDetail }) {
               <Table.Th>Planlama</Table.Th>
               <Table.Th>Kalem</Table.Th>
               <Table.Th>Satınalma</Table.Th>
-              <Table.Th>Sipariş</Table.Th>
+              <Table.Th>Sipariş / Tedarikçi</Table.Th>
+              <Table.Th>Malzeme</Table.Th>
               <Table.Th ta="right">Dönen / Alınan</Table.Th>
             </Table.Tr>
           </Table.Thead>
@@ -684,6 +708,15 @@ function Rows({ job }: { job: FasonJobDetail }) {
                 </Table.Td>
                 <Table.Td>
                   {line.orders.map((o) => `#${o.id} ${o.supplier}`).join(', ') || '-'}
+                </Table.Td>
+                <Table.Td>
+                  {line.material_step ? (
+                    <StatusBadge color={LINE_COLOR[line.material_step]}>
+                      {line.material_label}
+                    </StatusBadge>
+                  ) : (
+                    '-'
+                  )}
                 </Table.Td>
                 <Table.Td ta="right">
                   {Number(line.delivered_quantity ?? 0)} / {Number(line.pulled_quantity ?? 0)}
@@ -821,6 +854,21 @@ function SendModal({
           allowDeselect={false}
         />
         {supplier ? <SupplierCard supplier={supplier} /> : null}
+        {order?.items?.length ? (
+          // Each order goes out on its own: what this shipment carries.
+          <div data-testid="fason-send-items">
+            <Text size="sm" fw={600}>
+              Bu gönderide
+            </Text>
+            {order.items.map((item, i) => (
+              <Text key={i} size="sm">
+                {item.item_name}
+                {item.description ? ` · ${item.description}` : ''}
+                {item.job_no ? ` · ${item.job_no}` : ''} × {Number(item.quantity)}
+              </Text>
+            ))}
+          </div>
+        ) : null}
         <TextInput
           label="İrsaliye No"
           value={irsaliye}
