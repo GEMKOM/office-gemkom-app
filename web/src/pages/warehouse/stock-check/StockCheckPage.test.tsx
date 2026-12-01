@@ -3,10 +3,15 @@ import { ModalsProvider } from '@mantine/modals';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
+import { saveBlob } from '@/ui/files';
 import { StockCheckPage } from './StockCheckPage';
 
 vi.mock('@/auth/authService', () => ({ authedFetch: vi.fn() }));
 vi.mock('@/lib/backend', () => ({ backendBase: 'https://api.test' }));
+vi.mock('@/ui/files', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/files')>()),
+  saveBlob: vi.fn(),
+}));
 
 const fetchMock = vi.mocked(authedFetch);
 
@@ -261,6 +266,18 @@ it('books bars found on the rack into Hammadde (Kontrol) and picks what the line
     quantity_found: '0.00',
     pieces: [{ piece: 60, quantity: 2 }],
   });
+});
+
+it("exports the request's lines as the planning request window does (CSV)", async () => {
+  renderPage('/warehouse/stock-check?request=41');
+  const dialog = await screen.findByRole('dialog', { name: /Stok Kontrolü · GS-10380/ });
+  fireEvent.click(await within(dialog).findByRole('button', { name: 'CSV Dışa Aktar' }));
+  expect(vi.mocked(saveBlob)).toHaveBeenCalledTimes(1);
+  const [blob, name] = vi.mocked(saveBlob).mock.calls[0]!;
+  expect(name).toMatch(/^planlama_talebi_urunleri_.*\.csv$/);
+  const text = await (blob as Blob).text();
+  expect(text.split('\n')).toHaveLength(REQUEST.items.length);
+  expect(text).toContain(';30.11.2026;');
 });
 
 it('refuses more than requested', async () => {

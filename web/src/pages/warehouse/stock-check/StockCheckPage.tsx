@@ -17,6 +17,7 @@ import {
   type MaterialPiece,
 } from '@/api/warehouse/pieces';
 import { BAR_METRES_INPUT, barMetres, formatDate, formatNumber, metresToMm } from '@/lib/format';
+import { downloadItemsCsv } from '@/pages/planning/department-requests/exportCsv';
 import {
   confirm,
   DataTable,
@@ -288,25 +289,41 @@ export function StockCheckModal({
       title={data ? `Stok Kontrolü · ${data.request_number}` : 'Stok Kontrolü'}
       subtitle={data?.title ?? undefined}
       footerActions={
-        pending ? (
+        data && (pending || items.length > 0) ? (
           <Group gap="xs">
-            <Button
-              size="xs"
-              variant="default"
-              leftSection={<FaIcon icon="fas fa-magic" />}
-              onClick={fillFromStock}
-              disabled={save.isPending}
-            >
-              Stokta Olanı Doldur
-            </Button>
-            <Button
-              size="xs"
-              leftSection={<FaIcon icon="fas fa-check" />}
-              loading={save.isPending}
-              onClick={() => void finish()}
-            >
-              Kontrolü Tamamla
-            </Button>
+            {/* The request's lines as the planning request window exports them. */}
+            {items.length > 0 ? (
+              <Button
+                size="xs"
+                color="green"
+                variant="light"
+                leftSection={<FaIcon icon="fas fa-file-csv" />}
+                onClick={() => downloadItemsCsv(items, data.needed_date)}
+              >
+                CSV Dışa Aktar
+              </Button>
+            ) : null}
+            {pending ? (
+              <>
+                <Button
+                  size="xs"
+                  variant="default"
+                  leftSection={<FaIcon icon="fas fa-magic" />}
+                  onClick={fillFromStock}
+                  disabled={save.isPending}
+                >
+                  Stokta Olanı Doldur
+                </Button>
+                <Button
+                  size="xs"
+                  leftSection={<FaIcon icon="fas fa-check" />}
+                  loading={save.isPending}
+                  onClick={() => void finish()}
+                >
+                  Kontrolü Tamamla
+                </Button>
+              </>
+            ) : null}
           </Group>
         ) : undefined
       }
