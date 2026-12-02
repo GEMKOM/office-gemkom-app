@@ -1,4 +1,4 @@
-import { formatDate } from '@/lib/format';
+import { formatDate, formatQuantity } from '@/lib/format';
 
 // The deck's number and date formats (legacy fmtInt / fmtHours / fmtShortDate
 // in meetingView.js and meetingTiles.js).
@@ -17,9 +17,9 @@ export function fmtHours(value: Value): string {
   return num(value).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
 }
 
-/** "12,25" */
-export function fmtQty2(value: Value): string {
-  return num(value).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+/** A material quantity: "12,25", "0,045" (3 decimals at most). */
+export function fmtQty(value: Value): string {
+  return formatQuantity(num(value));
 }
 
 /** "30.10.2026", "—" when empty. */

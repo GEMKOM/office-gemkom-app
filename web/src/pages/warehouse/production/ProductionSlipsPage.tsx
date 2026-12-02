@@ -539,7 +539,7 @@ function SlipDetail({ slip, onClose }: { slip: ProductionSlip; onClose: () => vo
                       <Table.Td>{l.pull_request_number || '-'}</Table.Td>
                     ) : null}
                     <Table.Td ta="right">
-                      {formatNumber(l.quantity, 2)} {l.item_unit}
+                      {qty(l.quantity)} {l.item_unit}
                     </Table.Td>
                   </Table.Tr>
                 ))}

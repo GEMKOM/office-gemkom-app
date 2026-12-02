@@ -137,11 +137,11 @@ describe('submission payload', () => {
       specifications: '',
       item_description: '',
       allocations: [
-        { job_no: '254-01', quantity: '10.00' },
-        { job_no: '254-02', quantity: '5.00' },
+        { job_no: '254-01', quantity: '10.000' },
+        { job_no: '254-02', quantity: '5.000' },
       ],
       file_asset_ids: [],
-      quantity: '15.00',
+      quantity: '15.000',
       planning_request_item_id: null,
     });
   });
@@ -232,8 +232,8 @@ describe('offers and merge', () => {
       item_description: 'dövme',
       file_asset_ids: [7],
       allocations: [
-        { job_no: '254-01', quantity: '10.00' },
-        { job_no: '254-02', quantity: '5.00' },
+        { job_no: '254-01', quantity: '10.000' },
+        { job_no: '254-02', quantity: '5.000' },
       ],
       source_planning_request_item_ids: [31, 32],
     });

@@ -524,7 +524,7 @@ it('receives a plate line with the pieces that came', async () => {
   fireEvent.change(within(dialog).getByLabelText('Bu teslimat 0100 0000 0010 000 000'), {
     target: { value: '500' },
   });
-  expect(await within(dialog).findByText(/İrsaliyedeki miktar \(500,00 kg\)/)).toBeInTheDocument();
+  expect(await within(dialog).findByText(/İrsaliyedeki miktar \(500 kg\)/)).toBeInTheDocument();
   fireEvent.change(within(dialog).getByLabelText('Bu teslimat 0100 0000 0010 000 000'), {
     target: { value: '706.5' },
   });

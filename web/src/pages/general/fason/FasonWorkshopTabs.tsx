@@ -24,7 +24,7 @@ import {
 import { subcontractorsQueryOptions } from '@/api/subcontracting/subcontractors';
 import { weldingTeamsQueryOptions } from '@/api/welding/teams';
 import { useAuth } from '@/auth/AuthProvider';
-import { formatDate, formatDateTime } from '@/lib/format';
+import { formatDate, formatDateTime, formatQuantity } from '@/lib/format';
 import {
   DataTable,
   FaIcon,
@@ -84,7 +84,7 @@ const EMPTY_GIVEN: FasonGivenLine[] = [];
 
 const qty = (value: string | number | null | undefined) => {
   const n = Number(value ?? 0);
-  return Number.isFinite(n) ? n.toLocaleString('tr-TR', { maximumFractionDigits: 2 }) : '-';
+  return Number.isFinite(n) ? formatQuantity(n) : '-';
 };
 
 function positiveInt(value: string, fallback: number) {

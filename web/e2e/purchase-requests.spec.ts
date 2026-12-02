@@ -154,8 +154,8 @@ test('create: builds a request and sends it', async ({ page, consoleErrors }) =>
   expect(body.items).toEqual([
     expect.objectContaining({
       code: 'A1',
-      quantity: '4.00',
-      allocations: [{ job_no: '254-01', quantity: '4.00' }],
+      quantity: '4.000',
+      allocations: [{ job_no: '254-01', quantity: '4.000' }],
       planning_request_item_id: 21,
     }),
   ]);

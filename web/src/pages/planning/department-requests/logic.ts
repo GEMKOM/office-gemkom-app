@@ -115,15 +115,6 @@ export function rejectionComments(request: DepartmentRequest): RejectionComment[
   return out;
 }
 
-/** `0,00` with two decimals; empty and junk read as zero (legacy formatNumber). */
-export function formatQuantity(value: unknown): string {
-  const n = typeof value === 'number' ? value : Number.parseFloat(String(value ?? ''));
-  return (Number.isNaN(n) ? 0 : n).toLocaleString('tr-TR', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
-
 // ---------------------------------------------------------------------------
 // Form rows
 
@@ -710,7 +701,8 @@ export interface CsvItem {
 function exportNumber(value: number | string): string {
   const n = typeof value === 'number' ? value : Number.parseFloat(value);
   if (Number.isNaN(n)) return String(value);
-  return n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // At least 2 decimals as the ERP file always had ("3,00"); a third when the quantity has one.
+  return n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 }
 
 /**

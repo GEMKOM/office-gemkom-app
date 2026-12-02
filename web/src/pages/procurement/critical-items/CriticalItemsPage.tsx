@@ -6,8 +6,8 @@ import {
   type PlanningItem,
   type PlanningItemsParams,
 } from '@/api/planning/planningItems';
-import { formatDate, toDate } from '@/lib/format';
-import { raw, textOrDash, ValueBadge } from '@/pages/planning/items/cells';
+import { formatDate, formatQuantity, toDate } from '@/lib/format';
+import { textOrDash, ValueBadge } from '@/pages/planning/items/cells';
 import { DeliveryState, deliveryStateText } from '@/pages/planning/items/deliveryState';
 import {
   DataTable,
@@ -119,7 +119,7 @@ const columns: DataTableColumn<PlanningItem>[] = [
   {
     key: 'quantity_to_purchase',
     header: 'Satın Alınacak',
-    render: (row) => raw(row.quantity_to_purchase),
+    render: (row) => formatQuantity(row.quantity_to_purchase),
   },
   { key: 'item_unit', header: 'Birim', render: (row) => textOrDash(row.item_unit) },
   {

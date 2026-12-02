@@ -30,7 +30,7 @@ import {
   type FasonPurchaseStep,
   type FasonTab,
 } from '@/api/fason/jobs';
-import { formatDate, formatDateTime } from '@/lib/format';
+import { formatDate, formatDateTime, formatQuantity } from '@/lib/format';
 import {
   DataTable,
   DetailModal,
@@ -702,7 +702,7 @@ function Rows({ job }: { job: FasonJobDetail }) {
               <Table.Td>{row.description || '-'}</Table.Td>
               <Table.Td>{row.job_no || '-'}</Table.Td>
               <Table.Td ta="right">
-                {row.quantity ?? '-'} {row.unit}
+                {formatQuantity(row.quantity)} {row.unit}
               </Table.Td>
               <Table.Td>
                 <PartFiles files={row.files ?? []} />

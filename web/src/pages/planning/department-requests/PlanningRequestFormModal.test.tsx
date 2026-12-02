@@ -324,7 +324,7 @@ it('a bar line shows its total metres and kg on one row', async () => {
     />,
   );
   await waitFor(() =>
-    expect(screen.getByLabelText('Miktar 1')).toHaveTextContent('18,00 m · 661,14 kg'),
+    expect(screen.getByLabelText('Miktar 1')).toHaveTextContent('18 m · 661,14 kg'),
   );
   expect(screen.queryByLabelText('Birim 1')).not.toBeInTheDocument();
 });
@@ -345,7 +345,7 @@ it('a bar length is typed in metres (no 6 m / 12 m list), and saved in mm', asyn
   expect(screen.queryByLabelText('Standart ölçü 1')).not.toBeInTheDocument();
   fireEvent.change(length, { target: { value: '2,5' } });
   fireEvent.change(screen.getByLabelText('Parça adedi 1'), { target: { value: '4' } });
-  await waitFor(() => expect(screen.getByLabelText('Miktar 1')).toHaveTextContent('10,00 m'));
+  await waitFor(() => expect(screen.getByLabelText('Miktar 1')).toHaveTextContent('10 m'));
 
   fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
   await waitFor(() => expect(patches()).toHaveLength(1));

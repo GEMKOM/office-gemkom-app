@@ -93,7 +93,7 @@ describe('comparison model', () => {
   it('summarizes quantities per unit and the recommended EUR total', () => {
     const data = comparisonFromRequest(REQUEST);
     const s = comparisonSummary(data.items, data.suppliers, data.offers, { '11': '1' }, RATES);
-    expect(s).toEqual({ itemCount: 2, totalQuantity: '10,00 adet, 2,00 kg', recommendedSupplierCount: 1, totalAmountEUR: 25 });
+    expect(s).toEqual({ itemCount: 2, totalQuantity: '10 adet, 2 kg', recommendedSupplierCount: 1, totalAmountEUR: 25 });
   });
 });
 

@@ -1,5 +1,5 @@
 import { Text } from '@mantine/core';
-import { formatNumber, toNumber } from '@/lib/format';
+import { formatQuantity, toNumber } from '@/lib/format';
 import { FaIcon, StatusBadge, type FilterOption } from '@/ui';
 
 // Port of utils/deliveryState.js for the Malzeme takibi pages: a planning item
@@ -16,12 +16,10 @@ export interface DeliveryFields {
   item_unit?: string | null;
 }
 
-const QTY_FORMAT: Intl.NumberFormatOptions = { minimumFractionDigits: 0, maximumFractionDigits: 2 };
-
-/** Legacy fmtQty: "1.234,5", '-' when not a number. */
+/** Legacy fmtQty with the 3 decimals quantities keep: "1.234,5", "0,045"; '-' when not a number. */
 export function fmtQty(value: Qty): string {
   const n = toNumber(value);
-  return n === null ? '-' : formatNumber(n, QTY_FORMAT);
+  return n === null ? '-' : formatQuantity(n);
 }
 
 /** Legacy toNumber(x || 0). */

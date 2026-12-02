@@ -485,6 +485,9 @@ describe('line model', () => {
     expect(clampDecimals('1.23456', 2)).toBe('1.23');
     expect(clampDecimals('1.2', 2)).toBe('1.2');
     expect(clampDecimals('abc', 2)).toBe('abc');
+    // Quantities are saved with 3 decimals.
+    expect(clampDecimals('0.045', 3)).toBe('0.045');
+    expect(clampDecimals('0.04567', 3)).toBe('0.046');
   });
 
   it('skips lines with neither item nor description', () => {

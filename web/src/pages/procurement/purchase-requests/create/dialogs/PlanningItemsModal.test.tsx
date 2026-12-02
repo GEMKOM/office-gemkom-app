@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@/test/render';
 import { json } from '../../testUtils';
 import { daysBetween } from '../../../shared/dueDates';
-import { daysWaiting, filterParams, PlanningItemsModal } from './PlanningItemsModal';
+import { daysWaiting, filterParams, maxPieces, PlanningItemsModal } from './PlanningItemsModal';
 
 vi.mock('@/auth/authService', () => ({
   authedFetch: vi.fn(),
@@ -183,7 +183,7 @@ test('a sized plate line is picked in whole sheets and keeps its size', async ()
   expect(pieces).toHaveValue('4');
   fireEvent.change(pieces, { target: { value: '2' } });
   fireEvent.blur(pieces, { target: { value: '2' } });
-  expect(await screen.findByText('Max: 4 adet · 1413 kg')).toBeInTheDocument();
+  expect(await screen.findByText('Max: 4 adet · 1.413 kg')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /Seçilenleri Ekle/ }));
   await waitFor(() => expect(onAdd).toHaveBeenCalled());
   const [rows] = onAdd.mock.calls[0]!;
@@ -220,8 +220,63 @@ test('ticking a sized line starts it at whole sheets, not the raw remaining kg',
   const onAdd = vi.fn();
   renderWithProviders(<PlanningItemsModal pageItems={[]} onClose={() => {}} onAdd={onAdd} onAttached={() => {}} />);
   fireEvent.click(await screen.findByRole('checkbox', { name: '0100 0000 0010 000 000 seç' }));
-  expect(await screen.findByText('Max: 4 adet · 2826 kg')).toBeInTheDocument();
+  expect(await screen.findByText('Max: 4 adet · 2.826 kg')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /Seçilenleri Ekle/ }));
   await waitFor(() => expect(onAdd).toHaveBeenCalled());
   expect(onAdd.mock.calls[0]![0][0]).toMatchObject({ quantity: 2826 });
+});
+
+describe('maxPieces', () => {
+  const line = (remaining: string) =>
+    ({ id: 1, quantity_to_purchase: remaining, quantity_remaining_for_purchase: remaining }) as Parameters<
+      typeof maxPieces
+    >[0];
+
+  it('counts a piece stored a little under its size, like the backend pieces_for', () => {
+    // One 45 mm bar piece saved as 0.04 m when quantities had 2 decimals.
+    expect(maxPieces(line('0.040'), 0.045)).toBe(1);
+    expect(maxPieces(line('0.045'), 0.045)).toBe(1);
+    expect(maxPieces(line('0.090'), 0.045)).toBe(2);
+    expect(maxPieces(line('0.13'), 0.045)).toBe(3);
+  });
+
+  it('takes only the whole pieces that fit when the rest is more than rounding', () => {
+    expect(maxPieces(line('2900.000'), 706.5)).toBe(4);
+    expect(maxPieces(line('0.030'), 0.045)).toBe(0);
+    // 2 × 0.045 = 0.09 is 0.025 over: more than 0.01 a piece, so only one fits.
+    expect(maxPieces(line('0.065'), 0.045)).toBe(1);
+  });
+});
+
+test('a bronze bar line stored as 0.04 m offers its one 0.045 m piece', async () => {
+  vi.mocked(authedFetch).mockImplementation((url) => {
+    const u = new URL(String(url));
+    if (u.pathname === '/planning/items/') {
+      const results = [
+        {
+          id: 7,
+          item_code: 'BRONZ-40',
+          item_name: 'Bronz Mil Ø40',
+          item_unit: 'metre',
+          quantity_to_purchase: '0.040',
+          quantity_remaining_for_purchase: '0.040',
+          size_summary: '0,045 m × 1 adet',
+          piece_length_mm: '45.0',
+          piece_count: 1,
+          piece_quantity: '0.045',
+        },
+      ];
+      return json({ count: 1, next: null, previous: null, results });
+    }
+    return json({ detail: 'not mocked' }, 404);
+  });
+  const onAdd = vi.fn();
+  renderWithProviders(<PlanningItemsModal pageItems={[]} onClose={() => {}} onAdd={onAdd} onAttached={() => {}} />);
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'BRONZ-40 seç' }));
+  expect(screen.getByLabelText('BRONZ-40 adet')).toHaveValue('1');
+  // What is left is taken whole: the stored 0.04, never more than the line has.
+  expect(await screen.findByText('Max: 1 adet · 0,04 metre')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Seçilenleri Ekle/ }));
+  await waitFor(() => expect(onAdd).toHaveBeenCalled());
+  expect(onAdd.mock.calls[0]![0][0]).toMatchObject({ quantity: 0.04, unit: 'metre', piece_quantity: 0.045 });
 });
