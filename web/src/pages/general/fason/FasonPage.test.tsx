@@ -589,3 +589,47 @@ it('follows a job split across suppliers: each line its own order and state, eac
   const send = await screen.findByRole('dialog', { name: 'Tedarikçiye Gönder' });
   expect(within(send).getByTestId('fason-send-items')).toHaveTextContent('P-40 · 304-02 × 3');
 });
+
+it('lists what changed on the request, newest first, and hides the section when nothing did', async () => {
+  fetchMock.mockImplementation(async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/fason/jobs/5/')
+      return json({
+        ...DETAIL,
+        changes: [
+          {
+            id: 2,
+            at: '2026-12-02T09:30:00Z',
+            by: 'Satın Alma',
+            entries: ['Dosya silindi: cizim-rev0.pdf (DR-2026-0042)'],
+          },
+          {
+            id: 1,
+            at: '2026-12-01T08:00:00Z',
+            by: 'Ali Atölye',
+            entries: [
+              'Miktar: 2 → 3 (DR-2026-0042)',
+              'Dosya eklendi: cizim-rev1.pdf (DR-2026-0042)',
+            ],
+          },
+        ],
+      });
+    if (path === '/fason/jobs/') return json({ count: 1, results: [JOB] });
+    return json({});
+  });
+  renderWithProviders(<FasonPage />, { route: '/general/fason?job=5' });
+  const dialog = await screen.findByRole('dialog', { name: /Fason · DR-2026-0042/ });
+  expect(await within(dialog).findByText('Değişiklikler')).toBeInTheDocument();
+  const removed = within(dialog).getByText('Dosya silindi: cizim-rev0.pdf (DR-2026-0042)');
+  const added = within(dialog).getByText('Dosya eklendi: cizim-rev1.pdf (DR-2026-0042)');
+  expect(within(dialog).getByText(/Ali Atölye/)).toBeInTheDocument();
+  // Newest first.
+  expect(removed.compareDocumentPosition(added) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it('shows no Değişiklikler section for a request nobody changed', async () => {
+  renderWithProviders(<FasonPage />, { route: '/general/fason?job=5' });
+  const dialog = await screen.findByRole('dialog', { name: /Fason · DR-2026-0042/ });
+  expect(await within(dialog).findByText('P-26 × 2')).toBeInTheDocument();
+  expect(within(dialog).queryByText('Değişiklikler')).not.toBeInTheDocument();
+});

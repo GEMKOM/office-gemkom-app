@@ -47,6 +47,7 @@ import {
   type StatusFamily,
 } from '@/ui';
 import { TopicDiscussion } from '../../shared/topic-discussion/TopicDiscussion';
+import { FasonChanges } from './FasonChanges';
 import { FasonRequestFormModal } from './FasonRequestFormModal';
 
 // `new=1` opens Yeni Fason Talebi (Departman Talepleri's form links here).
@@ -459,6 +460,15 @@ export function FasonJobModal({
                   icon: 'fas fa-truck-loading',
                   content: <Steps job={data} />,
                 },
+                ...(data.changes?.length
+                  ? [
+                      {
+                        title: 'Değişiklikler',
+                        icon: 'fas fa-history',
+                        content: <FasonChanges changes={data.changes} />,
+                      },
+                    ]
+                  : []),
                 {
                   title: 'Tartışma',
                   icon: 'fas fa-comments',
