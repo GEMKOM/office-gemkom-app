@@ -55,6 +55,13 @@ import {
   type PieceKind,
   type PiecePlace,
 } from '@/api/warehouse/pieces';
+import {
+  canManageLocations,
+  locationFilterOptions,
+  locationLabel,
+  locationOptionsQueryOptions,
+  locationParams,
+} from '@/api/warehouse/locations';
 import { hasRouteAccess } from '@/auth/accessControl';
 import { hasPerm, isAdmin } from '@/auth/authService';
 import {
@@ -90,6 +97,7 @@ import {
   PlateSizeInputs,
   type PlateSizeDraft,
 } from './PlateSizeFields';
+import { LocationSelect, SetLocationModal } from '../locations/SetLocationModal';
 import { codedSheets, SheetCodesModal, type CodedSheet } from './SheetCodes';
 import { UsedPlatesView } from './UsedPlatesView';
 
@@ -101,6 +109,7 @@ const URL_DEFAULTS = {
   search: '',
   place: '',
   job_no: '',
+  location: '',
   thickness: '',
   min_width: '',
   max_width: '',
@@ -118,6 +127,7 @@ type FilterKeys =
   | 'search'
   | 'place'
   | 'job_no'
+  | 'location'
   | 'thickness'
   | 'min_width'
   | 'max_width'
@@ -130,6 +140,7 @@ const FILTER_KEYS: FilterKeys[] = [
   'search',
   'place',
   'job_no',
+  'location',
   'thickness',
   'min_width',
   'max_width',
@@ -176,10 +187,14 @@ const PLACE_FILTERS: FilterConfig<FilterKeys>[] = [
   { type: 'text', key: 'job_no', label: 'İş No', placeholder: 'Örn. 254-01' },
 ];
 
-function filterConfig(kind: PieceKind): FilterConfig<FilterKeys>[] {
+function filterConfig(
+  kind: PieceKind,
+  locations: { value: string; label: string }[],
+): FilterConfig<FilterKeys>[] {
   return [
     searchFilter(kind),
     ...PLACE_FILTERS,
+    { type: 'select', key: 'location', label: 'Konum', placeholder: 'Tümü', options: locations },
     ...(kind === 'plate'
       ? [
           mmFilter('thickness', 'Kalınlık'),
@@ -252,6 +267,15 @@ const PLANNER_PAGES: Record<PieceKind, string> = {
  */
 export function canWriteKind(kind: PieceKind | null): boolean {
   return canWritePieces() || (kind !== null && hasRouteAccess(PLANNER_PAGES[kind]));
+}
+
+/**
+ * Whether this lot can be put on a location: it has pieces, isn't at a supplier, and the
+ * user keeps locations (planning, warehouse) or writes this kind (the backend checks the same).
+ */
+export function canSetLocation(row: MaterialPiece): boolean {
+  if (row.quantity <= 0 || row.supplier) return false;
+  return canManageLocations() || canWriteKind(row.kind);
 }
 
 function kg(value: string | null | undefined): string {
@@ -388,6 +412,23 @@ const allPieceColumns: DataTableColumn<MaterialPiece>[] = [
     render: (row) => (isUsedUp(row) ? '–' : <Weight value={row.total_kg} kind={row.kind} />),
   },
   { key: 'place', header: 'Yer', render: (row) => placeLabel(row) },
+  {
+    key: 'location',
+    header: 'Konum',
+    exportValue: (row) => locationLabel(row),
+    render: (row) =>
+      row.location_code ? (
+        <Tooltip label={row.location_name} disabled={!row.location_name}>
+          <Text span size="sm" fw={600} style={mono}>
+            {row.location_code}
+          </Text>
+        </Tooltip>
+      ) : (
+        <Text span size="sm" c="dimmed">
+          –
+        </Text>
+      ),
+  },
   { key: 'heat', header: 'Döküm No', render: (row) => row.heat_number || '–' },
   {
     key: 'origin',
@@ -481,6 +522,10 @@ export function sizeGrouping(opened: boolean): DataTableGrouping<MaterialPiece> 
           total_kg: <Weight value={total} kind={first.kind} />,
           weight: <Weight value={total} kind={first.kind} />,
           place: sameOrCount(rows.map(placeLabel), 'yer'),
+          location: sameOrCount(
+            rows.map((r) => r.location_code ?? ''),
+            'konum',
+          ),
           heat: sameOrCount(
             rows.map((r) => r.heat_number),
             'döküm no',
@@ -701,6 +746,7 @@ function NewPiecesModal({ onClose, kind }: { onClose: () => void; kind: PieceKin
   const [heat, setHeat] = useState('');
   const [certificate, setCertificate] = useState('');
   const [note, setNote] = useState('');
+  const [location, setLocation] = useState<number | null>(null);
   // The new sheets' codes, shown once saved (plates only).
   const [coded, setCoded] = useState<CodedSheet[] | null>(null);
   const card = cardId ? pieceCardFromSearch(cardId) : undefined;
@@ -724,6 +770,7 @@ function NewPiecesModal({ onClose, kind }: { onClose: () => void; kind: PieceKin
           certificate_no: certificate,
           note,
           ...where,
+          ...(location ? { location } : {}),
         },
       ]);
       notify.success(`${card.code}: ${quantity} adet eklendi`);
@@ -810,6 +857,11 @@ function NewPiecesModal({ onClose, kind }: { onClose: () => void; kind: PieceKin
           allowFason={false}
           plate={(card?.kind ?? kind) === 'plate'}
         />
+        <LocationSelect
+          inventories={[card?.kind ?? kind]}
+          value={location}
+          onChange={setLocation}
+        />
         <Group grow>
           <TextInput
             label="Döküm no"
@@ -831,7 +883,7 @@ function NewPiecesModal({ onClose, kind }: { onClose: () => void; kind: PieceKin
 // --- one lot ------------------------------------------------------------------------
 
 type LotAction = 'move' | 'adjust' | 'scrap';
-type DetailAction = LotAction | 'edit';
+type DetailAction = LotAction | 'edit' | 'location';
 
 function LotActionModal({
   piece,
@@ -1079,6 +1131,7 @@ function LotEditModal({ piece, onClose }: { piece: MaterialPiece; onClose: () =>
 }
 
 const CHANGE_LABELS: Record<string, string> = {
+  location: 'Konum',
   heat_number: 'Döküm no',
   certificate_no: 'Sertifika no',
   note: 'Not',
@@ -1149,6 +1202,8 @@ function PieceDetail({ piece, onClose }: { piece: MaterialPiece; onClose: () => 
   const movements = useQuery(pieceMovementsQueryOptions(piece.id));
   const changes = useQuery(pieceChangesQueryOptions(piece.id));
   const history = lotHistory(movements.data ?? [], changes.data ?? []);
+  // A lot in stock and not at a supplier can be put on a rack.
+  const canLocate = canSetLocation(piece);
   const actions: { key: LotAction; label: string; icon: string; color?: string }[] = [
     { key: 'move', label: 'Taşı / Fasona Gönder', icon: 'fas fa-exchange-alt' },
     { key: 'adjust', label: 'Adedi Düzelt', icon: 'fas fa-pen' },
@@ -1185,6 +1240,7 @@ function PieceDetail({ piece, onClose }: { piece: MaterialPiece; onClose: () => 
       value: isUsedUp(piece) ? '–' : <Weight value={piece.total_kg} kind={piece.kind} />,
     },
     { label: 'Yer', value: placeLabel(piece) },
+    { label: 'Konum', value: locationLabel(piece) },
     { label: 'Döküm no', value: piece.heat_number || '–' },
     { label: 'Sertifika no', value: piece.certificate_no || '–' },
     {
@@ -1257,7 +1313,9 @@ function PieceDetail({ piece, onClose }: { piece: MaterialPiece; onClose: () => 
                               ? 'Kontrol edildi'
                               : SIZE_FIELDS.some((f) => c.changes[f])
                                 ? 'Ölçü düzeltildi'
-                                : 'Bilgi düzenlendi'}
+                                : c.changes.location
+                                  ? 'Konum değişti'
+                                  : 'Bilgi düzenlendi'}
                             {[...changeLines(c, piece.kind), c.note].filter(Boolean).map((line) => (
                               <Text key={line} size="xs" c="dimmed">
                                 {line}
@@ -1303,16 +1361,27 @@ function PieceDetail({ piece, onClose }: { piece: MaterialPiece; onClose: () => 
           },
         ]}
         footerActions={
-          canWriteKind(piece.kind) ? (
+          canWriteKind(piece.kind) || canLocate ? (
             <Group gap="xs">
-              <Button
-                variant="light"
-                leftSection={<FaIcon icon="fas fa-edit" />}
-                onClick={() => setAction('edit')}
-              >
-                Düzenle
-              </Button>
-              {(piece.quantity > 0 ? actions : []).map((a) => (
+              {canLocate ? (
+                <Button
+                  variant="light"
+                  leftSection={<FaIcon icon="fas fa-map-marker-alt" />}
+                  onClick={() => setAction('location')}
+                >
+                  Konum Ata
+                </Button>
+              ) : null}
+              {canWriteKind(piece.kind) ? (
+                <Button
+                  variant="light"
+                  leftSection={<FaIcon icon="fas fa-edit" />}
+                  onClick={() => setAction('edit')}
+                >
+                  Düzenle
+                </Button>
+              ) : null}
+              {(piece.quantity > 0 && canWriteKind(piece.kind) ? actions : []).map((a) => (
                 <Button
                   key={a.key}
                   variant="light"
@@ -1328,7 +1397,10 @@ function PieceDetail({ piece, onClose }: { piece: MaterialPiece; onClose: () => 
         }
       />
       {action === 'edit' ? <LotEditModal piece={piece} onClose={() => setAction(null)} /> : null}
-      {action && action !== 'edit' ? (
+      {action === 'location' ? (
+        <SetLocationModal lots={[piece]} onClose={() => setAction(null)} />
+      ) : null}
+      {action && action !== 'edit' && action !== 'location' ? (
         <LotActionModal
           piece={piece}
           action={action}
@@ -1404,6 +1476,14 @@ export function PiecesPage({ kind, title, subtitle, backTo }: StockPageProps) {
   const page = Math.max(1, Number.parseInt(values.page, 10) || 1);
   const pageSize = Math.max(1, Number.parseInt(values.page_size, 10) || PAGE_SIZE);
   const [creating, setCreating] = useState(false);
+  // Lots ticked for Konum Ata, kept across pages (the rows as they were seen).
+  const [ticked, setTicked] = useState<Map<number, MaterialPiece>>(() => new Map());
+  const [locating, setLocating] = useState(false);
+  const locations = useQuery(locationOptionsQueryOptions(kind));
+  const locationOptions = useMemo(
+    () => locationFilterOptions(locations.data ?? []),
+    [locations.data],
+  );
   const view =
     values.view === 'cards'
       ? 'cards'
@@ -1454,6 +1534,7 @@ export function PiecesPage({ kind, title, subtitle, backTo }: StockPageProps) {
         ? { warehouse: values.place }
         : {}),
     ...(values.job_no ? { job_no: values.job_no } : {}),
+    ...locationParams(values.location),
     ...(values.item ? { item: Number(values.item) } : {}),
   };
   const list = useQuery({
@@ -1499,6 +1580,17 @@ export function PiecesPage({ kind, title, subtitle, backTo }: StockPageProps) {
         : (list.data?.results ?? EMPTY_PIECES),
     [grouped, groups.data, list.data],
   );
+  const canLocateAny = canManageLocations() || canWriteKind(kind);
+  const tickedIds = useMemo(() => [...ticked.keys()].map(String), [ticked]);
+  const onTick = (next: string[]) =>
+    setTicked((prev) => {
+      const out = new Map<number, MaterialPiece>();
+      for (const id of next.map(Number)) {
+        const row = prev.get(id) ?? rows.find((r) => r.id === id);
+        if (row) out.set(id, row);
+      }
+      return out;
+    });
   const openId = Number.parseInt(values.piece, 10);
   const listed = rows.find((r) => r.id === openId);
   // A lot not on this page (a used sheet opened from Kullanılan Saclar): fetched by id.
@@ -1524,7 +1616,7 @@ export function PiecesPage({ kind, title, subtitle, backTo }: StockPageProps) {
   const filters = (
     <FilterBar
       inline
-      filters={view === 'pieces' ? filterConfig(kind) : [searchFilter(kind)]}
+      filters={view === 'pieces' ? filterConfig(kind, locationOptions) : [searchFilter(kind)]}
       values={pickFilters(values)}
       onApply={(next) => apply({ ...next, page: '1' })}
       onClear={() => apply({ ...pickFilters(URL_DEFAULTS), item: '', page: '1' })}
@@ -1579,6 +1671,15 @@ export function PiecesPage({ kind, title, subtitle, backTo }: StockPageProps) {
           icon="fas fa-layer-group"
           toolbar={
             <Group gap="xs">
+              {ticked.size ? (
+                <Button
+                  size="xs"
+                  leftSection={<FaIcon icon="fas fa-map-marker-alt" />}
+                  onClick={() => setLocating(true)}
+                >
+                  Konum Ata ({ticked.size})
+                </Button>
+              ) : null}
               {itemCard ? (
                 <Button size="xs" variant="subtle" onClick={() => apply({ item: '', page: '1' })}>
                   Tüm kartlar
@@ -1592,6 +1693,15 @@ export function PiecesPage({ kind, title, subtitle, backTo }: StockPageProps) {
           columns={pieceColumns[kind]}
           getRowId={(row) => String(row.id)}
           loading={pieceQuery.isFetching}
+          selection={
+            canLocateAny
+              ? {
+                  selectedIds: tickedIds,
+                  onChange: onTick,
+                  isRowSelectable: canSetLocation,
+                }
+              : undefined
+          }
           onRowClick={(row) => apply({ piece: String(row.id) })}
           rowStyle={usedRowStyle}
           grouping={grouped ? sizeGrouping(search !== '') : undefined}
@@ -1623,6 +1733,13 @@ export function PiecesPage({ kind, title, subtitle, backTo }: StockPageProps) {
         />
       )}
       {creating ? <NewPiecesModal kind={kind} onClose={() => setCreating(false)} /> : null}
+      {locating ? (
+        <SetLocationModal
+          lots={[...ticked.values()]}
+          onClose={() => setLocating(false)}
+          onDone={() => setTicked(new Map())}
+        />
+      ) : null}
       {open ? (
         <PieceDetail key={open.id} piece={open} onClose={() => apply({ piece: '' })} />
       ) : null}

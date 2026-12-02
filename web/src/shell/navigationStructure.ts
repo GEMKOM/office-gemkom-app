@@ -154,6 +154,12 @@ export const NAVIGATION_STRUCTURE: NavTree = {
         icon: 'fas fa-shopping-cart',
         children: {},
       },
+      // The Depo's Konumlar page, under its own planning URL.
+      '/planning/stock-locations': {
+        label: 'Stok Konumları',
+        icon: 'fas fa-map-marker-alt',
+        children: {},
+      },
       '/planning/projects': {
         label: 'Projeler',
         icon: 'fas fa-project-diagram',
@@ -539,6 +545,12 @@ export const NAVIGATION_STRUCTURE: NavTree = {
           '/warehouse/machines': {
             label: 'Makineler',
             icon: 'fas fa-cogs',
+            children: {},
+          },
+          // The shelves and racks stock sits on.
+          '/warehouse/locations': {
+            label: 'Konumlar',
+            icon: 'fas fa-map-marker-alt',
             children: {},
           },
           '/warehouse/mikro-comparison': {

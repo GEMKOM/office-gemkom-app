@@ -51,6 +51,10 @@ export interface PlaceBalance {
   warehouse_code: string;
   job_no: string;
   quantity: string;
+  /** Hammadde rows only: the shelf the card sits on (/warehouse/locations/). */
+  location?: number | null;
+  location_code?: string | null;
+  location_name?: string | null;
   updated_at: string;
 }
 
@@ -58,6 +62,8 @@ export interface PlaceBalancesParams {
   page?: number;
   page_size?: number;
   search?: string;
+  location?: number;
+  no_location?: 'true';
 }
 
 export interface MoveInput {
