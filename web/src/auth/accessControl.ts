@@ -113,6 +113,9 @@ const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
   '/planning/cnc-cutting/plate-stock': ['/warehouse/plate-stock', '/planning/cnc-cutting/cuts'],
   '/planning/linear-cutting/bar-stock': ['/warehouse/bar-stock', '/planning/linear-cutting/cuts'],
   '/warehouse/mikro-comparison': ['/warehouse'],
+  // Konumlar: planning and the warehouse keep them (the API checks the same two).
+  '/warehouse/locations': ['/warehouse', '/planning'],
+  '/planning/stock-locations': ['/warehouse/locations'],
   '/warehouse/piece-counts': ['/warehouse'],
   '/warehouse/weight-reduction': ['/warehouse'],
   // İmalata Çıkış Talepleri lists what Malzeme Takibi creates — same audience — and the

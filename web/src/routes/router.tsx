@@ -211,6 +211,19 @@ export const appRoutes: RouteObject[] = [
       Component: (await import('@/pages/warehouse/WarehouseHubPage')).WarehouseHubPage,
     }),
   },
+  // Konumlar: the shelves and racks stock sits on (warehouse and planning keep them).
+  {
+    path: '/warehouse/locations',
+    lazy: async () => ({
+      Component: (await import('@/pages/warehouse/locations/LocationsPage')).WarehouseLocationsPage,
+    }),
+  },
+  {
+    path: '/planning/stock-locations',
+    lazy: async () => ({
+      Component: (await import('@/pages/warehouse/locations/LocationsPage')).PlanningLocationsPage,
+    }),
+  },
   {
     path: '/warehouse/counts',
     lazy: async () => ({
