@@ -57,6 +57,10 @@ export interface MaterialPiece {
   job_no: string;
   supplier: number | null;
   supplier_name: string | null;
+  /** The rack it sits on (/warehouse/locations/); null: none yet. */
+  location?: number | null;
+  location_code?: string | null;
+  location_name?: string | null;
   origin: string;
   /** Where it first came from; a split row (origin 'split') shows its parent's source here. */
   origin_label: string;
@@ -105,7 +109,8 @@ export interface PieceChange {
       | 'width_mm'
       | 'length_mm'
       | 'shape'
-      | 'area_m2',
+      | 'area_m2'
+      | 'location',
       [unknown, unknown]
     >
   >;
@@ -186,6 +191,10 @@ export interface PiecesParams {
   available?: 'true';
   /** The lots received for this planning line in Mal kabul (and split off them). */
   planning_item?: number;
+  /** Lots on this location (/warehouse/locations/). */
+  location?: number;
+  /** Lots on no location. */
+  no_location?: 'true';
 }
 
 /** Sac Stoğu: the pieces of one card and size (each plate sheet with its code). */
@@ -234,6 +243,8 @@ export interface PieceInput extends PiecePlace {
   /** Found on the rack while giving stock: booked, but flagged Kontrol with why. */
   needs_review?: boolean;
   review_note?: string;
+  /** A rack for this kind (Sac Stoğu / Boy Stoğu); not with a supplier. */
+  location?: number | null;
 }
 
 export interface WeightPreview {

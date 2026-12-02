@@ -189,6 +189,21 @@ function calls(): Call[] {
   }));
 }
 
+const BAR_LOCATIONS = [
+  { id: 5, code: 'BOY-1', name: 'Boy sehpası 1', inventories: ['boy'], is_active: true },
+  { id: 6, code: 'SAC-A', name: '', inventories: ['plate'], is_active: true },
+  { id: 7, code: 'BOY-ESKI', name: '', inventories: ['boy'], is_active: false },
+].map((l) => ({
+  ...l,
+  description: '',
+  inventory_labels: [],
+  piece_count: 0,
+  balance_count: 0,
+  created_by_username: null,
+  created_at: '',
+  updated_at: '',
+}));
+
 function renderPage(route = '/warehouse/plate-stock', page = <WarehousePlateStockPage />) {
   return renderWithProviders(<ModalsProvider>{page}</ModalsProvider>, { route });
 }
@@ -204,6 +219,14 @@ beforeEach(() => {
     const u = new URL(String(url), 'https://api.test');
     if (method === 'GET' && u.pathname === '/warehouse/pieces/') {
       return json({ count: lots.length, results: lots });
+    }
+    if (method === 'GET' && u.pathname === '/warehouse/locations/') {
+      const inventory = u.searchParams.get('inventory');
+      const rows = BAR_LOCATIONS.filter((l) => !inventory || l.inventories.includes(inventory));
+      return json({ count: rows.length, results: rows });
+    }
+    if (method === 'POST' && u.pathname === '/warehouse/pieces/set-location/') {
+      return json({ changed: 2, pieces: [] });
     }
     if (method === 'GET' && u.pathname === '/warehouse/pieces/groups/') {
       return json({ count: sizeGroups(lots).length, results: sizeGroups(lots) });
@@ -945,4 +968,65 @@ it('a Lineer Kesim planner may not edit a plate lot', async () => {
   renderPage('/warehouse/plate-stock?piece=2');
   expect(await screen.findByText('Fire sac #1053')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Düzenle' })).not.toBeInTheDocument();
+});
+
+describe('Konum', () => {
+  beforeEach(() => {
+    lots = [
+      { ...BAR_LOT, location: 5, location_code: 'BOY-1', location_name: 'Boy sehpası 1' },
+      { ...BAR_LOT, id: 3, length_mm: '4000.0' },
+    ];
+    cards = [BAR_CARD];
+  });
+
+  it("shows each lot's location and filters by it", async () => {
+    renderPage('/warehouse/bar-stock?location=none', <WarehouseBarStockPage />);
+    expect(await screen.findByText('BOY-1')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Konum' })).toBeInTheDocument();
+    const list = calls().find((c) => c.url.pathname === '/warehouse/pieces/')!;
+    expect(list.url.searchParams.get('no_location')).toBe('true');
+    // Bar locations only: the filter asks for Boy Stoğu's.
+    const locs = calls().find((c) => c.url.pathname === '/warehouse/locations/')!;
+    expect(locs.url.searchParams.get('inventory')).toBe('boy');
+  });
+
+  it('puts ticked bar lots on a bar rack in one go', async () => {
+    renderPage('/warehouse/bar-stock', <WarehouseBarStockPage />);
+    await screen.findByText('BOY-1');
+    const boxes = screen.getAllByLabelText('Satırı seç');
+    fireEvent.click(boxes[0]!);
+    fireEvent.click(boxes[1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Konum Ata (2)' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Konum Ata' });
+    fireEvent.click(within(dialog).getByLabelText('Konum'));
+    // Active bar racks only.
+    expect(
+      await screen.findByRole('option', { name: 'BOY-1 · Boy sehpası 1', hidden: true }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'SAC-A', hidden: true })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'BOY-ESKI', hidden: true })).toBeNull();
+    fireEvent.click(screen.getByRole('option', { name: 'BOY-1 · Boy sehpası 1', hidden: true }));
+    fireEvent.change(within(dialog).getByLabelText('Açıklama'), {
+      target: { value: 'yerleştirildi' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() =>
+      expect(notify.success).toHaveBeenCalledWith('2 satır BOY-1 konumuna alındı'),
+    );
+    const post = calls().find((c) => c.url.pathname === '/warehouse/pieces/set-location/')!;
+    expect(post.body).toEqual({ pieces: [2, 3], location: 5, note: 'yerleştirildi' });
+  });
+
+  it('says a location change in the lot history', () => {
+    expect(changeLines({ ...CHANGE, changes: { location: [null, 'SAC-A'] } }, 'plate')).toEqual([
+      'Konum: – → SAC-A',
+    ]);
+  });
+
+  it("no Konum Ata without planning, the warehouse or the kind's planners", async () => {
+    warehouseUser = false;
+    renderPage('/warehouse/bar-stock', <WarehouseBarStockPage />);
+    await screen.findByText('BOY-1');
+    expect(screen.queryByLabelText('Satırı seç')).toBeNull();
+  });
 });

@@ -1,5 +1,12 @@
 import { NAVIGATION_STRUCTURE, type NavTree } from '@/shell/navigationStructure';
-import { findParent, findTrail, flattenMenu, isPathActive, isUnbuiltGeneralPage, withoutPaths } from './navModel';
+import {
+  findParent,
+  findTrail,
+  flattenMenu,
+  isPathActive,
+  isUnbuiltGeneralPage,
+  withoutPaths,
+} from './navModel';
 
 const leaf = (label: string) => ({ label, icon: 'fas fa-circle', children: {} });
 
@@ -45,7 +52,10 @@ describe('navModel', () => {
       'Mesailer',
       'Bekleyen',
     ]);
-    expect(findTrail(tree, '/isg/issues').map((s) => s.label)).toEqual(['Genel', 'İSG Bildirimleri']);
+    expect(findTrail(tree, '/isg/issues').map((s) => s.label)).toEqual([
+      'Genel',
+      'İSG Bildirimleri',
+    ]);
     expect(findTrail(tree, '/sales')).toEqual([]);
   });
 
@@ -82,6 +92,7 @@ describe('the Planlama menu', () => {
     expect(Object.keys(planning['/planning']!.children)).toEqual([
       '/planning/department-requests',
       '/planning/procurement-lines',
+      '/planning/stock-locations',
       '/planning/projects',
       '/planning/cnc-cutting',
       '/planning/linear-cutting',
