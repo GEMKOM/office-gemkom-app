@@ -174,6 +174,16 @@ export interface FasonJobDetail extends FasonJob {
   supplier_details?: FasonSupplier[];
   actions?: Record<FasonActionName, FasonActionState>;
   returnable_orders?: FasonReturnOrder[];
+  /** What each save changed on the request, newest first (its parties were told). */
+  changes?: FasonChange[];
+}
+
+/** One save's changes on a fason request: files, details, lines, a status. */
+export interface FasonChange {
+  id: number;
+  at: string | null;
+  by: string | null;
+  entries: string[];
 }
 
 export const fasonKeys = {
