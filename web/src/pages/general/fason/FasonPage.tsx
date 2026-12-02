@@ -48,10 +48,27 @@ import {
 } from '@/ui';
 import { TopicDiscussion } from '../../shared/topic-discussion/TopicDiscussion';
 import { FasonRequestFormModal } from './FasonRequestFormModal';
+import {
+  isWorkshopTab,
+  ToWorkshopTab,
+  WORKSHOP_TABS,
+  WorkshopGivenTab,
+  type WorkshopTab,
+} from './FasonWorkshopTabs';
 
 // `new=1` opens Yeni Fason Talebi (Departman Talepleri's form links here).
-// An empty tab is the view's first one.
-const URL_DEFAULTS = { tab: '', search: '', job: '', new: '' };
+// An empty tab is the view's first one. page / page_size / date_* belong to the
+// Atölyeye Verilecek / Verilen tabs (lines, paged on the server).
+const URL_DEFAULTS = {
+  tab: '',
+  search: '',
+  job: '',
+  new: '',
+  page: '1',
+  page_size: '20',
+  date_from: '',
+  date_to: '',
+};
 const EMPTY: FasonJob[] = [];
 
 /**
@@ -65,7 +82,7 @@ interface ViewConfig {
   title: string;
   subtitle: string;
   icon: string;
-  tabs: { value: FasonTab; label: string }[];
+  tabs: { value: FasonTab | WorkshopTab; label: string }[];
   /** Yeni Fason Talebi: the requester's page only. */
   canCreate: boolean;
 }
@@ -88,12 +105,14 @@ const VIEWS: Record<FasonView, ViewConfig> = {
   warehouse: {
     title: 'Fason Sevkiyatı',
     subtitle:
-      'Onaylı fason işlerinin malzemesi: imalattan teslim alın, sipariş verilince tedarikçiye gönderin; dönüş Mal Kabul ile',
+      'Onaylı fason işlerinin malzemesi: imalattan teslim alın, sipariş verilince tedarikçiye gönderin, dönünce teslim alıp atölyeye verin',
     icon: 'truck-loading',
     tabs: [
       { value: 'to_receive', label: 'Teslim Alınacak' },
       { value: 'to_send', label: 'Gönderilecek' },
       { value: 'at_supplier', label: 'Fasonda' },
+      // İmalata Çıkış of the work back from the supplier (lines, not jobs).
+      ...WORKSHOP_TABS,
       { value: 'all', label: 'Tümü' },
     ],
     canCreate: false,
@@ -238,12 +257,26 @@ export function FasonPage({ view = 'requester' }: { view?: FasonView } = {}) {
   const { values, apply } = useUrlFilters(URL_DEFAULTS);
   const tab = (
     config.tabs.some((t) => t.value === values.tab) ? values.tab : config.tabs[0]!.value
-  ) as FasonTab;
+  ) as FasonTab | WorkshopTab;
+  const workshop = isWorkshopTab(tab);
   const list = useQuery({
-    ...fasonJobsQueryOptions({ tab, search: values.search || undefined }),
+    ...fasonJobsQueryOptions({
+      tab: workshop ? 'all' : tab,
+      search: values.search || undefined,
+    }),
+    enabled: !workshop,
     placeholderData: keepPreviousData,
   });
   const openId = Number.parseInt(values.job, 10);
+  const tabBar = (
+    <SegmentedControl
+      size="xs"
+      value={tab}
+      // A tab's own page and dates don't carry over.
+      onChange={(next) => apply({ tab: next, page: '1', date_from: '', date_to: '' })}
+      data={config.tabs}
+    />
+  );
 
   return (
     <>
@@ -259,34 +292,33 @@ export function FasonPage({ view = 'requester' }: { view?: FasonView } = {}) {
           ) : undefined
         }
       />
-      <DataTable
-        columnsKey={`fason-requests-${view}`}
-        title={config.title}
-        icon={`fas fa-${config.icon}`}
-        toolbar={
-          <SegmentedControl
-            size="xs"
-            value={tab}
-            onChange={(next) => apply({ tab: next })}
-            data={config.tabs}
-          />
-        }
-        filters={
-          <FilterBar
-            inline
-            filters={filters}
-            values={{ search: values.search }}
-            onApply={(next) => apply(next)}
-            onClear={() => apply({ search: '' })}
-          />
-        }
-        data={list.data?.results ?? EMPTY}
-        columns={columns}
-        getRowId={(row) => String(row.id)}
-        loading={list.isFetching}
-        onRowClick={(row) => apply({ job: String(row.id) })}
-        emptyMessage="Bu sekmede fason işi yok"
-      />
+      {tab === 'to_workshop' ? (
+        <ToWorkshopTab values={values} apply={apply} tabs={tabBar} />
+      ) : tab === 'workshop_given' ? (
+        <WorkshopGivenTab values={values} apply={apply} tabs={tabBar} />
+      ) : (
+        <DataTable
+          columnsKey={`fason-requests-${view}`}
+          title={config.title}
+          icon={`fas fa-${config.icon}`}
+          toolbar={tabBar}
+          filters={
+            <FilterBar
+              inline
+              filters={filters}
+              values={{ search: values.search }}
+              onApply={(next) => apply(next)}
+              onClear={() => apply({ search: '' })}
+            />
+          }
+          data={list.data?.results ?? EMPTY}
+          columns={columns}
+          getRowId={(row) => String(row.id)}
+          loading={list.isFetching}
+          onRowClick={(row) => apply({ job: String(row.id) })}
+          emptyMessage="Bu sekmede fason işi yok"
+        />
+      )}
       {config.canCreate && values.new ? (
         <FasonRequestFormModal
           onClose={() => apply({ new: '' })}
