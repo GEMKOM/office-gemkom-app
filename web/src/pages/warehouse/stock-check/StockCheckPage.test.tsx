@@ -172,9 +172,9 @@ it('shows Hammadde per line, fills what is in stock and finishes the check', asy
   renderPage('/warehouse/stock-check?request=41');
   const dialog = await screen.findByRole('dialog', { name: /Stok Kontrolü · GS-10380/ });
   await waitFor(() =>
-    expect(within(dialog).getByTestId('hammadde-1')).toHaveTextContent('12,00 adet'),
+    expect(within(dialog).getByTestId('hammadde-1')).toHaveTextContent('12 adet'),
   );
-  expect(within(dialog).getByTestId('hammadde-2')).toHaveTextContent('50,00 adet');
+  expect(within(dialog).getByTestId('hammadde-2')).toHaveTextContent('50 adet');
   // Plate lines are stocked as pieces: not filled from stock here.
   expect(within(dialog).getByText('Sac stoktan karşılanmaz')).toBeInTheDocument();
 
@@ -187,7 +187,7 @@ it('shows Hammadde per line, fills what is in stock and finishes the check', asy
   expect(lots.url.searchParams.get('warehouse')).toBe('HAMMADDE');
   fireEvent.change(within(dialog).getByLabelText('Boy 4 6 m'), { target: { value: '2' } });
   expect(within(dialog).getByTestId('bars-total-4')).toHaveTextContent(
-    '= 10,00 metre (talebin tamamı)',
+    '= 10 metre (talebin tamamı)',
   );
 
   // Fill takes what Hammadde has, never more than requested.
@@ -209,12 +209,12 @@ it('shows Hammadde per line, fills what is in stock and finishes the check', asy
   )!;
   expect(post.body).toEqual({
     items: [
-      { planning_request_item_id: 1, quantity_found: '12.00' },
-      { planning_request_item_id: 2, quantity_found: '6.00' },
-      { planning_request_item_id: 3, quantity_found: '0.00' },
+      { planning_request_item_id: 1, quantity_found: '12.000' },
+      { planning_request_item_id: 2, quantity_found: '6.000' },
+      { planning_request_item_id: 3, quantity_found: '0.000' },
       {
         planning_request_item_id: 4,
-        quantity_found: '0.00',
+        quantity_found: '0.000',
         pieces: [{ piece: 50, quantity: 2 }],
       },
     ],
@@ -263,7 +263,7 @@ it('books bars found on the rack into Hammadde (Kontrol) and picks what the line
   )!;
   expect(post.body.items[3]).toEqual({
     planning_request_item_id: 4,
-    quantity_found: '0.00',
+    quantity_found: '0.000',
     pieces: [{ piece: 60, quantity: 2 }],
   });
 });

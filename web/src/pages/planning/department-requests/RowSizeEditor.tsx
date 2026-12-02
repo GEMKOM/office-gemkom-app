@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { standardSizesQueryOptions } from '@/api/planning/planningRequests';
 import { missingWeightText, previewWeight } from '@/api/warehouse/pieces';
-import { formatNumber } from '@/lib/format';
+import { formatNumber, formatQuantity, round3 } from '@/lib/format';
 import { FaIcon } from '@/ui';
 import { startSizeMode, type ItemRow } from './logic';
 
@@ -56,16 +56,16 @@ export function sizeTotals(
     count >= 1 &&
     (kind === 'boy' || width > 0);
   const unit = (row.item_unit || '').toLowerCase();
-  const round = (n: number) => Math.round(n * 100) / 100;
+  // Planning quantities keep 3 decimals (backend planning.sizes.apply_size): one 45 mm piece is 0.045 m.
   const unitKg = complete && weight?.unit_kg ? Number(weight.unit_kg) : null;
-  const totalKg = unitKg === null ? null : round(unitKg * count);
-  const metres = complete && kind === 'boy' ? round((length * count) / 1000) : null;
+  const totalKg = unitKg === null ? null : round3(unitKg * count);
+  const metres = complete && kind === 'boy' ? round3((length * count) / 1000) : null;
   const quantity = !complete
     ? null
     : unit === 'kg'
       ? totalKg
       : unit === 'metre'
-        ? round((length * count) / 1000)
+        ? round3((length * count) / 1000)
         : unit === 'adet'
           ? count
           : null;
@@ -163,7 +163,7 @@ export function RowSizeEditor({
       ? totals.totalKg !== null
         ? kg(totals.totalKg)
         : ''
-      : `${formatNumber(totals.metres ?? 0, 2)} m` +
+      : `${formatQuantity(totals.metres ?? 0)} m` +
         (totals.totalKg !== null ? ` · ${kg(totals.totalKg)}` : '');
   const perPiece =
     totals.unitKg !== null ? `${kg(totals.unitKg)} / ${kind === 'plate' ? 'sac' : 'boy'}` : '';
@@ -295,8 +295,9 @@ export function RowSizeEditor({
         <NumberInput
           size="xs"
           w={96}
-          min={0.01}
-          step={0.01}
+          min={0.001}
+          step={0.001}
+          decimalScale={3}
           disabled={disabled}
           placeholder="kg"
           aria-label={`Miktar (kg) ${index + 1}`}

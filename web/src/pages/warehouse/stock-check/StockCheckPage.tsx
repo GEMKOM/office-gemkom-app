@@ -16,7 +16,7 @@ import {
   piecesQueryOptions,
   type MaterialPiece,
 } from '@/api/warehouse/pieces';
-import { BAR_METRES_INPUT, barMetres, formatDate, formatNumber, metresToMm } from '@/lib/format';
+import { BAR_METRES_INPUT, barMetres, formatDate, formatQuantity, metresToMm, quantityString } from '@/lib/format';
 import { downloadItemsCsv } from '@/pages/planning/department-requests/exportCsv';
 import {
   confirm,
@@ -229,7 +229,7 @@ export function StockCheckModal({
           const pieces = isBarLine(item) ? pickList(bars[item.id!]) : [];
           return {
             planning_request_item_id: item.id!,
-            quantity_found: num(foundOf(item)).toFixed(2),
+            quantity_found: quantityString(num(foundOf(item))),
             ...(pieces.length ? { pieces } : {}),
           };
         }),
@@ -382,20 +382,20 @@ export function StockCheckModal({
                                 </Table.Td>
                                 <Table.Td>{item.job_no || '-'}</Table.Td>
                                 <Table.Td ta="right">
-                                  {formatNumber(num(item.quantity), 2)} {unit}
+                                  {formatQuantity(num(item.quantity))} {unit}
                                 </Table.Td>
                                 <Table.Td ta="right" data-testid={`hammadde-${index + 1}`}>
                                   {piece
                                     ? '—'
                                     : cards.isPending
                                       ? '…'
-                                      : `${formatNumber(hammadde(item), 2)} ${unit}`}
+                                      : `${formatQuantity(hammadde(item))} ${unit}`}
                                 </Table.Td>
                                 <Table.Td ta="right">
                                   {bar ? (
                                     <Text size="xs" c="dimmed">
                                       {num(item.quantity_from_inventory) > 0
-                                        ? `${formatNumber(num(item.quantity_from_inventory), 2)} ${unit} + `
+                                        ? `${formatQuantity(num(item.quantity_from_inventory))} ${unit} + `
                                         : ''}
                                       aşağıdan boy seçin
                                     </Text>
@@ -408,7 +408,7 @@ export function StockCheckModal({
                                       size="xs"
                                       min={0}
                                       max={num(item.quantity)}
-                                      decimalScale={2}
+                                      decimalScale={3}
                                       decimalSeparator=","
                                       hideControls
                                       aria-label={`Bulunan ${index + 1}`}
@@ -418,7 +418,7 @@ export function StockCheckModal({
                                       }
                                     />
                                   ) : (
-                                    `${formatNumber(num(item.quantity_from_inventory), 2)} ${unit}`
+                                    `${formatQuantity(num(item.quantity_from_inventory))} ${unit}`
                                   )}
                                 </Table.Td>
                               </Table.Tr>
@@ -592,7 +592,7 @@ function BarPicker({
         <Text size="xs" fw={600} data-testid={`bars-total-${index + 1}`}>
           {unknown
             ? 'Kartta kg/m yok: miktar hesaplanamaz'
-            : `= ${formatNumber(Math.min(total, requested), 2)} ${unit}` +
+            : `= ${formatQuantity(Math.min(total, requested))} ${unit}` +
               (total > requested ? ' (talebin tamamı)' : '')}
         </Text>
       ) : null}

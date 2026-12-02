@@ -97,7 +97,7 @@ beforeEach(() => {
           priority: 'normal',
           requestor: 'ahmet',
           created_at: '2026-03-01T10:00:00Z',
-          item_details: { quantity: '100.00' },
+          item_details: { quantity: '12.500' },
           total_amount_eur: '320',
         },
       ]);
@@ -431,7 +431,8 @@ it("lists an item's purchase requests in a modal", async () => {
   const dialog = await screen.findByRole('dialog', { name: 'Satın Alma Talepleri - Cıvata M8' });
   expect(await within(dialog).findByText('SAT-123')).toBeInTheDocument();
   expect(within(dialog).getByText('Onaylandı')).toBeInTheDocument();
-  expect(within(dialog).getByText('100.00')).toBeInTheDocument();
+  // The API's 3-decimal string reads as a number, not "12.500".
+  expect(within(dialog).getByText('12,5')).toBeInTheDocument();
   expect(within(dialog).getByText('320,00 €')).toBeInTheDocument();
 });
 

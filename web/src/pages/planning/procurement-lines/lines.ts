@@ -192,7 +192,7 @@ export function restoreLine(line: EditLine): EditLine {
 
 /**
  * clampDecimals: clean numeric strings are cut to the backend's decimal
- * places (quantity 2, unit_price 6); anything else passes so DRF reports it.
+ * places (quantity 3, unit_price 6); anything else passes so DRF reports it.
  */
 export function clampDecimals(value: string, places: number): string {
   const s = String(value ?? '').trim();
@@ -213,7 +213,7 @@ export function linesForSubmit(lines: EditLine[]): ProcurementLineInput[] {
     payload.push({
       item: item || undefined,
       item_description: itemDesc || undefined,
-      quantity: line.quantity !== '' ? clampDecimals(line.quantity, 2) : '0',
+      quantity: line.quantity !== '' ? clampDecimals(line.quantity, 3) : '0',
       unit_price: line.unit_price !== '' ? clampDecimals(line.unit_price, 6) : '0',
       planning_request_item: planningRequestItem || undefined,
       order: typeof line.order === 'number' ? line.order : idx,
@@ -421,9 +421,9 @@ export function excelDiff(line: EditLine, match: ExcelRow): ExcelDiff {
   const ourAmount = ourQty * ourUnit;
   return {
     amountMismatch: Math.abs(ourAmount - match.amountEur) > EXCEL_PRICE_TOLERANCE,
-    // 0.005: the backend stores quantity at 2 decimals, so an Excel qty with
+    // 0.0005: the backend stores quantity at 3 decimals, so an Excel qty with
     // more decimals rounds on apply and must still count as equal.
-    qtyDiffers: Math.abs(ourQty - match.qty) > 0.005,
+    qtyDiffers: Math.abs(ourQty - match.qty) > 0.0005,
     unitDiffers:
       match.unitPrice != null && Math.abs(ourUnit - match.unitPrice) > EXCEL_PRICE_TOLERANCE,
   };
@@ -437,8 +437,8 @@ export function applyExcelToLine(line: EditLine, match: ExcelRow): EditLine | nu
   const diff = excelDiff(line, match);
   if (!diff.amountMismatch) return null;
   const next = { ...line };
-  // Backend precision: quantity 2 decimals, unit_price 6 decimals.
-  if (diff.qtyDiffers) next.quantity = String(Number.parseFloat(match.qty.toFixed(2)));
+  // Backend precision: quantity 3 decimals, unit_price 6 decimals.
+  if (diff.qtyDiffers) next.quantity = String(Number.parseFloat(match.qty.toFixed(3)));
   if (diff.unitDiffers && match.unitPrice != null) {
     next.unit_price = String(Number.parseFloat(match.unitPrice.toFixed(6)));
   }

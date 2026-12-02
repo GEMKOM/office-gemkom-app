@@ -7,6 +7,9 @@ import {
   formatDateTime,
   formatNumber,
   formatPercent,
+  formatQuantity,
+  quantityString,
+  round3,
 } from './format';
 
 // Intl output may use narrow no-break spaces; compare on plain spaces.
@@ -31,6 +34,20 @@ describe('format', () => {
     expect(plain(formatCurrency(1234.5))).toBe('₺1.234,50');
     expect(plain(formatCurrency('99', 'EUR'))).toBe('€99,00');
     expect(formatPercent(41.44)).toBe('41,4%');
+  });
+
+  it('keeps material quantities to 3 decimals', () => {
+    expect(round3(0.045)).toBe(0.045);
+    expect(round3(0.045 * 3)).toBe(0.135);
+    expect(round3(1.0005)).toBe(1.001);
+    expect(round3(0.0444)).toBe(0.044);
+    expect(quantityString(0.045)).toBe('0.045');
+    expect(quantityString(2)).toBe('2.000');
+    expect(formatQuantity(0.045)).toBe('0,045');
+    expect(formatQuantity('2.000')).toBe('2');
+    expect(formatQuantity(1234.5)).toBe('1.234,5');
+    expect(formatQuantity(0.0456)).toBe('0,046');
+    expect(formatQuantity(null)).toBe('-');
   });
 
   it('reads bar lengths (stored in mm) in metres', () => {

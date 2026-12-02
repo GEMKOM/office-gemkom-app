@@ -31,7 +31,7 @@ import {
   type MaterialPiece,
   type PiecesParams,
 } from '@/api/warehouse/pieces';
-import { formatNumber } from '@/lib/format';
+import { formatNumber, formatQuantity } from '@/lib/format';
 import {
   DataTable,
   FaIcon,
@@ -269,7 +269,7 @@ function deliveryText(item: PlanningItem) {
   if (delivered) return { text: 'Malzeme teslim alındı.', color: 'green' };
   if (partial)
     return {
-      text: `Malzeme kısmen teslim alındı (${item.delivered_quantity} / ${item.quantity} ${item.item_unit || ''}).`,
+      text: `Malzeme kısmen teslim alındı (${formatQuantity(item.delivered_quantity)} / ${formatQuantity(item.quantity)} ${item.item_unit || ''}).`,
       color: 'blue',
     };
   return { text: 'Malzeme henüz teslim edilmedi — satın alma bekleniyor.', color: 'red' };

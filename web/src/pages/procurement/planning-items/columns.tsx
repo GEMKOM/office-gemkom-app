@@ -1,7 +1,7 @@
 import { Anchor, Text } from '@mantine/core';
 import type { PlanningItem } from '@/api/planning/planningItems';
 import { hasRouteAccess } from '@/auth/accessControl';
-import { formatDate, toNumber } from '@/lib/format';
+import { formatDate, formatQuantity, toNumber } from '@/lib/format';
 import { planningItemColumns } from '@/pages/planning/items/columns';
 import { StatusBadge, type DataTableColumn, type StatusFamily } from '@/ui';
 import { daysLate, DueDate } from '../shared/dueDates';
@@ -27,7 +27,7 @@ const PRIORITY_COLORS: Record<string, StatusFamily> = {
 
 const quantity = (value: unknown) => {
   const n = toNumber(value as string | number | null | undefined);
-  return n === null ? '-' : n.toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+  return n === null ? '-' : formatQuantity(n);
 };
 
 /** "+2" when the line is on more than one PR / order. */

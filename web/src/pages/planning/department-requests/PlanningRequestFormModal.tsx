@@ -656,8 +656,9 @@ export function PlanningRequestFormModal({
                           style={{ flex: 1, minWidth: 0 }}
                           placeholder="Miktar"
                           aria-label={`Miktar ${index + 1}`}
-                          min={0.01}
-                          step={0.01}
+                          min={0.001}
+                          step={0.001}
+                          decimalScale={3}
                           disabled={locked}
                           {...form.getInputProps(`items.${index}.quantity`)}
                         />

@@ -318,6 +318,10 @@ it('writes the ERP CSV: G for expense codes, the quantity to purchase, DD.MM.YYY
       '2026-12-01',
     ),
   ).toBe('G;730.06.004;3,00;01.12.2026;Bakım|Acil\nS;K-1;1,50;01.12.2026;');
+  // A third decimal is kept: one 45 mm bar piece is 0.045 m.
+  expect(itemsCsv([{ item_code: 'B-40', quantity_to_purchase: '0.045' }], '2026-12-01')).toBe(
+    'S;B-40;0,045;01.12.2026;',
+  );
   expect(csvFileName(12)).toBe('planlama_talebi_urunleri_12.csv');
   expect(csvFileName(null, new Date('2026-11-03T10:00:00Z'))).toBe(
     'planlama_talebi_urunleri_2026-11-03.csv',

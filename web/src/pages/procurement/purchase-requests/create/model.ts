@@ -3,7 +3,7 @@ import type {
   ProcurementPlanningItem,
   PurchaseRequestDraft,
 } from '@/api/procurement/purchaseRequests';
-import { barMetres } from '@/lib/format';
+import { barMetres, formatQuantity, quantityString, round3 } from '@/lib/format';
 import type { ComparisonData, ComparisonOffer } from '../shared/comparison';
 
 // The create page's state and everything computed from it, as pure
@@ -392,7 +392,7 @@ export function jobTotals(items: readonly PrItem[]): { job_no: string; quantity:
       totals.set(item.job_no, (totals.get(item.job_no) ?? 0) + item.quantity);
     }
   }
-  return [...totals].map(([job_no, quantity]) => ({ job_no, quantity }));
+  return [...totals].map(([job_no, quantity]) => ({ job_no, quantity: round3(quantity) }));
 }
 
 const mergeSpecs = (items: readonly PrItem[]) =>
@@ -445,7 +445,7 @@ export function mergeSelection(code: string, selected: readonly PrItem[]): Merge
     };
   }
   const totals = jobTotals(selected);
-  const total = totals.reduce((sum, t) => sum + t.quantity, 0);
+  const total = round3(totals.reduce((sum, t) => sum + t.quantity, 0));
   const specs = mergeSpecs(selected);
   const sourceIds = new Set<number>();
   for (const i of selected) {
@@ -467,7 +467,7 @@ export function mergeSelection(code: string, selected: readonly PrItem[]): Merge
       specs,
       specifications: specs,
       item_description: first.item_description || '',
-      allocations: totals.map((t) => ({ job_no: t.job_no, quantity: t.quantity.toFixed(2) })),
+      allocations: totals.map((t) => ({ job_no: t.job_no, quantity: quantityString(t.quantity) })),
       file_asset_ids: [...new Set(selected.flatMap((i) => i.file_asset_ids ?? []))],
       source_planning_request_item_id: first.source_planning_request_item_id || null,
       source_planning_request_item_ids: [...sourceIds],
@@ -568,7 +568,7 @@ export function comparisonData(state: PrState): ComparisonData {
       name: i.name,
       code: i.code,
       job_no: i.allocations?.length
-        ? i.allocations.map((a) => `${a.job_no} (${a.quantity})`).join(', ')
+        ? i.allocations.map((a) => `${a.job_no} (${formatQuantity(a.quantity)})`).join(', ')
         : i.job_no,
       quantity: i.quantity,
       unit: i.unit,
@@ -753,11 +753,11 @@ export function formatItemsForSubmission(items: readonly PrItem[]): { items: Sub
     for (const id of item.file_asset_ids ?? []) if (!group.file_asset_ids.includes(id)) group.file_asset_ids.push(id);
     if (item.allocations && Array.isArray(item.allocations)) {
       for (const a of item.allocations) {
-        group.allocations.push({ job_no: a.job_no, quantity: parseFloat(a.quantity).toFixed(2) });
+        group.allocations.push({ job_no: a.job_no, quantity: quantityString(parseFloat(a.quantity)) });
         group.total += parseFloat(a.quantity);
       }
     } else {
-      group.allocations.push({ job_no: item.job_no, quantity: Number(item.quantity).toFixed(2) });
+      group.allocations.push({ job_no: item.job_no, quantity: quantityString(Number(item.quantity)) });
       group.total += Number(item.quantity);
     }
     mapping[rowIndex] = group.index;
@@ -771,7 +771,7 @@ export function formatItemsForSubmission(items: readonly PrItem[]): { items: Sub
       item_description: g.item_description,
       allocations: g.allocations,
       file_asset_ids: g.file_asset_ids,
-      quantity: total.toFixed(2),
+      quantity: quantityString(total),
       planning_request_item_id: g.planning_request_item_id || null,
     })),
     mapping,

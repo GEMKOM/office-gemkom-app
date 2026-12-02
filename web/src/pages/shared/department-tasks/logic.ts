@@ -1,4 +1,5 @@
 import { isApiError } from '@/api/client';
+import { formatQuantity } from '@/lib/format';
 import type {
   DepartmentTask,
   DepartmentTaskListParams,
@@ -366,11 +367,11 @@ export function trNumber(value: unknown, decimals?: number): string {
       });
 }
 
-/** utils/deliveryState.js fmtQty. */
+/** utils/deliveryState.js fmtQty, with the 3 decimals quantities keep: "0,045", "2". */
 export function fmtQty(value: unknown): string {
   const n = Number(value);
   if (!Number.isFinite(n)) return '-';
-  return n.toLocaleString('tr-TR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  return formatQuantity(n);
 }
 
 export function isDerivedDuration(task: DepartmentTask): boolean {

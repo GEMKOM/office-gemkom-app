@@ -260,7 +260,7 @@ function ItemsTable({ request, ledger }: { request: MaterialPullRequest; ledger:
                     <ReturnedNote item={item} />
                   </Table.Td>
                   <Table.Td>{item.job_no || '-'}</Table.Td>
-                  <Table.Td>{item.quantity ?? '-'}</Table.Td>
+                  <Table.Td>{fmtQty(item.quantity)}</Table.Td>
                   <Table.Td>{item.item_unit || '-'}</Table.Td>
                   <Table.Td>{delivery}</Table.Td>
                 </Table.Tr>

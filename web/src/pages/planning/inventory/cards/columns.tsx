@@ -1,6 +1,6 @@
 import { Text } from '@mantine/core';
 import type { Item, ItemRequest } from '@/api/procurement/items';
-import { formatCurrency, formatDate, formatNumber, toNumber } from '@/lib/format';
+import { formatCurrency, formatDate, formatNumber, formatQuantity, toNumber } from '@/lib/format';
 import { StatusBadge, type DataTableColumn, type StatusFamily } from '@/ui';
 import uiClasses from '@/ui/ui.module.css';
 
@@ -226,7 +226,7 @@ const quantityColumn: DataTableColumn<ItemRequest> = {
   key: 'item_details.quantity',
   header: 'Miktar',
   sortable: false,
-  render: (row) => dash(quantityOf(row)),
+  render: (row) => formatQuantity(quantityOf(row)),
 };
 
 export const purchaseRequestColumns: DataTableColumn<ItemRequest>[] = [

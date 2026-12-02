@@ -34,7 +34,7 @@ import {
 } from '@/api/warehouse/goodsReceipts';
 import { pieceKeys, sizeLabel } from '@/api/warehouse/pieces';
 import { hasPerm, isAdmin } from '@/auth/authService';
-import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
+import { formatDate, formatDateTime, formatNumber, formatQuantity } from '@/lib/format';
 import {
   confirm,
   DataTable,
@@ -204,10 +204,10 @@ function OrderLinesTable({
                     </Text>
                   )}
                 </Table.Td>
-                <Table.Td ta="right">{formatNumber(line.ordered, 2)}</Table.Td>
-                <Table.Td ta="right">{formatNumber(line.received, 2)}</Table.Td>
+                <Table.Td ta="right">{formatQuantity(line.ordered)}</Table.Td>
+                <Table.Td ta="right">{formatQuantity(line.received)}</Table.Td>
                 <Table.Td ta="right">
-                  {formatNumber(line.outstanding, 2)} {line.item_unit}
+                  {formatQuantity(line.outstanding)} {line.item_unit}
                 </Table.Td>
                 <Table.Td>
                   {max > 0 ? (
@@ -215,10 +215,10 @@ function OrderLinesTable({
                       size="xs"
                       min={0}
                       max={max}
-                      decimalScale={2}
+                      decimalScale={3}
                       hideControls
                       aria-label={`Bu teslimat ${line.item_code}`}
-                      error={num(value) > max ? `En fazla ${formatNumber(max, 2)}` : undefined}
+                      error={num(value) > max ? `En fazla ${formatQuantity(max)}` : undefined}
                       value={value}
                       onChange={(v) => onChange(line.po_line, v)}
                     />
@@ -307,7 +307,7 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
     }
     const over = picked.find((r) => r.qty > num(r.line.receivable));
     if (over) {
-      notify.warning(`${over.line.item_code}: en fazla ${formatNumber(over.line.receivable, 2)}`);
+      notify.warning(`${over.line.item_code}: en fazla ${formatQuantity(over.line.receivable)}`);
       return;
     }
     // Plate / boy lines need the pieces that came.
@@ -575,7 +575,7 @@ function ReceiptDetail({ receipt, onClose }: { receipt: GoodsReceipt; onClose: (
                       <Table.Td>{l.item_name}</Table.Td>
                       <Table.Td>{l.job_no ?? '-'}</Table.Td>
                       <Table.Td ta="right">
-                        {formatNumber(l.quantity, 2)} {l.item_unit}
+                        {formatQuantity(l.quantity)} {l.item_unit}
                       </Table.Td>
                     </Table.Tr>
                     {l.pieces?.length ? (
@@ -643,7 +643,7 @@ export function daysLate(expected: string | null, now = new Date()): number {
   return Math.max(0, Math.round((today.getTime() - due.getTime()) / 86_400_000));
 }
 
-const qty = (value: string, unit: string) => `${formatNumber(Number(value), 2)} ${unit}`;
+const qty = (value: string, unit: string) => `${formatQuantity(value)} ${unit}`;
 
 const pendingColumns: DataTableColumn<PendingLine>[] = [
   {
@@ -680,7 +680,7 @@ const pendingColumns: DataTableColumn<PendingLine>[] = [
     header: 'Sipariş / Gelen',
     align: 'right',
     render: (row) =>
-      `${qty(row.ordered, row.item_unit)} / ${formatNumber(Number(row.received), 2)}`,
+      `${qty(row.ordered, row.item_unit)} / ${formatQuantity(row.received)}`,
   },
   {
     key: 'remaining',

@@ -1,5 +1,5 @@
 import type { PlanningItem } from '@/api/planning/planningItems';
-import { toNumber } from '@/lib/format';
+import { formatQuantity, toNumber } from '@/lib/format';
 import { SizeNote, StatusBadge, type DataTableColumn, type StatusFamily } from '@/ui';
 import { BoolIcon, formatEuro, raw, textOrDash, ValueBadge } from './cells';
 import { DeliveryState, deliveryStateText } from './deliveryState';
@@ -108,19 +108,19 @@ export const planningItemColumns: DataTableColumn<PlanningItem>[] = [
     sortable: true,
     render: (row) => <ValueBadge value={row.job_no} color="grey" />,
   },
-  { key: 'quantity', header: 'Miktar', align: 'right', render: (row) => raw(row.quantity) },
+  { key: 'quantity', header: 'Miktar', align: 'right', render: (row) => formatQuantity(row.quantity) },
   {
     key: 'quantity_from_inventory',
     header: 'Stoktan',
     align: 'right',
     hideBelow: 1600,
-    render: (row) => raw(row.quantity_from_inventory),
+    render: (row) => formatQuantity(row.quantity_from_inventory),
   },
   {
     key: 'quantity_to_purchase',
     header: 'Satın Alınacak',
     align: 'right',
-    render: (row) => raw(row.quantity_to_purchase),
+    render: (row) => formatQuantity(row.quantity_to_purchase),
   },
   {
     key: 'item_unit',

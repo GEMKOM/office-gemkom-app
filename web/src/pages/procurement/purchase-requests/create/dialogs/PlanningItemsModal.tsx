@@ -12,7 +12,7 @@ import {
   type ProcurementPlanningItem,
 } from '@/api/procurement/purchaseRequests';
 import { departmentLabel } from '@/api/human_resources/organization';
-import { formatDate, formatDateTime } from '@/lib/format';
+import { formatDate, formatDateTime, formatQuantity, round3 } from '@/lib/format';
 import {
   DataTable,
   DetailModal,
@@ -45,14 +45,25 @@ import { isPlanningItemOnPage, itemFromPlanning, onePiece, piecesOf, type PrItem
 const num = (v: unknown) => Number(v) || 0;
 const maxQty = (item: ProcurementPlanningItem) =>
   num(item.quantity_remaining_for_purchase) || num(item.quantity_to_purchase) || 0;
-// A sized plate / bar line is picked in whole pieces (the backend refuses part of one).
-const maxPieces = (item: ProcurementPlanningItem, one: number) =>
-  Math.floor(maxQty(item) / one + 1e-6);
-const round2 = (n: number) => Math.round(n * 100) / 100;
+/**
+ * The whole pieces left on a sized plate / bar line (the backend refuses part of one).
+ * A stored quantity may be a little under its pieces (one 0.045 m piece saved as 0.04 at
+ * 2 decimals), so like the backend's planning.sizes.pieces_for the nearest count is taken
+ * when it is within 0.01 per piece; otherwise the pieces that fit.
+ */
+export function maxPieces(item: ProcurementPlanningItem, one: number): number {
+  const qty = maxQty(item);
+  const nearest = Math.round(qty / one);
+  if (nearest > 0 && Math.abs(nearest * one - qty) <= 0.01 * nearest + 1e-9) return nearest;
+  return Math.floor(qty / one + 1e-6);
+}
+/** n pieces as a quantity, never more than is left (all of a stored 0.04 for one 0.045 m piece). */
+const piecesQty = (item: ProcurementPlanningItem, one: number, n: number) =>
+  Math.min(round3(n * one), maxQty(item));
 /** What a ticked row starts with: all that is left, in whole pieces on a sized line. */
 const startQty = (item: ProcurementPlanningItem) => {
   const one = onePiece(item);
-  return one ? round2(maxPieces(item, one) * one) : maxQty(item);
+  return one ? piecesQty(item, one, maxPieces(item, one)) : maxQty(item);
 };
 
 type Filters = {
@@ -337,14 +348,14 @@ export function PlanningItemsModal({
       key: 'quantity_to_purchase',
       header: 'Toplam İhtiyaç',
       sortable: true,
-      render: (row) => `${row.quantity_to_purchase || 0} ${row.item_unit || 'adet'}`,
+      render: (row) => `${formatQuantity(row.quantity_to_purchase || 0)} ${row.item_unit || 'adet'}`,
     },
     {
       key: 'quantity_remaining_for_purchase',
       header: 'Kalan Miktar',
       sortable: true,
       render: (row) => (
-        <strong>{`${row.quantity_remaining_for_purchase} ${row.item_unit || 'adet'}`}</strong>
+        <strong>{`${formatQuantity(row.quantity_remaining_for_purchase)} ${row.item_unit || 'adet'}`}</strong>
       ),
     },
     {
@@ -377,7 +388,7 @@ export function PlanningItemsModal({
           const most = maxPieces(row, one);
           const picked = quantities.get(row.id);
           const setPieces = (n: number) =>
-            setQuantity(row, round2(Math.min(Math.max(Math.round(n) || 0, 0), most) * one));
+            setQuantity(row, piecesQty(row, one, Math.min(Math.max(Math.round(n) || 0, 0), most)));
           return (
             <div onClick={(e) => e.stopPropagation()}>
               <NumberInput
@@ -402,7 +413,7 @@ export function PlanningItemsModal({
               />
               <Text size="xs" c="dimmed">
                 {`Max: ${most} adet` +
-                  (picked !== undefined ? ` · ${round2(picked)} ${row.item_unit || ''}` : '')}
+                  (picked !== undefined ? ` · ${formatQuantity(picked)} ${row.item_unit || ''}` : '')}
               </Text>
             </div>
           );
@@ -414,7 +425,8 @@ export function PlanningItemsModal({
               w={150}
               min={0}
               max={remaining}
-              step={0.01}
+              step={0.001}
+              decimalScale={3}
               placeholder="0"
               decimalSeparator=","
               aria-label={`${row.item_code ?? row.id} miktar`}
@@ -431,7 +443,7 @@ export function PlanningItemsModal({
                   setQuantity(row, parseFloat(e.currentTarget.value.replace(',', '.')));
               }}
             />
-            <Text size="xs" c="dimmed">{`Max: ${row.quantity_remaining_for_purchase}`}</Text>
+            <Text size="xs" c="dimmed">{`Max: ${formatQuantity(row.quantity_remaining_for_purchase)}`}</Text>
           </div>
         );
       },
@@ -484,7 +496,7 @@ export function PlanningItemsModal({
         const max = maxQty(planning);
         if (qty > max) {
           notify.warning(
-            `${planning.item_code || planning.item_name} için seçilen miktar (${qty}) kalan miktarı (${max}) aşıyor`,
+            `${planning.item_code || planning.item_name} için seçilen miktar (${formatQuantity(qty)}) kalan miktarı (${formatQuantity(max)}) aşıyor`,
           );
           continue;
         }
@@ -880,7 +892,7 @@ function PlanningRequestModal({ id, onClose }: { id: number; onClose: () => void
                     <Table.Td>{item.item_name || '-'}</Table.Td>
                     <Table.Td>{item.item_description || '-'}</Table.Td>
                     <Table.Td>{item.job_no || '-'}</Table.Td>
-                    <Table.Td>{item.quantity_to_purchase || '-'}</Table.Td>
+                    <Table.Td>{item.quantity_to_purchase ? formatQuantity(item.quantity_to_purchase) : '-'}</Table.Td>
                     <Table.Td>{item.item_unit || '-'}</Table.Td>
                     <Table.Td>{item.specifications || '-'}</Table.Td>
                   </Table.Tr>

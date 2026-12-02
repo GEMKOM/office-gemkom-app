@@ -1,6 +1,6 @@
 import { Button, Table, Text } from '@mantine/core';
 import type { DepartmentRequest } from '@/api/general/departmentRequests';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatQuantity } from '@/lib/format';
 import {
   DetailModal,
   FaIcon,
@@ -68,7 +68,7 @@ function ItemsTable({ request }: { request: DepartmentRequest }) {
                 <Table.Td>{item.name}</Table.Td>
                 <Table.Td>{raw.item_description || '-'}</Table.Td>
                 <Table.Td>{item.job_no}</Table.Td>
-                <Table.Td>{String(item.quantity || 0)}</Table.Td>
+                <Table.Td>{formatQuantity(item.quantity || 0)}</Table.Td>
                 <Table.Td>{item.unit || 'adet'}</Table.Td>
                 <Table.Td>{item.item_specifications}</Table.Td>
               </Table.Tr>
