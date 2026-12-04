@@ -127,6 +127,8 @@ it('creates a policy with the legacy payload; bounds only for purchase requests'
         selection_priority: 100,
         min_amount_eur: 5000,
         max_amount_eur: null,
+        max_amount_try: null,
+        stage_deadline_workdays: null,
       },
     },
   ]);

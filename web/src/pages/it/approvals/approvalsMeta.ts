@@ -18,6 +18,12 @@ export function subjectTypeLabel(raw: string | null | undefined): string {
 
 /** Only purchase requests carry € bounds (legacy checked this exact value). */
 export const PURCHASE_REQUEST = 'purchase_request';
+export const PURCHASE_REQUEST_ROLLING_MILL = 'purchase_request_rolling_mill';
+
+/** Satın Alma Talebi policies (normal and Haddehane): amount limits and the stage deadline. */
+export function isPurchaseSubject(subjectType: unknown): boolean {
+  return subjectType === PURCHASE_REQUEST || subjectType === PURCHASE_REQUEST_ROLLING_MILL;
+}
 
 /** "2 kademe yukarı + Grup: … + Sabit: …", or null when the stage names nobody. */
 export function resolverDesc(stage: ApprovalStage, groups: UserGroupOption[]): string | null {
