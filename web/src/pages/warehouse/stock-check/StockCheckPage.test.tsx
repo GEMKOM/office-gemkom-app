@@ -4,6 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
 import { saveBlob } from '@/ui/files';
+import type { WorkBook } from 'xlsx';
 import { StockCheckPage } from './StockCheckPage';
 
 vi.mock('@/auth/authService', () => ({ authedFetch: vi.fn() }));
@@ -12,6 +13,12 @@ vi.mock('@/ui/files', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/ui/files')>()),
   saveBlob: vi.fn(),
 }));
+
+const writeFile = vi.fn<(book: WorkBook, name: string) => void>();
+vi.mock('xlsx', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('xlsx')>();
+  return { ...actual, writeFile: (book: WorkBook, name: string) => writeFile(book, name) };
+});
 
 const fetchMock = vi.mocked(authedFetch);
 
@@ -278,6 +285,43 @@ it("exports the request's lines as the planning request window does (CSV)", asyn
   const text = await (blob as Blob).text();
   expect(text.split('\n')).toHaveLength(REQUEST.items.length);
   expect(text).toContain(';30.11.2026;');
+});
+
+it('exports the check as Excel with the Hammadde figures and what was found', async () => {
+  writeFile.mockReset();
+  renderPage('/warehouse/stock-check?request=41');
+  const dialog = await screen.findByRole('dialog', { name: /Stok Kontrolü · GS-10380/ });
+  await waitFor(() =>
+    expect(within(dialog).getByTestId('hammadde-1')).toHaveTextContent('12 adet'),
+  );
+  fireEvent.change(within(dialog).getByLabelText('Bulunan 2'), { target: { value: '6,5' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Excel' }));
+  await waitFor(() => expect(writeFile).toHaveBeenCalledTimes(1));
+  const [book, name] = writeFile.mock.calls[0]!;
+  expect(name).toBe('stok-kontrolu_GS-10380.xlsx');
+  const ws = book.Sheets['Stok Kontrolü']!;
+  expect(ws['B1']?.v).toBe('GS-10380');
+  expect(ws['B3']?.v).toBe('304-01');
+  expect(ws['B6']?.v).toBe('Acil');
+  // Rows 10–13 are the lines: Hammadde in G, Stoktan Bulunan in H.
+  expect([ws['B10']?.v, ws['E10']?.v, ws['G10']?.v]).toEqual(['BOLT', 20, 12]);
+  expect([ws['B11']?.v, ws['G11']?.v, ws['H11']?.v]).toEqual(['NUT', 50, 6.5]);
+  expect(ws['G12']?.v).toBe('');
+  expect(ws['I12']?.v).toBe('Sac stoktan karşılanmaz');
+  expect(ws['I13']?.v).toBe('Boy seçilmedi');
+});
+
+it('prints the check as a GEMKOM form (Yazdır / PDF)', async () => {
+  const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
+  renderPage('/warehouse/stock-check?request=41');
+  const dialog = await screen.findByRole('dialog', { name: /Stok Kontrolü · GS-10380/ });
+  await waitFor(() =>
+    expect(within(dialog).getByTestId('hammadde-1')).toHaveTextContent('12 adet'),
+  );
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Yazdır / PDF' }));
+  await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
+  expect(document.body).toHaveTextContent('GEMKOM · Stok Kontrolü GS-10380');
+  expect(document.body).toHaveTextContent('CIVATA M12x40');
 });
 
 it('refuses more than requested', async () => {

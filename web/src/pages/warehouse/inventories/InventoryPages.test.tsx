@@ -132,6 +132,7 @@ const JOBS = [
   {
     job_no: '254-01',
     job_title: 'Pres Hattı',
+    customer_name: 'YEŞİLYURT DEMİR ÇELİK ENDÜSTRİ VE LİMAN İŞLETMELERİ A.Ş.',
     cards: 3,
     negative_cards: 1,
     lots: 1,
@@ -341,6 +342,9 @@ it('Hammadde: puts a card and a plate on a location for both; filters by Konum',
 it('İş Emri: lists jobs with Atanmamış first and opens one', async () => {
   renderWithProviders(<IsEmriPage />, { route: '/warehouse/job-stock' });
   expect(await screen.findByText('Atanmamış')).toBeInTheDocument();
+  expect(
+    screen.getByText('YEŞİLYURT DEMİR ÇELİK ENDÜSTRİ VE LİMAN İŞLETMELERİ A.Ş.'),
+  ).toBeInTheDocument();
   expect(screen.getByText('Pres Hattı')).toBeInTheDocument();
   expect(screen.getByText('1 eksi')).toBeInTheDocument();
   expect(screen.getByText('1 lot · 2 adet')).toBeInTheDocument();

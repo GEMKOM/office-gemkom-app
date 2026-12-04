@@ -844,6 +844,16 @@ const jobColumns: DataTableColumn<JobHolding>[] = [
     render: (row) => (row.job_no ? row.job_title || '–' : 'Hiçbir işe bağlı olmayan İş Emri stoğu'),
   },
   {
+    key: 'customer_name',
+    header: 'Müşteri',
+    exportValue: (row) => row.customer_name ?? '',
+    render: (row) => (
+      <Text size="sm" style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>
+        {row.customer_name || '–'}
+      </Text>
+    ),
+  },
+  {
     key: 'cards',
     header: 'Stok Kartı',
     align: 'right',
@@ -871,7 +881,7 @@ const JOB_DEFAULTS = { ...PLACE_DEFAULTS, job: '', job_search: '', show_closed: 
 
 type JobFilterKeys = 'job_search' | 'show_closed';
 const JOB_FILTERS: FilterConfig<JobFilterKeys>[] = [
-  { type: 'text', key: 'job_search', label: 'İş', placeholder: 'İş no veya iş adı' },
+  { type: 'text', key: 'job_search', label: 'İş', placeholder: 'İş no, iş adı veya müşteri' },
   { type: 'checkbox', key: 'show_closed', label: 'Bitmiş işleri de göster' },
 ];
 
