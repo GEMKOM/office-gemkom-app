@@ -139,6 +139,7 @@
   "/procurement/suppliers/list",
   "/procurement/suppliers/payment-terms",
   "/planning/stock-locations",
+  "/planning/job-recipe",
   "/planning/procurement-lines",
   "/general/overtime/cost-report",
   "/general/overtime/machining-report",

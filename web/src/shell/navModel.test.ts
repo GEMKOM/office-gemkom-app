@@ -92,6 +92,7 @@ describe('the Planlama menu', () => {
     expect(Object.keys(planning['/planning']!.children)).toEqual([
       '/planning/department-requests',
       '/planning/procurement-lines',
+      '/planning/job-recipe',
       '/planning/stock-locations',
       '/planning/projects',
       '/planning/cnc-cutting',

@@ -154,6 +154,11 @@ export const NAVIGATION_STRUCTURE: NavTree = {
         icon: 'fas fa-shopping-cart',
         children: {},
       },
+      '/planning/job-recipe': {
+        label: 'İş Emri Reçetesi',
+        icon: 'fas fa-list-alt',
+        children: {},
+      },
       // The Depo's Konumlar page, under its own planning URL.
       '/planning/stock-locations': {
         label: 'Stok Konumları',
