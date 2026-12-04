@@ -36,6 +36,7 @@ const RECEIPT = {
       id: 5,
       po_line: 301,
       item_code: '0018 0012 0040 000 001',
+      item_description: 'Civata kalite belgesiyle',
       item_name: 'CİVATA M12x40',
       item_unit: 'adet',
       quantity: '4.00',
@@ -77,6 +78,7 @@ const PENDING = [
     ordered_at: '2026-11-01',
     item: 12,
     item_code: '0003 0012 0000 000 001',
+    item_description: 'M12 galvaniz somun, DIN 934',
     item_name: 'SOMUN M12',
     item_unit: 'adet',
     ordered: '20.00',
@@ -111,6 +113,7 @@ const ORDER_LINES = [
     po_line: 302,
     item: 8,
     item_code: '0003 0012 0000 000 001',
+    item_description: 'M12 galvaniz somun, DIN 934',
     item_name: 'SOMUN M12',
     item_unit: 'adet',
     ordered: '20.00',
@@ -313,6 +316,8 @@ it('opens on Bekleyen Siparişler and receives a whole order from one button', a
   renderPage();
   expect(await screen.findByText('0003 0012 0000 000 001')).toBeInTheDocument();
   expect(screen.getByText('2 satır · 1 geciken')).toBeInTheDocument();
+  // A line's description shows under the card name (general cards say what they are there).
+  expect(screen.getByText('M12 galvaniz somun, DIN 934')).toBeInTheDocument();
   expect(screen.getByText(/gün gecikti/)).toBeInTheDocument();
   expect(screen.getByText('Teslim süresi yok')).toBeInTheDocument();
   // The default shows the last 3 months' orders.
@@ -328,6 +333,7 @@ it('opens on Bekleyen Siparişler and receives a whole order from one button', a
   expect(await within(dialog).findByLabelText('Bu teslimat 0003 0012 0000 000 001')).toHaveValue(
     '20.00',
   );
+  expect(within(dialog).getByText('M12 galvaniz somun, DIN 934')).toBeInTheDocument();
   // The order's other line is filled too; this receipt only takes the first one.
   fireEvent.change(within(dialog).getByLabelText('Bu teslimat 0018 0012 0040 000 001'), {
     target: { value: '0' },
@@ -483,6 +489,7 @@ it('receives without an irsaliye when ticked, with the reason in the note', asyn
 it('opens a receipt from the link and cancels it after the confirm', async () => {
   renderPage('/warehouse/goods-receipts?view=kabuller&mk=2');
   expect(await screen.findByText('CİVATA M12x40')).toBeInTheDocument();
+  expect(screen.getByText('Civata kalite belgesiyle')).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: 'Geri Al' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Evet, Geri Al' }));

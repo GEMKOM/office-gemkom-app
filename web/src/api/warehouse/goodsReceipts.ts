@@ -38,6 +38,9 @@ export interface GoodsReceiptLine {
   po_line: number;
   item_code: string;
   item_name: string;
+  /** What the line is, in words (order line, else request / planning line): a
+   * general card (730.06.005 …) only says what it is here. '' when none. */
+  item_description?: string;
   item_unit: string;
   quantity: string | number;
   job_no: string | null;
@@ -83,6 +86,9 @@ export interface OrderLineState {
   item: number;
   item_code: string;
   item_name: string;
+  /** What the line is, in words (order line, else request / planning line): a
+   * general card (730.06.005 …) only says what it is here. '' when none. */
+  item_description?: string;
   item_unit: string;
   ordered: string;
   received: string;
@@ -133,6 +139,9 @@ export interface PendingLine {
   item: number;
   item_code: string;
   item_name: string;
+  /** What the line is, in words (order line, else request / planning line): a
+   * general card (730.06.005 …) only says what it is here. '' when none. */
+  item_description?: string;
   item_unit: string;
   ordered: string;
   received: string;

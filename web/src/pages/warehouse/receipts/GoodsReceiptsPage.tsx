@@ -194,6 +194,7 @@ function OrderLinesTable({
                   <Text size="xs" c="dimmed">
                     {line.item_name}
                   </Text>
+                  <LineDescription text={line.item_description} />
                   <SizeNote text={line.size_summary} />
                 </Table.Td>
                 <Table.Td>
@@ -477,6 +478,19 @@ export function receiptPiecesText(pieces: ReceiptPiece[]): string {
     .join(' · ');
 }
 
+/**
+ * What the line is, in words: a general card (730.06.005 Fabrika Makine Bakım…) only
+ * says what it is in the order's description, so it stands out under the card name.
+ */
+function LineDescription({ text }: { text?: string | null }) {
+  if (!text) return null;
+  return (
+    <Text size="sm" fw={500} style={{ whiteSpace: 'normal' }} data-testid="line-description">
+      {text}
+    </Text>
+  );
+}
+
 /** The plate sheets a saved receipt brought, with their codes. */
 function receiptSheets(receipt: GoodsReceipt): CodedSheet[] {
   return (receipt.lines ?? []).flatMap((line) =>
@@ -572,7 +586,10 @@ function ReceiptDetail({ receipt, onClose }: { receipt: GoodsReceipt; onClose: (
                   <Fragment key={l.id}>
                     <Table.Tr>
                       <Table.Td>{l.item_code}</Table.Td>
-                      <Table.Td>{l.item_name}</Table.Td>
+                      <Table.Td>
+                        {l.item_name}
+                        <LineDescription text={l.item_description} />
+                      </Table.Td>
                       <Table.Td>{l.job_no ?? '-'}</Table.Td>
                       <Table.Td ta="right">
                         {formatQuantity(l.quantity)} {l.item_unit}
@@ -671,6 +688,7 @@ const pendingColumns: DataTableColumn<PendingLine>[] = [
         <Text size="xs" c="dimmed">
           {row.item_name}
         </Text>
+        <LineDescription text={row.item_description} />
         <SizeNote text={row.size_summary} />
       </Stack>
     ),
@@ -679,8 +697,7 @@ const pendingColumns: DataTableColumn<PendingLine>[] = [
     key: 'ordered',
     header: 'Sipariş / Gelen',
     align: 'right',
-    render: (row) =>
-      `${qty(row.ordered, row.item_unit)} / ${formatQuantity(row.received)}`,
+    render: (row) => `${qty(row.ordered, row.item_unit)} / ${formatQuantity(row.received)}`,
   },
   {
     key: 'remaining',
@@ -783,6 +800,7 @@ function CloseLineModal({ line, onClose }: { line: PendingLine; onClose: () => v
           <br />
           {line.item_code} · {line.item_name} · kalan {qty(line.remaining, line.item_unit)}
         </Text>
+        <LineDescription text={line.item_description} />
         <Alert color="yellow" icon={<FaIcon icon="fas fa-info-circle" />}>
           Satır Bekleyen Siparişler&apos;den çıkar; stoğa bir şey işlenmez. Malzeme Mal Kabul
           dışında geldiyse (Mal Kabul kullanılmadan önce, ya da planlama kaleminde teslim edildi
