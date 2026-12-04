@@ -25,6 +25,8 @@ export interface JobHolding {
   /** '' = atanmamış. */
   job_no: string;
   job_title: string;
+  /** The job order's customer, in full ('' for unassigned or no job order). */
+  customer_name?: string;
   /** The job order's status (null: no job order with this number). */
   job_status?: string | null;
   /** The job order is completed or cancelled but still holds stock here. */
