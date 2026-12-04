@@ -280,7 +280,8 @@ export function RowSizeEditor({
             aria-label={`Miktar ${index + 1}`}
             data-testid={`size-total-${index + 1}`}
           >
-            {figure}
+            {/* Pieces first: the size × count inputs, then what they come to. */}
+            toplam {figure}
           </Text>
         </Tooltip>
       ) : null}

@@ -605,3 +605,65 @@ describe('a sized plate / bar order line', () => {
     ).toBe('3000');
   });
 });
+
+it('shows a bar line pieces first: in the pending list and in the receive window', async () => {
+  const sized = { pieces: '3 adet × 6 m', total: 'toplam 18 m · 110 kg' };
+  const BAR_PENDING = {
+    ...PENDING[0],
+    po_line: 501,
+    item_code: 'PIPE-114',
+    item_name: '114,3*15 BORU',
+    item_unit: 'metre',
+    ordered: '18.00',
+    received: '6.00',
+    remaining: '12.00',
+    piece_kind: 'boy',
+    size_summary: '6 m × 3 adet · 18 m · 110 kg',
+    size_parts: sized,
+  };
+  const BAR_ORDER_LINE = {
+    ...ORDER_LINES[0],
+    po_line: 501,
+    item_code: 'PIPE-114',
+    item_name: '114,3*15 BORU',
+    item_unit: 'metre',
+    ordered: '18.00',
+    received: '6.00',
+    outstanding: '12.00',
+    receivable: '0.00',
+    reason: 'Tamamı alındı',
+    size_summary: '6 m × 3 adet · 18 m · 110 kg',
+    size_parts: sized,
+  };
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) => {
+    const u = new URL(String(url), 'https://api.test');
+    if (u.pathname === '/warehouse/goods-receipts/pending-lines/' && !u.searchParams.get('closed'))
+      return json({
+        count: 1,
+        overdue_count: 0,
+        suppliers: [{ id: 7, name: 'Tedarikçi A', lines: 1 }],
+        results: [BAR_PENDING],
+      });
+    if (u.pathname === '/warehouse/goods-receipts/order-lines/') return json([BAR_ORDER_LINE]);
+    return base(url, init);
+  });
+  renderPage();
+  expect(await screen.findByText('PIPE-114')).toBeInTheDocument();
+  expect(screen.getByTestId('sized-quantity')).toHaveTextContent(
+    '3 adet × 6 mtoplam 18 m · 110 kg',
+  );
+  expect(screen.getByText('gelen 6 metre')).toBeInTheDocument();
+  expect(screen.queryByTestId('size-note')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Yeni Mal Kabul' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Yeni Mal Kabul' });
+  const order = within(dialog).getByLabelText(/Sipariş/);
+  order.focus();
+  fireEvent.change(order, { target: { value: 'Tedarik' } });
+  fireEvent.click(await screen.findByRole('option', { name: /#41 · Tedarikçi A/, hidden: true }));
+  expect(await within(dialog).findByTestId('sized-quantity')).toHaveTextContent(
+    '3 adet × 6 mtoplam 18 m · 110 kg',
+  );
+  expect(within(dialog).queryByTestId('size-note')).not.toBeInTheDocument();
+});

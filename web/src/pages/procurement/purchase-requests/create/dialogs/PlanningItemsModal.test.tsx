@@ -280,3 +280,40 @@ test('a bronze bar line stored as 0.04 m offers its one 0.045 m piece', async ()
   await waitFor(() => expect(onAdd).toHaveBeenCalled());
   expect(onAdd.mock.calls[0]![0][0]).toMatchObject({ quantity: 0.04, unit: 'metre', piece_quantity: 0.045 });
 });
+
+test('with size_parts a sized line reads pieces first: the need and what is left', async () => {
+  vi.mocked(authedFetch).mockImplementation((url) => {
+    const u = new URL(String(url));
+    if (u.pathname === '/planning/items/') {
+      const results = [
+        {
+          id: 9,
+          item_code: '0100 0000 0010 000 000',
+          item_name: '10 mm ST 37-2 SAC',
+          item_unit: 'kg',
+          quantity: '2826.00',
+          quantity_to_purchase: '2826.00',
+          // Two sheets are already on another PR.
+          quantity_remaining_for_purchase: '1413.00',
+          size_summary: '1500×6000 mm × 4 adet · 2.826 kg',
+          size_parts: { pieces: '4 adet × 1500×6000 mm', total: 'toplam 2.826 kg' },
+          piece_width_mm: '1500.0',
+          piece_length_mm: '6000.0',
+          piece_count: 4,
+          piece_quantity: '706.500',
+        },
+      ];
+      return json({ count: 1, next: null, previous: null, results });
+    }
+    return json({ detail: 'not mocked' }, 404);
+  });
+  renderWithProviders(
+    <PlanningItemsModal pageItems={[]} onClose={() => {}} onAdd={() => {}} onAttached={() => {}} />,
+  );
+  expect(await screen.findByText('4 adet × 1500×6000 mm')).toBeInTheDocument();
+  expect(screen.getByText('toplam 2.826 kg')).toBeInTheDocument();
+  expect(screen.getByText('2 adet × 1500×6000 mm')).toBeInTheDocument();
+  expect(screen.getByText('toplam 1.413 kg')).toBeInTheDocument();
+  // The size isn't shown a second time under the name.
+  expect(screen.queryByText('1500×6000 mm × 4 adet · 2.826 kg')).not.toBeInTheDocument();
+});

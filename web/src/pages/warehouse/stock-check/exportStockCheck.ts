@@ -1,5 +1,7 @@
 import type { PlanningRequest } from '@/api/planning/planningRequests';
+import type { SizeParts } from '@/api/types';
 import { toDate } from '@/lib/format';
+import { sizePartsText } from '@/lib/sizeParts';
 
 /** One line of the check as the modal shows it. */
 export interface StockCheckLine {
@@ -7,6 +9,8 @@ export interface StockCheckLine {
   name: string;
   jobNo: string;
   requested: number;
+  /** A plate / bar line's size, pieces first ("3 adet × 0,05 m" / "toplam 0,15 m"); null otherwise. */
+  size?: SizeParts | null;
   unit: string;
   /** What Hammadde holds; null for plate / bar lines (stocked as pieces). */
   hammadde: number | null;
@@ -54,6 +58,7 @@ export const STOCK_CHECK_COLUMNS = [
   'Stok Kodu',
   'Malzeme',
   'İş No',
+  'Adet × Ölçü',
   'Talep',
   'Birim',
   'Hammadde',
@@ -82,6 +87,7 @@ export function stockCheckRows(sheet: StockCheckSheet): { header: Cell[][]; tabl
       line.code,
       line.name,
       line.jobNo,
+      sizePartsText(line.size),
       line.requested,
       line.unit,
       line.hammadde ?? '',
@@ -102,8 +108,8 @@ export async function exportStockCheckExcel(sheet: StockCheckSheet): Promise<voi
   // SheetJS stays out of the page bundle until the first export.
   const XLSX = await import('xlsx');
   const ws = XLSX.utils.aoa_to_sheet([...header, [], ...table], { cellDates: true });
-  ws['!cols'] = [6, 18, 40, 12, 12, 8, 12, 16, 28].map((wch) => ({ wch }));
-  ws['!merges'] = header.map((_, r) => ({ s: { r, c: 1 }, e: { r, c: 5 } }));
+  ws['!cols'] = [6, 18, 40, 12, 36, 12, 8, 12, 16, 28].map((wch) => ({ wch }));
+  ws['!merges'] = header.map((_, r) => ({ s: { r, c: 1 }, e: { r, c: 6 } }));
   for (const addr of Object.keys(ws)) {
     if (addr.startsWith('!')) continue;
     const cell = ws[addr] as { v?: unknown; z?: string } | undefined;

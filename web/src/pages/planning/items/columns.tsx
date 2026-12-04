@@ -1,6 +1,12 @@
 import type { PlanningItem } from '@/api/planning/planningItems';
 import { formatQuantity, toNumber } from '@/lib/format';
-import { SizeNote, StatusBadge, type DataTableColumn, type StatusFamily } from '@/ui';
+import {
+  SizedQuantity,
+  SizeNote,
+  StatusBadge,
+  type DataTableColumn,
+  type StatusFamily,
+} from '@/ui';
 import { BoolIcon, formatEuro, raw, textOrDash, ValueBadge } from './cells';
 import { DeliveryState, deliveryStateText } from './deliveryState';
 
@@ -93,7 +99,8 @@ export const planningItemColumns: DataTableColumn<PlanningItem>[] = [
     render: (row) => (
       <>
         {textOrDash(row.item_name)}
-        <SizeNote text={row.size_summary} />
+        {/* With size_parts the size shows pieces first under Miktar instead. */}
+        {row.size_parts ? null : <SizeNote text={row.size_summary} />}
       </>
     ),
   },
@@ -108,7 +115,14 @@ export const planningItemColumns: DataTableColumn<PlanningItem>[] = [
     sortable: true,
     render: (row) => <ValueBadge value={row.job_no} color="grey" />,
   },
-  { key: 'quantity', header: 'Miktar', align: 'right', render: (row) => formatQuantity(row.quantity) },
+  {
+    key: 'quantity',
+    header: 'Miktar',
+    align: 'right',
+    // A plate / boy line: "3 adet × 0,05 m" over "toplam 0,15 m · 2,3 kg".
+    render: (row) =>
+      row.size_parts ? <SizedQuantity sizeParts={row.size_parts} /> : formatQuantity(row.quantity),
+  },
   {
     key: 'quantity_from_inventory',
     header: 'Stoktan',

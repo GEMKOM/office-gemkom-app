@@ -45,6 +45,7 @@ import {
   notify,
   PageHeader,
   SelectRemote,
+  SizedQuantity,
   SizeNote,
   StatusBadge,
   useUrlFilters,
@@ -195,7 +196,8 @@ function OrderLinesTable({
                     {line.item_name}
                   </Text>
                   <LineDescription text={line.item_description} />
-                  <SizeNote text={line.size_summary} />
+                  {/* With size_parts the size shows pieces first under Sipariş instead. */}
+                  {line.size_parts ? null : <SizeNote text={line.size_summary} />}
                 </Table.Td>
                 <Table.Td>
                   <Text size="sm">{line.destination || '-'}</Text>
@@ -205,7 +207,9 @@ function OrderLinesTable({
                     </Text>
                   )}
                 </Table.Td>
-                <Table.Td ta="right">{formatQuantity(line.ordered)}</Table.Td>
+                <Table.Td ta="right">
+                  <SizedQuantity sizeParts={line.size_parts} quantity={line.ordered} />
+                </Table.Td>
                 <Table.Td ta="right">{formatQuantity(line.received)}</Table.Td>
                 <Table.Td ta="right">
                   {formatQuantity(line.outstanding)} {line.item_unit}
@@ -689,7 +693,7 @@ const pendingColumns: DataTableColumn<PendingLine>[] = [
           {row.item_name}
         </Text>
         <LineDescription text={row.item_description} />
-        <SizeNote text={row.size_summary} />
+        {row.size_parts ? null : <SizeNote text={row.size_summary} />}
       </Stack>
     ),
   },
@@ -697,7 +701,18 @@ const pendingColumns: DataTableColumn<PendingLine>[] = [
     key: 'ordered',
     header: 'Sipariş / Gelen',
     align: 'right',
-    render: (row) => `${qty(row.ordered, row.item_unit)} / ${formatQuantity(row.received)}`,
+    render: (row) =>
+      row.size_parts ? (
+        // A plate / boy line: the pieces ordered first, then what has come so far.
+        <Stack gap={0} align="flex-end">
+          <SizedQuantity sizeParts={row.size_parts} />
+          <Text size="xs" c="dimmed">
+            gelen {qty(row.received, row.item_unit)}
+          </Text>
+        </Stack>
+      ) : (
+        `${qty(row.ordered, row.item_unit)} / ${formatQuantity(row.received)}`
+      ),
   },
   {
     key: 'remaining',

@@ -643,3 +643,36 @@ describe('cut lines', () => {
   });
 });
 
+it('shows a previewed bar line pieces first until its quantity is edited', async () => {
+  savedLines = [];
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) => {
+    const u = new URL(String(url));
+    if (u.pathname === '/projects/procurement-lines/preview/')
+      return json([
+        {
+          ...PREVIEW[0],
+          item_unit: 'metre',
+          quantity: '0.150',
+          size_summary: '0,05 m × 3 adet · 0,15 m · 2,3 kg',
+          size_parts: { pieces: '3 adet × 0,05 m', total: 'toplam 0,15 m · 2,3 kg' },
+        },
+      ]);
+    return base(url, init);
+  });
+  renderPage({ route: '/planning/procurement-lines' });
+  await screen.findByText('254-01');
+  fireEvent.click(screen.getAllByRole('button', { name: 'Satırları Aç' })[0]!);
+  const dialog = await screen.findByRole('dialog', { name: /254-01/ });
+  await within(dialog).findByText('STK-777');
+  expect(lineCell(dialog, 0, 'quantity')).toHaveTextContent(
+    '3 adet × 0,05 mtoplam 0,15 m · 2,3 kg',
+  );
+  expect(within(dialog).queryByTestId('size-note')).not.toBeInTheDocument();
+
+  // Another quantity: the pieces no longer describe it, so the figure and the size note are back.
+  editCell(dialog, 0, 'quantity', 'Miktar', '0,2');
+  await waitFor(() => expect(lineCell(dialog, 0, 'quantity')).toHaveTextContent('0,2 metre'));
+  expect(within(lineCell(dialog, 0, 'quantity')).queryByTestId('sized-quantity')).toBeNull();
+  expect(within(dialog).getByTestId('size-note')).toHaveTextContent('0,05 m × 3 adet');
+});

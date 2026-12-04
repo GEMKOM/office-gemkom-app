@@ -16,6 +16,7 @@ import {
   DetailModal,
   FaIcon,
   notify,
+  SizedQuantity,
   SizeNote,
   StatusBadge,
   type DetailSection,
@@ -232,13 +233,17 @@ function ItemsTable({ request, ledger }: { request: MaterialPullRequest; ledger:
                   <Table.Td className={uiClasses.code}>{item.item_code || '-'}</Table.Td>
                   <Table.Td>
                     {item.item_name || '-'}
-                    <SizeNote text={item.size_summary} />
+                    {item.size_parts ? null : <SizeNote text={item.size_summary} />}
                     <PulledBars item={item} />
                     <ReturnedNote item={item} />
                   </Table.Td>
                   <Table.Td>{item.job_no || '-'}</Table.Td>
                   <Table.Td ta="right" fw={600}>
-                    {`${fmtQty(item.quantity)} ${item.item_unit || ''}`.trim()}
+                    {item.size_parts ? (
+                      <SizedQuantity sizeParts={item.size_parts} />
+                    ) : (
+                      `${fmtQty(item.quantity)} ${item.item_unit || ''}`.trim()
+                    )}
                   </Table.Td>
                   <Table.Td>{delivery}</Table.Td>
                   <Table.Td ta="right">{optionalQty(item.delivered_quantity)}</Table.Td>
@@ -255,12 +260,18 @@ function ItemsTable({ request, ledger }: { request: MaterialPullRequest; ledger:
                   <Table.Td className={uiClasses.code}>{item.item_code || '-'}</Table.Td>
                   <Table.Td>
                     {item.item_name || '-'}
-                    <SizeNote text={item.size_summary} />
+                    {item.size_parts ? null : <SizeNote text={item.size_summary} />}
                     <PulledBars item={item} />
                     <ReturnedNote item={item} />
                   </Table.Td>
                   <Table.Td>{item.job_no || '-'}</Table.Td>
-                  <Table.Td>{fmtQty(item.quantity)}</Table.Td>
+                  <Table.Td>
+                    {item.size_parts ? (
+                      <SizedQuantity sizeParts={item.size_parts} />
+                    ) : (
+                      fmtQty(item.quantity)
+                    )}
+                  </Table.Td>
                   <Table.Td>{item.item_unit || '-'}</Table.Td>
                   <Table.Td>{delivery}</Table.Td>
                 </Table.Tr>

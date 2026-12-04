@@ -1,9 +1,9 @@
 import { formatQuantity } from '@/lib/format';
-import { SizeNote, type DataTableColumn } from '@/ui';
+import { SizedQuantity, type DataTableColumn } from '@/ui';
 import { truncate } from '../shared/columns';
 import {
   isValidFieldValue,
-  pieceShareText,
+  pieceShareParts,
   UNIT_CHOICES,
   type EditableField,
   type PrItem,
@@ -29,12 +29,7 @@ export function itemColumns(): DataTableColumn<PrItem>[] {
     {
       key: 'name',
       header: 'Malzeme Adı',
-      render: (row) => (
-        <>
-          {row.name || '-'}
-          <SizeNote text={pieceShareText(row)} />
-        </>
-      ),
+      render: (row) => row.name || '-',
       editable: { validate: valid('name') },
     },
     {
@@ -49,6 +44,11 @@ export function itemColumns(): DataTableColumn<PrItem>[] {
     {
       key: 'quantity',
       header: 'Miktar',
+      // A sized row: "2 adet × 1500×6000 mm" over "toplam 1.413 kg" (not edited here).
+      render: (row) => {
+        const parts = pieceShareParts(row);
+        return parts ? <SizedQuantity sizeParts={parts} /> : row.quantity;
+      },
       editable: {
         type: 'number',
         min: 0,
