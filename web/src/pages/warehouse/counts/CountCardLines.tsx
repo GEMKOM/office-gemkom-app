@@ -23,18 +23,19 @@ import {
 import { formatQuantity, toNumber } from '@/lib/format';
 import { DataTable, FaIcon, notify, SelectRemote, type DataTableColumn } from '@/ui';
 import {
+  confirmRemoveLine,
   CountedBy,
   CountedInput,
+  type CountMode,
   Diff,
   filterParams,
   LineFilterBar,
+  type LineFilters,
   mono,
   NO_FILTERS,
   OverLimitBadge,
   RecountBadge,
   ResultBadge,
-  type CountMode,
-  type LineFilters,
 } from './countShared';
 
 const PAGE_SIZE = 50;
@@ -255,7 +256,11 @@ export function CountCardLines({
                   variant="subtle"
                   color="red"
                   aria-label={`${lineLabel(row)} satırını kaldır`}
-                  onClick={() => void remove.mutateAsync([row.id])}
+                  onClick={() =>
+                    void confirmRemoveLine(lineLabel(row), row.counted_quantity, () =>
+                      remove.mutateAsync([row.id]),
+                    )
+                  }
                 >
                   <FaIcon icon="fas fa-times" />
                 </ActionIcon>

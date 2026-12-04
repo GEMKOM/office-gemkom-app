@@ -177,6 +177,12 @@ beforeEach(() => {
     if (method === 'POST' && (path === `${base}lines/` || path === `${base}piece-lines/`)) {
       return json(COUNT());
     }
+    if (
+      method === 'POST' &&
+      (path === `${base}remove-lines/` || path === `${base}remove-piece-lines/`)
+    ) {
+      return json({ removed: 1 });
+    }
     if (method === 'POST' && path === `${base}submit/`) {
       if (submitError) return json({ detail: submitError }, 400);
       status = 'review';
@@ -268,6 +274,24 @@ it('saves a typed count, and "Yok" saves 0 for a card and for a lot', async () =
   );
   await waitFor(() => expect(posts('/5/piece-lines/')).toHaveLength(1));
   expect(posts('/5/piece-lines/')[0]!.body).toEqual([{ id: 11, counted_quantity: 0 }]);
+});
+
+it('asks before removing a line: Vazgeç keeps it, Evet removes it', async () => {
+  renderPage('/warehouse/counts?sayim=5');
+  await screen.findByText('CİVATA M12x40 DIN 933 8.8');
+  const removeButton = screen.getByRole('button', {
+    name: /0018 0012 0040 000 002.*satırını kaldır/,
+  });
+
+  fireEvent.click(removeButton);
+  fireEvent.click(await screen.findByRole('button', { name: 'Vazgeç' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Evet, Kaldır' })).toBeNull());
+  expect(posts('/5/remove-lines/')).toHaveLength(0);
+
+  fireEvent.click(removeButton);
+  fireEvent.click(await screen.findByRole('button', { name: 'Evet, Kaldır' }));
+  await waitFor(() => expect(posts('/5/remove-lines/')).toHaveLength(1));
+  expect(posts('/5/remove-lines/')[0]!.body).toEqual({ ids: [31] });
 });
 
 it('hands the count in for review, showing the backend reason when it refuses', async () => {
