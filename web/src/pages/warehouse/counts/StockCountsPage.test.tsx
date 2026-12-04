@@ -21,7 +21,15 @@ const fetchMock = vi.mocked(authedFetch);
 let status = 'draft';
 let canApprove = false;
 let submitError: string | null = null;
-type Family = { code: string; name: string; lines: number; counted: number; recount: number };
+type Family = {
+  code: string;
+  name: string;
+  kind: 'cards' | 'plate' | 'boy';
+  lines: number;
+  counted: number;
+  recount: number;
+  stock_rows: number;
+};
 let families: Family[] | null = null;
 
 const LABELS: Record<string, string> = {
@@ -183,6 +191,9 @@ beforeEach(() => {
     ) {
       return json({ removed: 1 });
     }
+    if (method === 'POST' && path === `${base}prefill/`) {
+      return json({ added: { cards: 3, pieces: 0 } });
+    }
     if (method === 'POST' && path === `${base}submit/`) {
       if (submitError) return json({ detail: submitError }, 400);
       status = 'review';
@@ -248,12 +259,12 @@ it('counts blind while Sayımda: no system or difference, on either tab', async 
     ).toBe(true),
   );
 
-  fireEvent.click(screen.getByRole('tab', { name: /Sac \/ Boy/ }));
+  fireEvent.click(screen.getByRole('tab', { name: /^Sac/ }));
   expect(await screen.findByText('S26-00001')).toBeInTheDocument();
   expect(screen.getByText('1500 × 3000 mm')).toBeInTheDocument();
   expect(screen.queryByRole('columnheader', { name: 'Sistem' })).toBeNull();
   // The unknown-lot panel is there while counting.
-  expect(screen.getByText('Sistemde olmayan parça ekle')).toBeInTheDocument();
+  expect(screen.getByText('Sistemde olmayan sac ekle')).toBeInTheDocument();
 });
 
 it('saves a typed count, and "Yok" saves 0 for a card and for a lot', async () => {
@@ -268,7 +279,7 @@ it('saves a typed count, and "Yok" saves 0 for a card and for a lot', async () =
   await waitFor(() => expect(posts('/5/lines/')).toHaveLength(2));
   expect(posts('/5/lines/')[1]!.body).toEqual([{ item: 7, job_no: '', counted_quantity: '0' }]);
 
-  fireEvent.click(screen.getByRole('tab', { name: /Sac \/ Boy/ }));
+  fireEvent.click(screen.getByRole('tab', { name: /^Sac/ }));
   fireEvent.click(
     await screen.findByRole('button', { name: 'Yok 0100 0000 0010 000 000 1500 × 3000 mm' }),
   );
@@ -317,8 +328,16 @@ it('hands the count in for review, showing the backend reason when it refuses', 
 
 it('counts one warehouse family by family and hands it in only when every family is done', async () => {
   families = [
-    { code: '0018', name: 'Civata', lines: 1, counted: 1, recount: 0 },
-    { code: '0100', name: 'Sac', lines: 1, counted: 0, recount: 0 },
+    {
+      code: '0018',
+      name: 'Civata',
+      kind: 'cards',
+      lines: 1,
+      counted: 1,
+      recount: 0,
+      stock_rows: 1,
+    },
+    { code: '0100', name: 'Sac', kind: 'plate', lines: 1, counted: 0, recount: 0, stock_rows: 1 },
   ];
   renderPage('/warehouse/counts?sayim=5');
   await screen.findByText('CİVATA M12x40 DIN 933 8.8');
@@ -342,6 +361,39 @@ it('counts one warehouse family by family and hands it in only when every family
     expect(notify.warning).toHaveBeenCalledWith(expect.stringContaining('0100 Sac (1)')),
   );
   expect(posts('/5/submit/')).toHaveLength(0);
+});
+
+it('a team adds its family to the one count; a Sac family opens on the Sac tab', async () => {
+  families = [
+    {
+      code: '0018',
+      name: 'Civata',
+      kind: 'cards',
+      lines: 0,
+      counted: 0,
+      recount: 0,
+      stock_rows: 3,
+    },
+    { code: '0100', name: 'Sac', kind: 'plate', lines: 1, counted: 0, recount: 0, stock_rows: 1 },
+  ];
+  renderPage('/warehouse/counts?sayim=5&aile=0100');
+  // The Sac family's link opens the Sac tab, asking only for plate lines of that family.
+  expect(await screen.findByText('S26-00001')).toBeInTheDocument();
+  expect(
+    calls().some(
+      (c) =>
+        c.url.pathname.endsWith('/5/piece-lines/') &&
+        c.url.searchParams.get('kind') === 'plate' &&
+        c.url.searchParams.get('family') === '0100',
+    ),
+  ).toBe(true);
+
+  // The bolts' family is not on the count yet: its team adds it from the list.
+  const progress = screen.getByRole('table', { name: 'Aile ilerlemesi' });
+  fireEvent.click(within(progress).getByRole('button', { name: /Ekle \(3\)/ }));
+  await waitFor(() => expect(posts('/5/prefill/')).toHaveLength(1));
+  expect(posts('/5/prefill/')[0]!.body).toEqual({ category_code: '0018' });
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('aile=0018'));
 });
 
 it('an approver at review sees the difference, sends a line back and posts', async () => {

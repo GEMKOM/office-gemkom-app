@@ -227,6 +227,11 @@ export function searchStockCards(term: string, signal?: AbortSignal) {
   return searchCards(term, signal, {});
 }
 
+/** Sayım's Stok Kartları: cards counted by quantity (no plate / boy, no service cards). */
+export function searchCountCards(term: string, signal?: AbortSignal) {
+  return searchCards(term, signal, { stocked: 'true' });
+}
+
 /**
  * Departman Talepleri's search: material cards only. Service / FASON-family
  * and fason-route F cards are left out (backend `material_only`); fason work
