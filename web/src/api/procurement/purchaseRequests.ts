@@ -39,6 +39,10 @@ export interface PurchaseRequestRow {
   /** The jobs its lines are allocated to, sorted (list rows). */
   job_nos?: string[];
   requestor_full_name?: string | null;
+  /** The waiting approval stage, when it was reached and its 3-work-day deadline. */
+  approval_stage_name?: string | null;
+  approval_waiting_since?: string | null;
+  approval_due_at?: string | null;
   [key: string]: unknown;
 }
 
@@ -63,6 +67,9 @@ export interface ApprovalStage {
   approved_count: number;
   is_complete?: boolean;
   is_rejected?: boolean;
+  /** When the stage became current, and its decision deadline (null when none). */
+  activated_at?: string | null;
+  due_at?: string | null;
   approvers?: ApproverRef[];
   decisions?: ApprovalDecision[];
 }

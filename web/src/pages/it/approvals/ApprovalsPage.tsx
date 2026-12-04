@@ -20,7 +20,7 @@ import {
 } from '@/ui';
 import uiClasses from '@/ui/ui.module.css';
 import css from './ApprovalsPage.module.css';
-import { PURCHASE_REQUEST, subjectTypeLabel } from './approvalsMeta';
+import { isPurchaseSubject, subjectTypeLabel } from './approvalsMeta';
 import { confirmDelete, PolicyPanel } from './PolicyPanel';
 import { PolicyFormModal } from './PolicyFormModal';
 
@@ -40,11 +40,12 @@ const policyColumns: DataTableColumn<ApprovalPolicy>[] = [
         <Text fw={600} size="sm">
           {row.name}
         </Text>
-        {row.subject_type === PURCHASE_REQUEST &&
-        (row.min_amount_eur != null || row.max_amount_eur != null) ? (
+        {isPurchaseSubject(row.subject_type) &&
+        (row.min_amount_eur != null || row.max_amount_eur != null || row.max_amount_try != null) ? (
           <Text size="xs" c="dimmed">
             {row.min_amount_eur != null ? `≥ €${row.min_amount_eur}` : ''}
             {row.max_amount_eur != null ? ` – ≤ €${row.max_amount_eur}` : ''}
+            {row.max_amount_try != null ? ` (TL: ≤ ₺${row.max_amount_try})` : ''}
           </Text>
         ) : null}
       </>
