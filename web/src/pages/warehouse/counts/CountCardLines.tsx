@@ -11,7 +11,7 @@ import {
 } from '@mantine/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { cardFromSearch, itemKeys, searchStockCards } from '@/api/procurement/items';
+import { cardFromSearch, itemKeys, searchCountCards } from '@/api/procurement/items';
 import {
   countErrorMessage,
   removeStockCountLines,
@@ -69,7 +69,7 @@ function AddCardPanel({
           placeholder="Kod veya ad ile ara…"
           minSearchLength={2}
           queryKey={itemKeys.search}
-          search={searchStockCards}
+          search={searchCountCards}
           value={code}
           onChange={setCode}
         />

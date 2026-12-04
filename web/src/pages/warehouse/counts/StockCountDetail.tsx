@@ -180,18 +180,28 @@ function PrefillModal({
  * family here (kept in the address, so a computer can stay on its family) and
  * see how far every family has got.
  */
+const KIND_LABEL = { cards: 'Stok kartı', plate: 'Sac', boy: 'Boy' } as const;
+
 function FamilyPicker({
   count,
   family,
   onChange,
+  canAdd,
+  adding,
+  onAdd,
 }: {
   count: StockCount;
   family: string;
   onChange: (code: string) => void;
+  /** Sayımda, with warehouse rights: a family not on the count yet can be added. */
+  canAdd: boolean;
+  adding: string | null;
+  onAdd: (f: StockCountFamily) => void;
 }) {
   const families = count.families ?? [];
   if (!families.length) return null;
   const label = (f: StockCountFamily) => `${f.code} ${f.name}`.trim() || 'Ailesiz';
+  const chosen = families.find((f) => f.code === family);
   return (
     <Paper withBorder p="sm">
       <Stack gap="xs">
@@ -202,7 +212,9 @@ function FamilyPicker({
             placeholder="Tüm aileler"
             data={families.map((f) => ({
               value: f.code,
-              label: `${label(f)} · ${f.counted}/${f.lines}`,
+              label: f.lines
+                ? `${label(f)} · ${f.counted}/${f.lines}`
+                : `${label(f)} · sayıma eklenmedi`,
             }))}
             value={family || null}
             onChange={(value) => onChange(value ?? '')}
@@ -211,10 +223,28 @@ function FamilyPicker({
             w={420}
           />
         </Group>
+        {chosen && !chosen.lines && canAdd ? (
+          <Alert color="blue" icon={<FaIcon icon="fas fa-plus-circle" />}>
+            <Group justify="space-between" gap="sm">
+              <Text size="sm">
+                {label(chosen)} henüz bu sayımda değil ({chosen.stock_rows} stok satırı).
+              </Text>
+              <Button
+                size="xs"
+                leftSection={<FaIcon icon="fas fa-plus" />}
+                loading={adding === chosen.code}
+                onClick={() => onAdd(chosen)}
+              >
+                Bu aileyi sayıma ekle
+              </Button>
+            </Group>
+          </Alert>
+        ) : null}
         <Table withTableBorder verticalSpacing={4} fz="sm" aria-label="Aile ilerlemesi">
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Aile</Table.Th>
+              <Table.Th>Tür</Table.Th>
               <Table.Th ta="right">Sayılan</Table.Th>
               <Table.Th w="40%">İlerleme</Table.Th>
               <Table.Th ta="right">Tekrar</Table.Th>
@@ -231,15 +261,37 @@ function FamilyPicker({
                   bg={f.code === family ? 'var(--mantine-color-red-light)' : undefined}
                 >
                   <Table.Td>{label(f)}</Table.Td>
+                  <Table.Td>{KIND_LABEL[f.kind] ?? f.kind}</Table.Td>
                   <Table.Td ta="right">
-                    {f.counted} / {f.lines}
+                    {f.lines ? (
+                      `${f.counted} / ${f.lines}`
+                    ) : (
+                      <Text span size="sm" c="dimmed">
+                        eklenmedi
+                      </Text>
+                    )}
                   </Table.Td>
                   <Table.Td>
-                    <Progress
-                      value={f.lines ? (f.counted / f.lines) * 100 : 0}
-                      color={done ? 'green' : undefined}
-                      aria-label={`${label(f)} ilerlemesi`}
-                    />
+                    {f.lines ? (
+                      <Progress
+                        value={(f.counted / f.lines) * 100}
+                        color={done ? 'green' : undefined}
+                        aria-label={`${label(f)} ilerlemesi`}
+                      />
+                    ) : canAdd ? (
+                      <Button
+                        size="compact-xs"
+                        variant="light"
+                        leftSection={<FaIcon icon="fas fa-plus" />}
+                        loading={adding === f.code}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onAdd(f);
+                        }}
+                      >
+                        Ekle ({f.stock_rows})
+                      </Button>
+                    ) : null}
                   </Table.Td>
                   <Table.Td ta="right">{f.recount || '–'}</Table.Td>
                 </Table.Tr>
@@ -250,6 +302,20 @@ function FamilyPicker({
       </Stack>
     </Paper>
   );
+}
+
+/** The tab of a family's lines ('cards' when none is chosen). */
+function familyKind(count: StockCount, family: string): string {
+  return count.families?.find((f) => f.code === family)?.kind ?? 'cards';
+}
+
+/** " (counted/lines)" of a tab, from the families on the count. */
+function kindProgress(count: StockCount, kind: StockCountFamily['kind']): string {
+  const rows = (count.families ?? []).filter((f) => f.kind === kind && f.lines);
+  if (!rows.length) return '';
+  const lines = rows.reduce((n, f) => n + f.lines, 0);
+  const counted = rows.reduce((n, f) => n + f.counted, 0);
+  return ` (${counted}/${lines})`;
 }
 
 function CountTrail({ count }: { count: StockCount }) {
@@ -276,10 +342,17 @@ export interface StockCountDetailProps {
 /** One count: header, the Stok Kartları and Sac / Boy tabs, and the step its status allows. */
 export function StockCountDetail({ countId }: StockCountDetailProps) {
   const count = useQuery(stockCountQueryOptions(countId));
-  const [tab, setTab] = useState<string | null>('cards');
+  // null until a tab is clicked: then the chosen family's kind decides (a link with ?aile=0100 opens Sac).
+  const [tab, setTab] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const family = searchParams.get('aile') ?? '';
-  const setFamily = (code: string) =>
+  const setFamily = (code: string) => {
+    // The tab follows the family: a Sac family opens Sac, a Boy family Boy.
+    const kind = count.data?.families?.find((f) => f.code === code)?.kind;
+    if (kind) setTab(kind === 'cards' ? 'cards' : kind);
+    setFamilyParam(code);
+  };
+  const setFamilyParam = (code: string) =>
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -291,7 +364,10 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
     );
   const [prefilling, setPrefilling] = useState(false);
   const [selectedCards, setSelectedCards] = useState<string[]>([]);
-  const [selectedPieces, setSelectedPieces] = useState<string[]>([]);
+  const [selectedPlates, setSelectedPlates] = useState<string[]>([]);
+  const [selectedBars, setSelectedBars] = useState<string[]>([]);
+  const selectedPieces = [...selectedPlates, ...selectedBars];
+  const [addingFamily, setAddingFamily] = useState<string | null>(null);
   const [sheet, setSheet] = useState<CountSheetRow[] | null>(null);
   const [loadingLines, setLoadingLines] = useState<'print' | 'excel' | null>(null);
 
@@ -352,6 +428,22 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
     }
   };
 
+  const addFamily = async (f: StockCountFamily) => {
+    setAddingFamily(f.code);
+    try {
+      const { added } = await prefill.mutateAsync({ category_code: f.code });
+      notify.success(
+        `${f.code} ${f.name}: ${added.cards + added.pieces} satır sayıma eklendi`.trim(),
+      );
+      setTab(f.kind);
+      setFamilyParam(f.code);
+    } catch (error) {
+      notify.error(countErrorMessage(error, 'Aile sayıma eklenemedi'));
+    } finally {
+      setAddingFamily(null);
+    }
+  };
+
   const doSubmit = async () => {
     if (!c) return;
     const open = (c.families ?? []).filter((f) => f.counted < f.lines);
@@ -396,7 +488,8 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
       });
       notify.success(`${selectedCount} satır tekrar sayıma gönderildi`);
       setSelectedCards([]);
-      setSelectedPieces([]);
+      setSelectedPlates([]);
+      setSelectedBars([]);
     } catch (error) {
       notify.error(countErrorMessage(error, 'Tekrar sayım istenemedi'));
     }
@@ -622,16 +715,28 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
           </Group>
         ) : null}
 
-        {c ? <FamilyPicker count={c} family={family} onChange={setFamily} /> : null}
+        {c ? (
+          <FamilyPicker
+            count={c}
+            family={family}
+            onChange={setFamily}
+            canAdd={mode.counting}
+            adding={addingFamily}
+            onAdd={(f) => void addFamily(f)}
+          />
+        ) : null}
 
         {c ? (
-          <Tabs value={tab} onChange={setTab}>
+          <Tabs value={tab ?? familyKind(c, family)} onChange={setTab}>
             <Tabs.List mb="md">
               <Tabs.Tab value="cards" leftSection={<FaIcon icon="fas fa-cubes" />}>
                 Stok Kartları ({c.counted_count}/{c.line_count})
               </Tabs.Tab>
-              <Tabs.Tab value="pieces" leftSection={<FaIcon icon="fas fa-ruler-combined" />}>
-                Sac / Boy ({c.piece_counted_count}/{c.piece_line_count})
+              <Tabs.Tab value="plate" leftSection={<FaIcon icon="fas fa-layer-group" />}>
+                Sac{kindProgress(c, 'plate')}
+              </Tabs.Tab>
+              <Tabs.Tab value="boy" leftSection={<FaIcon icon="fas fa-ruler-horizontal" />}>
+                Boy{kindProgress(c, 'boy')}
               </Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel value="cards">
@@ -644,14 +749,26 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
                 onSelect={setSelectedCards}
               />
             </Tabs.Panel>
-            <Tabs.Panel value="pieces">
+            <Tabs.Panel value="plate">
               <CountPieceLines
-                key={`pieces-${family}`}
+                key={`plate-${family}`}
+                kind="plate"
                 countId={countId}
                 family={family || undefined}
                 mode={mode}
-                selectedIds={selectedPieces}
-                onSelect={setSelectedPieces}
+                selectedIds={selectedPlates}
+                onSelect={setSelectedPlates}
+              />
+            </Tabs.Panel>
+            <Tabs.Panel value="boy">
+              <CountPieceLines
+                key={`boy-${family}`}
+                kind="boy"
+                countId={countId}
+                family={family || undefined}
+                mode={mode}
+                selectedIds={selectedBars}
+                onSelect={setSelectedBars}
               />
             </Tabs.Panel>
           </Tabs>

@@ -58,10 +58,13 @@ const EMPTY: PieceCountLine[] = [];
 
 /** Lots the system did not know: card, size (a plate's with its shape), count (and job in İş Emri). */
 function AddLotPanel({
+  kind,
   perJob,
   submitting,
   onAdd,
 }: {
+  /** The tab: its card search finds only Sac or only Boy cards. */
+  kind: 'plate' | 'boy';
   perJob: boolean;
   submitting: boolean;
   onAdd: (line: PieceCountLineInput, code: string) => Promise<boolean>;
@@ -110,7 +113,7 @@ function AddLotPanel({
   return (
     <Paper withBorder p="sm">
       <Text size="sm" fw={600} mb={6}>
-        Sistemde olmayan parça ekle
+        {kind === 'plate' ? 'Sistemde olmayan sac ekle' : 'Sistemde olmayan boy ekle'}
       </Text>
       <SimpleGrid cols={{ base: 1, sm: 3, md: 5 }} spacing="sm">
         <SelectRemote
@@ -118,7 +121,7 @@ function AddLotPanel({
           placeholder="Sac / boy kartı ara…"
           minSearchLength={2}
           queryKey={pieceKeys.cardSearch}
-          search={searchPieceCards}
+          search={(term, signal) => searchPieceCards(term, signal, kind)}
           value={cardId}
           onChange={pickCard}
         />
@@ -167,12 +170,15 @@ function AddLotPanel({
 /** Sac / Boy tab: the plate and bar lot lines of one count. */
 export function CountPieceLines({
   countId,
+  kind,
   family,
   mode,
   selectedIds,
   onSelect,
 }: {
   countId: number;
+  /** Sac (plate) or Boy (boy): each is its own tab. */
+  kind: 'plate' | 'boy';
   /** One family's lines (that family's computer); none = every family. */
   family?: string;
   mode: CountMode;
@@ -186,6 +192,7 @@ export function CountPieceLines({
     ...stockCountPieceLinesQueryOptions(countId, {
       page,
       page_size: pageSize,
+      kind,
       ...(family ? { family } : {}),
       ...filterParams(filters, mode),
     }),
@@ -376,12 +383,17 @@ export function CountPieceLines({
   return (
     <Stack gap="md">
       {mode.counting ? (
-        <AddLotPanel perJob={mode.perJob} submitting={setLines.isPending} onAdd={addLot} />
+        <AddLotPanel
+          kind={kind}
+          perJob={mode.perJob}
+          submitting={setLines.isPending}
+          onAdd={addLot}
+        />
       ) : null}
       <DataTable
         columnsKey="stock-count-piece-lines"
-        title="Sac / Boy"
-        icon="fas fa-ruler-combined"
+        title={kind === 'plate' ? 'Sac' : 'Boy'}
+        icon={kind === 'plate' ? 'fas fa-layer-group' : 'fas fa-ruler-horizontal'}
         filters={
           <LineFilterBar
             mode={mode}

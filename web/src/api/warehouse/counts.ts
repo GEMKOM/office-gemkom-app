@@ -25,9 +25,14 @@ export interface StockCountLocation {
 export interface StockCountFamily {
   code: string;
   name: string;
+  /** Which tab its lines are on: Stok Kartları, Sac or Boy. */
+  kind: 'cards' | 'plate' | 'boy';
+  /** Lines of this family on the count (0 = not added yet). */
   lines: number;
   counted: number;
   recount: number;
+  /** While the count is open: stock rows of this family in the area (what filling it would add). */
+  stock_rows: number;
 }
 
 export interface StockCount {
@@ -136,6 +141,8 @@ export interface StockCountLinesParams {
   page_size?: number;
   /** One family (Aile) code: the lines of that family's computer. */
   family?: string;
+  /** Lot lines only: Sac (plate) or Boy (boy), each its own tab. */
+  kind?: 'plate' | 'boy';
   search?: string;
   uncounted?: 'true';
   recount?: 'true';
