@@ -373,3 +373,53 @@ describe('arrival state of a waiting planning line', () => {
     expect(arrivalState(base).text).toBe('Sipariş verilmedi');
   });
 });
+
+it('shows a waiting bar line and a pull request line pieces first', async () => {
+  const parts = { pieces: '3 adet × 6 m', total: 'toplam 18 m · 110 kg' };
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) => {
+    const method = init?.method ?? 'GET';
+    const path = new URL(String(url)).pathname;
+    if (method === 'GET' && path === '/planning/items/')
+      return json(
+        page([
+          {
+            ...PLANNING[0],
+            item_unit: 'metre',
+            quantity: '18',
+            size_summary: '6 m × 3 adet · 18 m · 110 kg',
+            size_parts: parts,
+          },
+        ]),
+      );
+    if (method === 'GET' && path === '/warehouse/pull-requests/55/')
+      return json({
+        ...PULLS[0],
+        items: [
+          {
+            id: 1,
+            planning_item: 1,
+            item_code: 'HEA 200',
+            item_name: 'HEA 200 profil',
+            job_no: JOB,
+            quantity: '18',
+            item_unit: 'metre',
+            size_summary: '6 m × 3 adet · 18 m · 110 kg',
+            size_parts: parts,
+          },
+        ],
+      });
+    return base(url, init);
+  });
+  renderPage();
+  const waiting = await screen.findByTestId('sized-quantity');
+  expect(waiting).toHaveTextContent('3 adet × 6 mtoplam 18 m · 110 kg');
+  expect(waiting.closest('tr')!.querySelector('[data-testid="size-note"]')).toBeNull();
+
+  fireEvent.click(await screen.findByText('MPR-2026-0055'));
+  const dialog = await screen.findByRole('dialog', { name: /MPR-2026-0055/ });
+  expect(await within(dialog).findByTestId('sized-quantity')).toHaveTextContent(
+    '3 adet × 6 mtoplam 18 m · 110 kg',
+  );
+  expect(within(dialog).queryByTestId('size-note')).toBeNull();
+});

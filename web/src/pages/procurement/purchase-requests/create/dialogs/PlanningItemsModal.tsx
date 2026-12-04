@@ -13,6 +13,7 @@ import {
 } from '@/api/procurement/purchaseRequests';
 import { departmentLabel } from '@/api/human_resources/organization';
 import { formatDate, formatDateTime, formatQuantity, round3 } from '@/lib/format';
+import { pieceSizeLabel, piecesParts, shareSizeParts } from '@/lib/sizeParts';
 import {
   DataTable,
   DetailModal,
@@ -26,6 +27,7 @@ import {
   modalClassNames,
   notify,
   sanitizeZipSegment,
+  SizedQuantity,
   SizeNote,
   StatusBadge,
   type DataTableColumn,
@@ -65,6 +67,22 @@ const startQty = (item: ProcurementPlanningItem) => {
   const one = onePiece(item);
   return one ? piecesQty(item, one, maxPieces(item, one)) : maxQty(item);
 };
+
+/** Toplam İhtiyaç pieces first, when it is whole pieces of the line. */
+const toBuyParts = (item: ProcurementPlanningItem) =>
+  shareSizeParts(item, item.quantity_to_purchase, {
+    lineQuantity: item.quantity,
+    unit: item.item_unit || 'adet',
+  });
+
+/** Kalan Miktar pieces first: the whole pieces the picker offers ("2 adet × 0,05 m"). */
+function remainingParts(item: ProcurementPlanningItem) {
+  const one = onePiece(item);
+  const size = pieceSizeLabel(item);
+  if (!item.size_parts || !one || !size) return null;
+  const most = maxPieces(item, one);
+  return most > 0 ? piecesParts(most, size, maxQty(item), item.item_unit || 'adet') : null;
+}
 
 type Filters = {
   planning_request_number: string;
@@ -277,7 +295,8 @@ export function PlanningItemsModal({
             </span>
           ) : null}
           {row.item_name}
-          <SizeNote text={row.size_summary} />
+          {/* With size_parts the quantities show the pieces first instead. */}
+          {toBuyParts(row) ? null : <SizeNote text={row.size_summary} />}
         </>
       ),
     },
@@ -348,15 +367,26 @@ export function PlanningItemsModal({
       key: 'quantity_to_purchase',
       header: 'Toplam İhtiyaç',
       sortable: true,
-      render: (row) => `${formatQuantity(row.quantity_to_purchase || 0)} ${row.item_unit || 'adet'}`,
+      render: (row) => (
+        <SizedQuantity
+          sizeParts={toBuyParts(row)}
+          quantity={row.quantity_to_purchase || 0}
+          unit={row.item_unit || 'adet'}
+        />
+      ),
     },
     {
       key: 'quantity_remaining_for_purchase',
       header: 'Kalan Miktar',
       sortable: true,
-      render: (row) => (
-        <strong>{`${formatQuantity(row.quantity_remaining_for_purchase)} ${row.item_unit || 'adet'}`}</strong>
-      ),
+      render: (row) => {
+        const parts = remainingParts(row);
+        return parts ? (
+          <SizedQuantity sizeParts={parts} />
+        ) : (
+          <strong>{`${formatQuantity(row.quantity_remaining_for_purchase)} ${row.item_unit || 'adet'}`}</strong>
+        );
+      },
     },
     {
       key: 'status',

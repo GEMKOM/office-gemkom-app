@@ -82,6 +82,9 @@ const REQUEST = {
       job_no: '304-01',
       quantity: '10.00',
       quantity_from_inventory: '0.00',
+      piece_length_mm: '5000.00',
+      piece_count: 2,
+      size_parts: { pieces: '2 adet × 5 m', total: 'toplam 10 m · 480 kg' },
     },
   ],
 };
@@ -303,12 +306,26 @@ it('exports the check as Excel with the Hammadde figures and what was found', as
   expect(ws['B1']?.v).toBe('GS-10380');
   expect(ws['B3']?.v).toBe('304-01');
   expect(ws['B6']?.v).toBe('Acil');
-  // Rows 10–13 are the lines: Hammadde in G, Stoktan Bulunan in H.
-  expect([ws['B10']?.v, ws['E10']?.v, ws['G10']?.v]).toEqual(['BOLT', 20, 12]);
-  expect([ws['B11']?.v, ws['G11']?.v, ws['H11']?.v]).toEqual(['NUT', 50, 6.5]);
-  expect(ws['G12']?.v).toBe('');
-  expect(ws['I12']?.v).toBe('Sac stoktan karşılanmaz');
-  expect(ws['I13']?.v).toBe('Boy seçilmedi');
+  // Rows 10–13 are the lines: pieces in E, Talep in F, Hammadde in H, Stoktan Bulunan in I.
+  expect([ws['B10']?.v, ws['E10']?.v, ws['F10']?.v, ws['H10']?.v]).toEqual(['BOLT', '', 20, 12]);
+  expect([ws['B11']?.v, ws['H11']?.v, ws['I11']?.v]).toEqual(['NUT', 50, 6.5]);
+  expect(ws['H12']?.v).toBe('');
+  expect(ws['J12']?.v).toBe('Sac stoktan karşılanmaz');
+  // A bar line: its pieces first, next to the total in the card's unit.
+  expect([ws['E13']?.v, ws['F13']?.v]).toEqual(['2 adet × 5 m (toplam 10 m · 480 kg)', 10]);
+  expect(ws['J13']?.v).toBe('Boy seçilmedi');
+});
+
+it('shows a bar line requested pieces first, other lines as before', async () => {
+  renderPage('/warehouse/stock-check?request=41');
+  const dialog = await screen.findByRole('dialog', { name: /Stok Kontrolü · GS-10380/ });
+  const bar = await within(dialog).findByTestId('talep-4');
+  expect(within(bar).getByTestId('sized-quantity')).toHaveTextContent(
+    '2 adet × 5 mtoplam 10 m · 480 kg',
+  );
+  expect(bar).not.toHaveTextContent('10 metre');
+  expect(within(dialog).getByTestId('talep-1')).toHaveTextContent('20 adet');
+  expect(within(within(dialog).getByTestId('talep-1')).queryByTestId('sized-quantity')).toBeNull();
 });
 
 it('prints the check as a GEMKOM form (Yazdır / PDF)', async () => {
@@ -322,6 +339,8 @@ it('prints the check as a GEMKOM form (Yazdır / PDF)', async () => {
   await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
   expect(document.body).toHaveTextContent('GEMKOM · Stok Kontrolü GS-10380');
   expect(document.body).toHaveTextContent('CIVATA M12x40');
+  // The bar line's Talep is printed pieces first.
+  expect(document.body).toHaveTextContent('2 adet × 5 m');
 });
 
 it('refuses more than requested', async () => {

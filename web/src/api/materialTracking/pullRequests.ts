@@ -1,6 +1,6 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../client';
-import { toPaginated } from '../types';
+import { toPaginated, type SizeParts } from '../types';
 import { planningItemKeys } from '../planning/planningItems';
 import { pieceKeys } from '../warehouse/pieces';
 
@@ -43,6 +43,8 @@ export interface MaterialPullRequestItem {
   returned_quantity?: string | number | null;
   /** Plate / bar lines: the size as one text ("1500×6000 mm × 2 adet · 1.413 kg"); '' otherwise. */
   size_summary?: string | null;
+  /** The same size, pieces first (two lines); null without a size, missing on older backends. */
+  size_parts?: SizeParts | null;
   [key: string]: unknown;
 }
 

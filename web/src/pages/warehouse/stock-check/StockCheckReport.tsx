@@ -6,8 +6,9 @@ import { STOCK_CHECK_COLUMNS, type StockCheckSheet } from './exportStockCheck';
 const right: CSSProperties = { textAlign: 'right', whiteSpace: 'nowrap' };
 // Talep, Hammadde and Stoktan Bulunan are figures.
 const NUMERIC = new Set<string>(['Talep', 'Hammadde', 'Stoktan Bulunan']);
-// Unit is printed next to each figure, not in a column of its own.
-const PRINT_COLUMNS = STOCK_CHECK_COLUMNS.filter((c) => c !== 'Birim');
+// Unit is printed next to each figure, not in a column of its own; a plate / bar
+// line's pieces are printed in its Talep cell, above the total.
+const PRINT_COLUMNS = STOCK_CHECK_COLUMNS.filter((c) => c !== 'Birim' && c !== 'Adet × Ölçü');
 
 const withUnit = (value: number, unit: string) => `${formatQuantity(value)} ${unit}`.trim();
 
@@ -65,7 +66,18 @@ export function StockCheckReport({
                 <td>{line.code}</td>
                 <td>{line.name}</td>
                 <td>{line.jobNo || '—'}</td>
-                <td style={right}>{withUnit(line.requested, line.unit)}</td>
+                <td style={right}>
+                  {line.size?.pieces ? (
+                    <>
+                      <strong>{line.size.pieces}</strong>
+                      {line.size.total ? (
+                        <div style={{ fontSize: '0.85em', opacity: 0.75 }}>{line.size.total}</div>
+                      ) : null}
+                    </>
+                  ) : (
+                    withUnit(line.requested, line.unit)
+                  )}
+                </td>
                 <td style={right}>
                   {line.hammadde === null ? '—' : withUnit(line.hammadde, line.unit)}
                 </td>

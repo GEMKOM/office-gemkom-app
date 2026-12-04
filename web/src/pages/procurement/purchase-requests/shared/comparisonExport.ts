@@ -7,6 +7,7 @@ import {
 } from './comparison';
 import type { CurrencyRates } from '@/api/procurement/purchaseRequests';
 import { formatQuantity } from '@/lib/format';
+import { sizePartsText } from '@/lib/sizeParts';
 
 // Port of ComparisonTable.exportToCSV / exportToExcel. Fixed column order
 // (not columnOrder), like legacy. The legacy TOPLAM rows read fields that did
@@ -42,7 +43,7 @@ export function comparisonRows(
     const qty = parseFloat(String(item.quantity));
     const row = [
       item.name,
-      item.size || '',
+      item.sizeParts ? sizePartsText(item.sizeParts) : item.size || '',
       item.job_no,
       Number.isFinite(qty) ? formatQuantity(qty) : '',
       item.unit,

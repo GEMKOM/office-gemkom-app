@@ -1,6 +1,6 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, cleanParams } from '../client';
-import { extractResults, toPaginated } from '../types';
+import { extractResults, toPaginated, type SizeParts } from '../types';
 
 // Procurement (material cost) lines from apis/projects/cost.js, for
 // planning/procurement-lines: the job orders still waiting for lines, the ones
@@ -77,6 +77,8 @@ export interface ProcurementLinePreview {
   item_description?: string | null;
   /** A sized bar line: its size as one text ("6000 mm × 3 adet · 18 m · 110 kg"). */
   size_summary?: string | null;
+  /** The same size, pieces first (two lines); null without a size, missing on older backends. */
+  size_parts?: SizeParts | null;
   quantity?: Decimal | null;
   unit_price_eur?: Decimal | null;
   planning_request_item?: number | null;

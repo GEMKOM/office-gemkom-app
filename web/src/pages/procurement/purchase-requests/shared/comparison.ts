@@ -3,6 +3,7 @@ import type {
   PurchaseRequestDetail,
   RequestFile,
 } from '@/api/procurement/purchaseRequests';
+import type { SizeParts } from '@/api/types';
 import { formatNumber, formatQuantity } from '@/lib/format';
 
 // Pure model of components/comparison-table (and the pages' Mali Özet). The
@@ -27,6 +28,8 @@ export interface ComparisonItem {
   files?: RequestFile[];
   /** Plate / bar lines: the pieces, as one text ("1500×6000 mm × 2 adet · 1.413 kg"). */
   size?: string | null;
+  /** The same pieces first ("2 adet × 1500×6000 mm" / "toplam 1.413 kg"); shown under Miktar. */
+  sizeParts?: SizeParts | null;
 }
 
 export interface ComparisonSupplier {
@@ -202,6 +205,7 @@ export function comparisonFromRequest(request: PurchaseRequestDetail): Compariso
         : '-',
     files: ri.files || [],
     size: ri.size_summary || null,
+    sizeParts: ri.size_parts ?? null,
   }));
   const suppliers: ComparisonSupplier[] = (request.offers ?? []).map((offer) => ({
     id: String(offer.supplier.id),

@@ -31,6 +31,7 @@ export { Panel, type PanelProps } from './Panel';
 export { CountBadge, badgeText, type CountBadgeProps } from './CountBadge';
 export { StatusBadge, type StatusBadgeProps, type StatusFamily } from './StatusBadge';
 export { SizeNote } from './SizeNote';
+export { SizedQuantity, type SizedQuantityProps } from './SizedQuantity';
 
 export { FilterBar, type FilterBarProps, type FilterConfig, type FilterOption } from './FilterBar/FilterBar';
 export {

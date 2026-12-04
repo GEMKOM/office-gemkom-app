@@ -9,6 +9,7 @@ import {
   type PurchaseRequestInfo,
 } from '@/api/planning/planningRequests';
 import { formatQuantity } from '@/lib/format';
+import { shareSizeParts } from '@/lib/sizeParts';
 import {
   DetailModal,
   errorMessage,
@@ -16,6 +17,7 @@ import {
   FileAttachments,
   FormModal,
   notify,
+  SizedQuantity,
   SizeNote,
   StatusBadge,
   type DetailSection,
@@ -62,6 +64,16 @@ function ItemsTable({ request }: { request: PlanningRequest }) {
         <Table.Tbody>
           {(request.items ?? []).map((item, index) => {
             const files = item.files?.length ?? 0;
+            // A plate / boy line: each share in pieces first ("3 adet × 0,05 m").
+            const unit = item.item_unit || 'adet';
+            const fromStock = shareSizeParts(item, item.quantity_from_inventory, {
+              lineQuantity: item.quantity,
+              unit,
+            });
+            const toBuy = shareSizeParts(item, item.quantity_to_purchase, {
+              lineQuantity: item.quantity,
+              unit,
+            });
             return (
               <Table.Tr key={item.id ?? index}>
                 <Table.Td>{index + 1}</Table.Td>
@@ -71,13 +83,24 @@ function ItemsTable({ request }: { request: PlanningRequest }) {
                 <Table.Td>{item.item_name || '-'}</Table.Td>
                 <Table.Td>{item.item_description || '-'}</Table.Td>
                 <Table.Td>{item.job_no || '-'}</Table.Td>
-                <Table.Td>{formatQuantity(item.quantity_from_inventory || 0)}</Table.Td>
                 <Table.Td>
-                  <Text size="sm" fw={700}>
-                    {formatQuantity(item.quantity_to_purchase || 0)}
-                  </Text>
-                  {/* A plate / boy line: the pieces its quantity comes from. */}
-                  <SizeNote text={item.size_summary || item.size_label} />
+                  <SizedQuantity
+                    sizeParts={fromStock}
+                    quantity={item.quantity_from_inventory || 0}
+                  />
+                </Table.Td>
+                <Table.Td>
+                  {toBuy ? (
+                    <SizedQuantity sizeParts={toBuy} />
+                  ) : (
+                    <Text size="sm" fw={700}>
+                      {formatQuantity(item.quantity_to_purchase || 0)}
+                    </Text>
+                  )}
+                  {/* The pieces its quantity comes from, unless a share already shows them. */}
+                  {fromStock || toBuy ? null : (
+                    <SizeNote text={item.size_summary || item.size_label} />
+                  )}
                 </Table.Td>
                 <Table.Td>{item.item_unit || 'adet'}</Table.Td>
                 <Table.Td>
