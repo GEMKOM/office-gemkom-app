@@ -1,0 +1,407 @@
+import {
+  ActionIcon,
+  Button,
+  Group,
+  NumberInput,
+  Paper,
+  SimpleGrid,
+  Stack,
+  Text,
+  TextInput,
+  Tooltip,
+} from '@mantine/core';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import {
+  countErrorMessage,
+  removeStockCountPieceLines,
+  setStockCountPieceLines,
+  stockCountPieceLinesQueryOptions,
+  useCountMutation,
+  type PieceCountLine,
+  type PieceCountLineInput,
+} from '@/api/warehouse/counts';
+import {
+  missingWeightText,
+  pieceCardFromSearch,
+  pieceKeys,
+  searchPieceCards,
+  sizeLabel,
+} from '@/api/warehouse/pieces';
+import { BAR_METRES_INPUT, formatNumber, formatQuantity, metresToMm } from '@/lib/format';
+import { DataTable, FaIcon, notify, SelectRemote, StatusBadge, type DataTableColumn } from '@/ui';
+import {
+  emptyPlateSize,
+  plateSizeError,
+  plateSizeInput,
+  PlateSizeFields,
+  type PlateSizeDraft,
+} from '../pieces/PlateSizeFields';
+import {
+  CountedBy,
+  CountedInput,
+  Diff,
+  filterParams,
+  LineFilterBar,
+  mono,
+  NO_FILTERS,
+  OverLimitBadge,
+  RecountBadge,
+  ResultBadge,
+  type CountMode,
+  type LineFilters,
+} from './countShared';
+
+const PAGE_SIZE = 50;
+const EMPTY: PieceCountLine[] = [];
+
+/** Lots the system did not know: card, size (a plate's with its shape), count (and job in İş Emri). */
+function AddLotPanel({
+  perJob,
+  submitting,
+  onAdd,
+}: {
+  perJob: boolean;
+  submitting: boolean;
+  onAdd: (line: PieceCountLineInput, code: string) => Promise<boolean>;
+}) {
+  const [cardId, setCardId] = useState<string | null>(null);
+  // A plate's shape and size in mm.
+  const [plateSize, setPlateSize] = useState<PlateSizeDraft>(emptyPlateSize);
+  // A bar's length in metres (bars read in metres, never mm; sent in mm).
+  const [length, setLength] = useState<string | number>('');
+  const [quantity, setQuantity] = useState<string | number>('');
+  const [jobNo, setJobNo] = useState('');
+  const [heat, setHeat] = useState('');
+  const card = cardId ? pieceCardFromSearch(cardId) : undefined;
+  const bar = card?.kind === 'boy';
+  const pickCard = (value: string | null) => {
+    // The length's unit follows the card: a typed length does not carry over.
+    if ((value ? pieceCardFromSearch(value)?.kind : undefined) !== card?.kind) setLength('');
+    setCardId(value);
+  };
+
+  const add = async () => {
+    if (!card) return notify.warning('Stok kartı seçin');
+    const lengthMm = metresToMm(length);
+    if (bar && !(Number(lengthMm) > 0)) return notify.warning('Boy (m) girin');
+    const wrong = bar ? null : plateSizeError(plateSize);
+    if (wrong) return notify.warning(wrong);
+    const ok = await onAdd(
+      {
+        item: card.id,
+        ...(bar ? { width_mm: null, length_mm: String(lengthMm) } : plateSizeInput(plateSize)),
+        ...(perJob ? { job_no: jobNo.trim() } : {}),
+        counted_quantity: quantity === '' ? null : Number(quantity),
+        heat_number: heat,
+      },
+      card.code,
+    );
+    if (ok) {
+      // The next sheet counted is often of the same shape.
+      setPlateSize((was) => ({ ...emptyPlateSize(), shape: was.shape }));
+      setLength('');
+      setQuantity('');
+      setHeat('');
+    }
+  };
+
+  return (
+    <Paper withBorder p="sm">
+      <Text size="sm" fw={600} mb={6}>
+        Sistemde olmayan parça ekle
+      </Text>
+      <SimpleGrid cols={{ base: 1, sm: 3, md: 5 }} spacing="sm">
+        <SelectRemote
+          label="Stok kartı"
+          placeholder="Sac / boy kartı ara…"
+          minSearchLength={2}
+          queryKey={pieceKeys.cardSearch}
+          search={searchPieceCards}
+          value={cardId}
+          onChange={pickCard}
+        />
+        {bar ? (
+          <NumberInput label="Boy (m)" {...BAR_METRES_INPUT} value={length} onChange={setLength} />
+        ) : (
+          <PlateSizeFields value={plateSize} onChange={setPlateSize} />
+        )}
+        <NumberInput
+          label="Adet"
+          min={0}
+          allowDecimal={false}
+          value={quantity}
+          onChange={setQuantity}
+        />
+        {perJob ? (
+          <TextInput
+            label="İş No"
+            placeholder="Boş: atanmamış"
+            value={jobNo}
+            onChange={(e) => setJobNo(e.currentTarget.value)}
+          />
+        ) : null}
+        <TextInput label="Döküm no" value={heat} onChange={(e) => setHeat(e.currentTarget.value)} />
+        <Group align="flex-end">
+          <Button
+            variant="default"
+            leftSection={<FaIcon icon="fas fa-plus" />}
+            disabled={!card}
+            loading={submitting}
+            onClick={() => void add()}
+          >
+            Ekle
+          </Button>
+        </Group>
+      </SimpleGrid>
+      {card?.missing ? (
+        <Text size="xs" c="orange.8" mt={4}>
+          Bu kartın parçaları ağırlıksız kalır: {card.missing}
+        </Text>
+      ) : null}
+    </Paper>
+  );
+}
+
+/** Sac / Boy tab: the plate and bar lot lines of one count. */
+export function CountPieceLines({
+  countId,
+  mode,
+  selectedIds,
+  onSelect,
+}: {
+  countId: number;
+  mode: CountMode;
+  selectedIds: string[];
+  onSelect: (ids: string[]) => void;
+}) {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  const [filters, setFilters] = useState<LineFilters>(NO_FILTERS);
+  const lines = useQuery({
+    ...stockCountPieceLinesQueryOptions(countId, {
+      page,
+      page_size: pageSize,
+      ...filterParams(filters, mode),
+    }),
+    placeholderData: keepPreviousData,
+  });
+  const setLines = useCountMutation((rows: PieceCountLineInput[]) =>
+    setStockCountPieceLines(countId, rows),
+  );
+  const remove = useCountMutation((ids: number[]) => removeStockCountPieceLines(countId, ids));
+
+  const saveCounted = async (line: PieceCountLine, value: string | null) => {
+    try {
+      await setLines.mutateAsync([
+        { id: line.id, counted_quantity: value === null ? null : Number(value) },
+      ]);
+    } catch (error) {
+      notify.error(countErrorMessage(error, 'Sayılan adet kaydedilemedi'));
+    }
+  };
+
+  const addLot = async (line: PieceCountLineInput, code: string) => {
+    try {
+      await setLines.mutateAsync([line]);
+      notify.success(`${code} sayıma eklendi`);
+      return true;
+    } catch (error) {
+      notify.error(countErrorMessage(error, 'Satır eklenemedi'));
+      return false;
+    }
+  };
+
+  const lineLabel = (row: PieceCountLine) => `${row.item_code} ${sizeLabel(row)}`;
+
+  const columns: DataTableColumn<PieceCountLine>[] = [
+    {
+      key: 'location_code',
+      header: 'Konum',
+      render: (row) => <span style={mono}>{row.location_code || '–'}</span>,
+    },
+    {
+      key: 'card',
+      header: 'Stok Kartı',
+      render: (row) => (
+        <Stack gap={0}>
+          <Group gap={6} wrap="nowrap">
+            <Text size="sm" fw={600} style={mono}>
+              {row.item_code}
+            </Text>
+            {row.recount && !mode.showsSystem ? <RecountBadge /> : null}
+          </Group>
+          <Text size="xs" c="dimmed">
+            {row.item_name}
+          </Text>
+        </Stack>
+      ),
+    },
+    {
+      key: 'piece_code',
+      header: 'Parça Kodu',
+      render: (row) =>
+        row.piece === null ? (
+          <StatusBadge color="blue">Yeni</StatusBadge>
+        ) : (
+          <span style={mono}>{row.piece_code || '–'}</span>
+        ),
+    },
+    {
+      key: 'size',
+      header: 'Ölçü',
+      render: (row) => <span style={mono}>{sizeLabel(row)}</span>,
+    },
+    ...(mode.perJob
+      ? [
+          {
+            key: 'job_no',
+            header: 'İş No',
+            render: (row: PieceCountLine) =>
+              row.job_no || (
+                <Text span size="sm" c="dimmed">
+                  atanmamış
+                </Text>
+              ),
+          } satisfies DataTableColumn<PieceCountLine>,
+        ]
+      : []),
+    ...(mode.showsSystem
+      ? [
+          {
+            key: 'system_quantity',
+            header: 'Sistem',
+            align: 'right',
+            render: (row: PieceCountLine) => formatQuantity(row.system_quantity),
+          } satisfies DataTableColumn<PieceCountLine>,
+        ]
+      : []),
+    {
+      key: 'counted_quantity',
+      header: 'Sayılan',
+      align: 'right',
+      render: (row) =>
+        mode.counting ? (
+          <CountedInput
+            key={`${row.id}:${row.counted_quantity ?? ''}`}
+            integer
+            initial={row.counted_quantity === null ? '' : String(row.counted_quantity)}
+            label={`Sayılan ${lineLabel(row)}`}
+            onSave={(value) => saveCounted(row, value)}
+          />
+        ) : row.counted_quantity === null ? (
+          '-'
+        ) : (
+          String(row.counted_quantity)
+        ),
+    },
+    ...(mode.showsSystem
+      ? [
+          {
+            key: 'difference',
+            header: 'Fark',
+            align: 'right',
+            render: (row: PieceCountLine) => (
+              <Group gap={6} wrap="nowrap" justify="flex-end">
+                {row.over_limit ? <OverLimitBadge /> : null}
+                <Diff value={row.difference} />
+              </Group>
+            ),
+          } satisfies DataTableColumn<PieceCountLine>,
+        ]
+      : []),
+    ...(mode.posted
+      ? [
+          {
+            key: 'result',
+            header: 'Sonuç',
+            render: (row: PieceCountLine) => <ResultBadge difference={row.difference} />,
+          } satisfies DataTableColumn<PieceCountLine>,
+        ]
+      : []),
+    {
+      key: 'kg',
+      header: 'Ağırlık',
+      align: 'right',
+      render: (row) =>
+        row.unit_kg === null ? (
+          <Tooltip label={missingWeightText(row.kind)} withArrow>
+            <span>
+              <StatusBadge color="orange">Ağırlık yok</StatusBadge>
+            </span>
+          </Tooltip>
+        ) : row.counted_kg !== null ? (
+          `${formatNumber(row.counted_kg, 2)} kg`
+        ) : (
+          '-'
+        ),
+    },
+    { key: 'heat', header: 'Döküm No', render: (row) => row.heat_number || '-' },
+    {
+      key: 'counted_by_name',
+      header: 'Sayan',
+      render: (row) => <CountedBy name={row.counted_by_name} at={row.counted_at} />,
+    },
+    ...(mode.counting
+      ? [
+          {
+            key: 'remove',
+            header: '',
+            render: (row: PieceCountLine) => (
+              <Tooltip label="Satırı kaldır" withArrow>
+                <ActionIcon
+                  variant="subtle"
+                  color="red"
+                  aria-label={`${lineLabel(row)} satırını kaldır`}
+                  onClick={() => void remove.mutateAsync([row.id])}
+                >
+                  <FaIcon icon="fas fa-times" />
+                </ActionIcon>
+              </Tooltip>
+            ),
+          } satisfies DataTableColumn<PieceCountLine>,
+        ]
+      : []),
+  ];
+
+  return (
+    <Stack gap="md">
+      {mode.counting ? (
+        <AddLotPanel perJob={mode.perJob} submitting={setLines.isPending} onAdd={addLot} />
+      ) : null}
+      <DataTable
+        columnsKey="stock-count-piece-lines"
+        title="Sac / Boy"
+        icon="fas fa-ruler-combined"
+        filters={
+          <LineFilterBar
+            mode={mode}
+            value={filters}
+            placeholder="Kod, ad, parça kodu, döküm no…"
+            onChange={(next) => {
+              setFilters(next);
+              setPage(1);
+            }}
+          />
+        }
+        data={lines.data?.results ?? EMPTY}
+        columns={columns}
+        getRowId={(row) => String(row.id)}
+        loading={lines.isFetching}
+        selection={mode.reviewing ? { selectedIds, onChange: onSelect } : undefined}
+        pagination={{
+          page,
+          pageSize,
+          total: lines.data?.count ?? 0,
+          onPageChange: setPage,
+          onPageSizeChange: setPageSize,
+        }}
+        emptyMessage={
+          mode.counting
+            ? 'Satır yok: bakiyelerden doldurun ya da sistemde olmayan parça ekleyin'
+            : 'Bu sayımda sac / boy satırı yok'
+        }
+      />
+    </Stack>
+  );
+}
