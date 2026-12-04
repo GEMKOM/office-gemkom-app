@@ -21,6 +21,15 @@ export interface StockCountLocation {
   name: string;
 }
 
+/** One family's progress in a count (each family is counted at its own computer). */
+export interface StockCountFamily {
+  code: string;
+  name: string;
+  lines: number;
+  counted: number;
+  recount: number;
+}
+
 export interface StockCount {
   id: number;
   number: string;
@@ -51,6 +60,8 @@ export interface StockCount {
   over_limit_count: number | null;
   /** Counted plate / bar pieces and their kg — detail only. */
   piece_totals: { pieces: number; kg: string; pieces_without_weight: number } | null;
+  /** Progress per family (Aile) — detail only. */
+  families: StockCountFamily[] | null;
   /** Whether the system side (system, difference, over-limit) is visible to this user now. */
   shows_system: boolean;
   /** Whether this user may send lines back for a recount and post (approve_stock_count). */
@@ -123,6 +134,8 @@ export interface StockCountsParams {
 export interface StockCountLinesParams {
   page?: number;
   page_size?: number;
+  /** One family (Aile) code: the lines of that family's computer. */
+  family?: string;
   search?: string;
   uncounted?: 'true';
   recount?: 'true';
@@ -245,22 +258,25 @@ export function stockCountPieceLinesQueryOptions(id: number, params: StockCountL
 }
 
 /** Every row of a lines endpoint, a page of 1000 at a time (the print sheet, Excel). */
-async function fetchAll<T>(url: string, signal?: AbortSignal): Promise<T[]> {
+async function fetchAll<T>(url: string, signal?: AbortSignal, family?: string): Promise<T[]> {
   const rows: T[] = [];
   for (let page = 1; ; page += 1) {
     const data = toPaginated<T>(
-      await apiFetch<unknown>(url, { params: { page, page_size: MAX_LINES_PAGE }, signal }),
+      await apiFetch<unknown>(url, {
+        params: { page, page_size: MAX_LINES_PAGE, ...(family ? { family } : {}) },
+        signal,
+      }),
     );
     rows.push(...data.results);
     if (!data.next || data.results.length === 0 || rows.length >= data.count) return rows;
   }
 }
 
-/** All card and lot lines of a count, each in the backend's order (location, then code). */
-export async function fetchAllCountLines(id: number, signal?: AbortSignal) {
+/** All card and lot lines of a count (or of one family), in the backend's order (location, then code). */
+export async function fetchAllCountLines(id: number, signal?: AbortSignal, family?: string) {
   const [cards, pieces] = await Promise.all([
-    fetchAll<StockCountLine>(`${detail(id)}lines/`, signal),
-    fetchAll<PieceCountLine>(`${detail(id)}piece-lines/`, signal),
+    fetchAll<StockCountLine>(`${detail(id)}lines/`, signal, family),
+    fetchAll<PieceCountLine>(`${detail(id)}piece-lines/`, signal, family),
   ]);
   return { cards, pieces };
 }

@@ -36,6 +36,7 @@ const COUNT: StockCount = {
   difference_count: 1,
   over_limit_count: 1,
   piece_totals: null,
+  families: null,
   shows_system: true,
   can_approve: true,
 };

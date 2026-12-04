@@ -99,11 +99,14 @@ function AddCardPanel({
 /** Stok Kartları tab: the card lines of one count. */
 export function CountCardLines({
   countId,
+  family,
   mode,
   selectedIds,
   onSelect,
 }: {
   countId: number;
+  /** One family's lines (that family's computer); none = every family. */
+  family?: string;
   mode: CountMode;
   /** Review: the lines picked for a recount. */
   selectedIds: string[];
@@ -116,6 +119,7 @@ export function CountCardLines({
     ...stockCountLinesQueryOptions(countId, {
       page,
       page_size: pageSize,
+      ...(family ? { family } : {}),
       ...filterParams(filters, mode),
     }),
     placeholderData: keepPreviousData,

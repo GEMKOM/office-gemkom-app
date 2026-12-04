@@ -166,11 +166,14 @@ function AddLotPanel({
 /** Sac / Boy tab: the plate and bar lot lines of one count. */
 export function CountPieceLines({
   countId,
+  family,
   mode,
   selectedIds,
   onSelect,
 }: {
   countId: number;
+  /** One family's lines (that family's computer); none = every family. */
+  family?: string;
   mode: CountMode;
   selectedIds: string[];
   onSelect: (ids: string[]) => void;
@@ -182,6 +185,7 @@ export function CountPieceLines({
     ...stockCountPieceLinesQueryOptions(countId, {
       page,
       page_size: pageSize,
+      ...(family ? { family } : {}),
       ...filterParams(filters, mode),
     }),
     placeholderData: keepPreviousData,

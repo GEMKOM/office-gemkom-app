@@ -21,6 +21,8 @@ const fetchMock = vi.mocked(authedFetch);
 let status = 'draft';
 let canApprove = false;
 let submitError: string | null = null;
+type Family = { code: string; name: string; lines: number; counted: number; recount: number };
+let families: Family[] | null = null;
 
 const LABELS: Record<string, string> = {
   draft: 'Sayımda',
@@ -55,6 +57,7 @@ const COUNT = () => ({
   difference_count: showsSystem() ? 2 : null,
   over_limit_count: showsSystem() ? 1 : null,
   piece_totals: { pieces: 0, kg: '0.000', pieces_without_weight: 0 },
+  families,
   shows_system: showsSystem(),
   can_approve: canApprove,
 });
@@ -156,6 +159,7 @@ beforeEach(() => {
   status = 'draft';
   canApprove = false;
   submitError = null;
+  families = null;
   fetchMock.mockReset();
   fetchMock.mockImplementation((url, init) => {
     const method = init?.method ?? 'GET';
@@ -285,6 +289,35 @@ it('hands the count in for review, showing the backend reason when it refuses', 
   // Not an approver: the count now waits, read-only.
   expect(await screen.findByText(/Kontrolde, onay bekliyor/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Kontrole Gönder' })).toBeNull();
+});
+
+it('counts one warehouse family by family and hands it in only when every family is done', async () => {
+  families = [
+    { code: '0018', name: 'Civata', lines: 1, counted: 1, recount: 0 },
+    { code: '0100', name: 'Sac', lines: 1, counted: 0, recount: 0 },
+  ];
+  renderPage('/warehouse/counts?sayim=5');
+  await screen.findByText('CİVATA M12x40 DIN 933 8.8');
+  const progress = screen.getByRole('table', { name: 'Aile ilerlemesi' });
+  expect(within(progress).getByText('0100 Sac')).toBeInTheDocument();
+
+  // This computer counts the bolts: its lines (both tabs) are that family's, and it stays in the address.
+  fireEvent.click(within(progress).getByText('0018 Civata'));
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('aile=0018'));
+  await waitFor(() =>
+    expect(
+      calls().some(
+        (c) => c.url.pathname.endsWith('/5/lines/') && c.url.searchParams.get('family') === '0018',
+      ),
+    ).toBe(true),
+  );
+
+  // One family still open: the whole count cannot be handed in yet.
+  fireEvent.click(screen.getByRole('button', { name: 'Kontrole Gönder' }));
+  await waitFor(() =>
+    expect(notify.warning).toHaveBeenCalledWith(expect.stringContaining('0100 Sac (1)')),
+  );
+  expect(posts('/5/submit/')).toHaveLength(0);
 });
 
 it('an approver at review sees the difference, sends a line back and posts', async () => {

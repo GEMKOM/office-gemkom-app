@@ -9,12 +9,14 @@ import {
   Progress,
   Select,
   Stack,
+  Table,
   Tabs,
   Text,
   TextInput,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { itemCategoriesQueryOptions } from '@/api/procurement/items';
 import {
   cancelStockCount,
@@ -28,6 +30,7 @@ import {
   useCountMutation,
   type PrefillInput,
   type StockCount,
+  type StockCountFamily,
 } from '@/api/warehouse/counts';
 import { locationOptionsQueryOptions } from '@/api/warehouse/locations';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
@@ -172,6 +175,83 @@ function PrefillModal({
 }
 
 /** Who did what so far: created, handed in, posted. */
+/**
+ * One warehouse is counted family by family, each at its own computer: pick the
+ * family here (kept in the address, so a computer can stay on its family) and
+ * see how far every family has got.
+ */
+function FamilyPicker({
+  count,
+  family,
+  onChange,
+}: {
+  count: StockCount;
+  family: string;
+  onChange: (code: string) => void;
+}) {
+  const families = count.families ?? [];
+  if (!families.length) return null;
+  const label = (f: StockCountFamily) => `${f.code} ${f.name}`.trim() || 'Ailesiz';
+  return (
+    <Paper withBorder p="sm">
+      <Stack gap="xs">
+        <Group gap="sm" align="flex-end">
+          <Select
+            label="Aile"
+            description="Her bilgisayar kendi ailesini sayar; kontrole gönderme tüm depo için tek adımdır."
+            placeholder="Tüm aileler"
+            data={families.map((f) => ({
+              value: f.code,
+              label: `${label(f)} · ${f.counted}/${f.lines}`,
+            }))}
+            value={family || null}
+            onChange={(value) => onChange(value ?? '')}
+            clearable
+            searchable
+            w={420}
+          />
+        </Group>
+        <Table withTableBorder verticalSpacing={4} fz="sm" aria-label="Aile ilerlemesi">
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Aile</Table.Th>
+              <Table.Th ta="right">Sayılan</Table.Th>
+              <Table.Th w="40%">İlerleme</Table.Th>
+              <Table.Th ta="right">Tekrar</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {families.map((f) => {
+              const done = f.lines > 0 && f.counted === f.lines;
+              return (
+                <Table.Tr
+                  key={f.code}
+                  onClick={() => onChange(f.code === family ? '' : f.code)}
+                  style={{ cursor: 'pointer' }}
+                  bg={f.code === family ? 'var(--mantine-color-red-light)' : undefined}
+                >
+                  <Table.Td>{label(f)}</Table.Td>
+                  <Table.Td ta="right">
+                    {f.counted} / {f.lines}
+                  </Table.Td>
+                  <Table.Td>
+                    <Progress
+                      value={f.lines ? (f.counted / f.lines) * 100 : 0}
+                      color={done ? 'green' : undefined}
+                      aria-label={`${label(f)} ilerlemesi`}
+                    />
+                  </Table.Td>
+                  <Table.Td ta="right">{f.recount || '–'}</Table.Td>
+                </Table.Tr>
+              );
+            })}
+          </Table.Tbody>
+        </Table>
+      </Stack>
+    </Paper>
+  );
+}
+
 function CountTrail({ count }: { count: StockCount }) {
   const steps = [
     { label: 'Oluşturan', name: count.created_by_name, at: count.created_at },
@@ -197,6 +277,18 @@ export interface StockCountDetailProps {
 export function StockCountDetail({ countId }: StockCountDetailProps) {
   const count = useQuery(stockCountQueryOptions(countId));
   const [tab, setTab] = useState<string | null>('cards');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const family = searchParams.get('aile') ?? '';
+  const setFamily = (code: string) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (code) next.set('aile', code);
+        else next.delete('aile');
+        return next;
+      },
+      { replace: true },
+    );
   const [prefilling, setPrefilling] = useState(false);
   const [selectedCards, setSelectedCards] = useState<string[]>([]);
   const [selectedPieces, setSelectedPieces] = useState<string[]>([]);
@@ -218,15 +310,17 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
   const canCancel =
     (c?.status === 'draft' && canWriteCounts()) || (c?.status === 'review' && c.can_approve);
 
-  const loadRows = async () => {
-    const { cards, pieces } = await fetchAllCountLines(countId);
+  const loadRows = async (onlyFamily?: string) => {
+    const { cards, pieces } = await fetchAllCountLines(countId, undefined, onlyFamily || undefined);
     return countSheetRows(cards, pieces);
   };
+  const familyInfo = c?.families?.find((f) => f.code === family) ?? null;
 
   const doPrint = async () => {
     setLoadingLines('print');
     try {
-      setSheet(await loadRows());
+      // The sheet of the chosen family (that family's computer), else every family.
+      setSheet(await loadRows(family));
       print();
     } catch (error) {
       notify.error(countErrorMessage(error, 'Sayım föyü hazırlanamadı'));
@@ -260,10 +354,19 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
 
   const doSubmit = async () => {
     if (!c) return;
+    const open = (c.families ?? []).filter((f) => f.counted < f.lines);
+    if (open.length) {
+      notify.warning(
+        `Tüm aileler sayılmadan kontrole gönderilemez. Bekleyen: ${open
+          .map((f) => `${f.code} ${f.name} (${f.lines - f.counted})`.trim())
+          .join(', ')}`,
+      );
+      return;
+    }
     const ok = await confirm({
       title: 'Kontrole Gönder',
       icon: 'fas fa-paper-plane',
-      message: `${c.number} onaya gönderilecek; gönderdikten sonra sayılan miktarlar değiştirilemez (onaylayan tekrar saydırmadıkça). Devam edilsin mi?`,
+      message: `${c.number} (tüm depo, bütün aileler) onaya gönderilecek; gönderdikten sonra sayılan miktarlar değiştirilemez (onaylayan tekrar saydırmadıkça). Devam edilsin mi?`,
       confirmLabel: 'Evet, Gönder',
       cancelLabel: 'Vazgeç',
     });
@@ -519,6 +622,8 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
           </Group>
         ) : null}
 
+        {c ? <FamilyPicker count={c} family={family} onChange={setFamily} /> : null}
+
         {c ? (
           <Tabs value={tab} onChange={setTab}>
             <Tabs.List mb="md">
@@ -531,7 +636,9 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
             </Tabs.List>
             <Tabs.Panel value="cards">
               <CountCardLines
+                key={`cards-${family}`}
                 countId={countId}
+                family={family || undefined}
                 mode={mode}
                 selectedIds={selectedCards}
                 onSelect={setSelectedCards}
@@ -539,7 +646,9 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
             </Tabs.Panel>
             <Tabs.Panel value="pieces">
               <CountPieceLines
+                key={`pieces-${family}`}
                 countId={countId}
+                family={family || undefined}
                 mode={mode}
                 selectedIds={selectedPieces}
                 onSelect={setSelectedPieces}
@@ -560,7 +669,7 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
       {printing && c && sheet ? (
         <PaperPrintCopy>
           <div data-testid="count-sheet">
-            <CountSheetReport count={c} rows={sheet} printedAt={new Date()} />
+            <CountSheetReport count={c} rows={sheet} family={familyInfo} printedAt={new Date()} />
           </div>
         </PaperPrintCopy>
       ) : null}
