@@ -9,10 +9,10 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { useState } from 'react';
-import type { StockCount } from '@/api/warehouse/counts';
+import { countErrorMessage, type StockCount } from '@/api/warehouse/counts';
 import { hasPerm, isAdmin } from '@/auth/authService';
 import { formatDateTime, formatQuantity, toNumber } from '@/lib/format';
-import { StatusBadge, type StatusFamily } from '@/ui';
+import { confirm, notify, StatusBadge, type StatusFamily } from '@/ui';
 
 // What the count detail's two tabs (Stok Kartları, Sac / Boy) share.
 
@@ -33,6 +33,37 @@ export const STATUS_OPTIONS = [
 export const mono = { fontFamily: 'var(--gk-font-mono)' };
 
 /** Who may count (the backend checks the same: access_warehouse, staff, superuser). */
+/**
+ * Satırı kaldır, after a confirm: a line removed by mistake loses what was
+ * counted on it (and who counted it). Returns whether it was removed.
+ */
+export async function confirmRemoveLine(
+  label: string,
+  counted: string | number | null,
+  remove: () => Promise<unknown>,
+): Promise<boolean> {
+  const ok = await confirm({
+    title: 'Satırı Kaldır',
+    icon: 'fas fa-trash',
+    message:
+      counted === null || counted === undefined
+        ? `${label} sayımdan kaldırılacak. Devam edilsin mi?`
+        : `${label} sayımdan kaldırılacak; girilen ${formatQuantity(counted)} sayımı da silinir. Devam edilsin mi?`,
+    confirmLabel: 'Evet, Kaldır',
+    cancelLabel: 'Vazgeç',
+    danger: true,
+  });
+  if (!ok) return false;
+  try {
+    await remove();
+    notify.success(`${label} kaldırıldı`);
+    return true;
+  } catch (error) {
+    notify.error(countErrorMessage(error, 'Satır kaldırılamadı'));
+    return false;
+  }
+}
+
 export function canWriteCounts(): boolean {
   return isAdmin() || hasPerm('access_warehouse');
 }
