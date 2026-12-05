@@ -87,6 +87,8 @@ export interface DepartmentRequestDetailModalProps {
   /** Transfer Et on an approved request: opens the planning request form. */
   onTransfer: (request: DepartmentRequest) => void;
   transferring?: boolean;
+  /** A read-only view (an approver's deep link): no Transfer Et. */
+  readOnly?: boolean;
 }
 
 /** Port of showDepartmentRequestDetailsModal (modals.js). */
@@ -96,6 +98,7 @@ export function DepartmentRequestDetailModal({
   onClose,
   onTransfer,
   transferring = false,
+  readOnly = false,
 }: DepartmentRequestDetailModalProps) {
   const rejections = r ? rejectionComments(r) : [];
   const sections: DetailSection[] = r
@@ -203,7 +206,7 @@ export function DepartmentRequestDetailModal({
       loading={loading}
       sections={sections}
       footerActions={
-        r?.status === 'approved' ? (
+        r?.status === 'approved' && !readOnly ? (
           <Button
             loading={transferring}
             leftSection={<FaIcon icon="fas fa-exchange-alt" />}

@@ -147,6 +147,18 @@ const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
   ],
 };
 
+// Pages that also open as a deep link to one record: the approval queue and
+// its notification e-mails send an approver straight to the request they must
+// decide on, and that user need not hold the page's own grant. The API stays
+// the authority over the record itself, and the page shows only that record,
+// read-only. The parameter must name a single record — never a filter that
+// could list the rest.
+const DEEP_LINK_PARAMS: Record<string, string> = {
+  // ?talep=<request number>, the link the Onaylar queue and the notifications
+  // build for a planning request.
+  '/planning/department-requests': 'talep',
+};
+
 // A moved page keeps its old route's grants: hasRouteAccess asks the old
 // route (movedRoutes.ts), so it opens for exactly whoever could open it before.
 const MOVED_FROM: Record<string, string> = Object.fromEntries(
@@ -222,6 +234,17 @@ export function hasRouteAccess(route: string): boolean {
     console.error('Error checking route access:', error);
     return false; // Default to no access on error
   }
+}
+
+/**
+ * Whether `route` opens for this URL as a deep link to a single record, for a
+ * user without the page's own grant (DEEP_LINK_PARAMS). `search` is the query
+ * string, as `location.search` gives it.
+ */
+export function hasDeepLinkAccess(route: string, search: string): boolean {
+  const param = DEEP_LINK_PARAMS[normalizePath(route)];
+  if (!param) return false;
+  return Boolean(new URLSearchParams(search).get(param)?.trim());
 }
 
 /**

@@ -35,9 +35,13 @@ vi.mock('@/auth/authService', () => ({
 vi.mock('@/auth/accessControl', () => ({
   hasRouteAccess: (route: string) => legacy.allowedRoutes.has(route),
   inheritedAccessRoutes: () => ['/manufacturing/reports/finished-timers'],
+  // The real rule is covered in accessControl.test.ts; here it only has to say
+  // which URLs count as a deep link to a single record.
+  hasDeepLinkAccess: (route: string, search: string) =>
+    route === '/planning/department-requests' && Boolean(new URLSearchParams(search).get('talep')),
 }));
 
-function renderGuarded(path: string, handle?: RouteAccessHandle) {
+function renderGuarded(path: string, handle?: RouteAccessHandle, entry: string = path) {
   const router = createMemoryRouter(
     [
       {
@@ -52,7 +56,7 @@ function renderGuarded(path: string, handle?: RouteAccessHandle) {
         ),
       },
     ],
-    { initialEntries: [path] },
+    { initialEntries: [entry] },
   );
   return render(
     <MantineProvider theme={theme}>
@@ -91,6 +95,24 @@ describe('AuthProvider + RequireRoute', () => {
     legacy.mustReset = true;
     renderGuarded('/sales/customers');
     expect(legacy.navigateTo).toHaveBeenCalledWith('/login/reset-password/');
+  });
+
+  it('opens an ungranted page for a deep link to a single record', async () => {
+    // The Onaylar queue links an approver straight to the request they must
+    // decide on; the API decides whether they may read it.
+    legacy.allowedRoutes = new Set();
+    renderGuarded(
+      '/planning/department-requests',
+      undefined,
+      '/planning/department-requests?talep=DR-2026-0471',
+    );
+    expect(await screen.findByText('sayfa içeriği')).toBeInTheDocument();
+  });
+
+  it('keeps that same page closed without the deep link', async () => {
+    legacy.allowedRoutes = new Set();
+    renderGuarded('/planning/department-requests');
+    expect(await screen.findByText('Erişim yetkiniz yok')).toBeInTheDocument();
   });
 
   it('explains instead of rendering when the route is not granted', async () => {
