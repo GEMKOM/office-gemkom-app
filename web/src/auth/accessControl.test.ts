@@ -1,5 +1,6 @@
 import {
   filterNavigationByAccess,
+  hasDeepLinkAccess,
   hasRouteAccess,
   hasSectionAccess,
   inheritedAccessRoutes,
@@ -88,5 +89,24 @@ describe('sections and the menu', () => {
         children: { '/sales/offers': tree['/sales']!.children['/sales/offers'] },
       },
     });
+  });
+});
+
+describe('hasDeepLinkAccess', () => {
+  it('opens the planning requests page for a link to one request', () => {
+    grant({});
+    expect(hasDeepLinkAccess('/planning/department-requests', '?talep=DR-2026-0471')).toBe(true);
+    expect(hasDeepLinkAccess('/planning/department-requests/', '?talep=DR-1&pr_page=2')).toBe(true);
+  });
+
+  it('stays closed without a request number, and for every other page', () => {
+    grant({});
+    expect(hasDeepLinkAccess('/planning/department-requests', '')).toBe(false);
+    expect(hasDeepLinkAccess('/planning/department-requests', '?talep=')).toBe(false);
+    expect(hasDeepLinkAccess('/planning/department-requests', '?talep=%20')).toBe(false);
+    expect(hasDeepLinkAccess('/planning/department-requests', '?pr_status=draft')).toBe(false);
+    expect(hasDeepLinkAccess('/planning/procurement-lines', '?talep=DR-1')).toBe(false);
+    // The page grant is a separate question: this rule alone never opens the list.
+    expect(hasRouteAccess('/planning/department-requests')).toBe(false);
   });
 });

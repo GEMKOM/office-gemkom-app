@@ -1,4 +1,8 @@
-import { hasRouteAccess, inheritedAccessRoutes } from '@/auth/accessControl';
+import {
+  hasDeepLinkAccess,
+  hasRouteAccess,
+  inheritedAccessRoutes,
+} from '@/auth/accessControl';
 import {
   getGrantedPageRoutes,
   getPermissions,
@@ -75,13 +79,17 @@ export function hasHubAccess(path: string): boolean {
  * alert() and redirected; here the page explains itself and offers a way out.
  */
 export function RequireRoute({ children }: { children: ReactNode }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const matches = useMatches();
   // Re-evaluated on every permission refresh through the context value.
   useAuth();
 
   const handle = matches.at(-1)?.handle as RouteAccessHandle | undefined;
-  const allowed = handle?.access === 'hub' ? hasHubAccess(pathname) : hasRouteAccess(pathname);
+  const granted = handle?.access === 'hub' ? hasHubAccess(pathname) : hasRouteAccess(pathname);
+  // A deep link to a single record (the Onaylar queue's link to the request an
+  // approver must decide on) also opens the page: the API decides whether this
+  // user may read that record, and the page shows only it, read-only.
+  const allowed = granted || hasDeepLinkAccess(pathname, search);
   if (allowed) return <>{children}</>;
 
   return (

@@ -16,6 +16,14 @@ vi.mock('@/auth/authService', () => ({
   hasPerm: () => false,
 }));
 vi.mock('@/lib/backend', () => ({ backendBase: 'https://api.test' }));
+// The planning page grant: without it the page shows only the ?talep= record it
+// was deep-linked to (deepLinkOnly), so every test states which case it is.
+const access = vi.hoisted(() => ({ planning: true }));
+vi.mock('@/auth/accessControl', () => ({
+  hasRouteAccess: () => access.planning,
+  hasDeepLinkAccess: () => true,
+  inheritedAccessRoutes: () => [],
+}));
 vi.mock('@/auth/AuthProvider', () => ({
   useAuth: () => ({ user: { id: 7, username: 'ben', first_name: 'Ben', last_name: 'Kendim' } }),
 }));
@@ -132,7 +140,13 @@ const callsTo = (path: string, method = 'GET') =>
 const params = (call: Call | undefined) => Object.fromEntries(call!.url.searchParams);
 
 function LocationProbe() {
-  return <div data-testid="location">{useLocation().search}</div>;
+  const { pathname, search } = useLocation();
+  return (
+    <div data-testid="location">
+      {pathname}
+      {search}
+    </div>
+  );
 }
 
 function renderPage(route = '/planning/department-requests') {
@@ -146,6 +160,7 @@ function renderPage(route = '/planning/department-requests') {
 }
 
 beforeEach(() => {
+  access.planning = true;
   fetchMock.mockReset();
   fetchMock.mockImplementation((url, init) => {
     const method = init?.method ?? 'GET';
@@ -163,6 +178,9 @@ beforeEach(() => {
       }
       if (u.searchParams.get('request_number') === 'PT-7') {
         return json({ count: 1, results: [PLANNING[0]] });
+      }
+      if (u.searchParams.get('request_number') === 'PT-8') {
+        return json({ count: 1, results: [{ ...PENDING_ERP[0], request_number: 'PT-8' }] });
       }
       return json({ count: 2, results: PLANNING });
     }
@@ -397,4 +415,44 @@ it('marks a pending ERP request ready with its ERP code', async () => {
     request_number: 'E-1',
   });
   await waitFor(() => expect(screen.queryByText('Planlama Talebi Detayları')).toBeNull());
+});
+
+// An approver without the planning grant, following the link the Onaylar queue
+// built: the page opens on that one request and shows nothing else.
+describe('deep link for a user without the planning grant', () => {
+  beforeEach(() => {
+    access.planning = false;
+  });
+
+  it('opens the linked request and leaves the lists alone', async () => {
+    renderPage('/planning/department-requests?talep=PT-7');
+    expect(await screen.findByText('Planlama Talebi Detayları')).toBeInTheDocument();
+    expect(await screen.findByText('SAT-1')).toBeInTheDocument();
+    // Only the lookup for this request number: no list the API would refuse.
+    expect(callsTo('/planning/department-requests/approved_requests/')).toHaveLength(0);
+    expect(callsTo('/users/dropdown/')).toHaveLength(0);
+    expect(
+      callsTo('/planning/requests/').filter((c) => !c.url.searchParams.get('request_number')),
+    ).toHaveLength(0);
+    expect(screen.queryByText('Planlama Talepleri Filtreleri')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Yeni Planlama Talebi' })).toBeNull();
+  });
+
+  it('hides the ERP entry action on the linked planning request', async () => {
+    renderPage('/planning/department-requests?talep=PT-8');
+    expect(await screen.findByText('Planlama Talebi Detayları')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Satın Alma İçin Hazır İşaretle' })).toBeNull();
+    // Reading the items out is not a write.
+    expect(screen.getByRole('button', { name: 'CSV Dışa Aktar' })).toBeInTheDocument();
+  });
+
+  it('hides Transfer Et on a linked department request and closes back to Onaylar', async () => {
+    renderPage('/planning/department-requests?talep=DR-9');
+    expect(await screen.findByText('Departman Talebi Detayları')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Transfer Et' })).toBeNull();
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Kapat' }).at(-1)!,
+    );
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/approvals'));
+  });
 });

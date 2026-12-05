@@ -1,6 +1,7 @@
 import { Button, SimpleGrid, Stack, Text } from '@mantine/core';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import {
   approvedDepartmentRequestsQueryOptions,
   DEPARTMENT_OPTIONS,
@@ -16,6 +17,7 @@ import {
   type PlanningRequestInput,
 } from '@/api/planning/planningRequests';
 import { userLabel, useUsers, type UserOption } from '@/api/reference';
+import { hasRouteAccess } from '@/auth/accessControl';
 import { useAuth } from '@/auth/AuthProvider';
 import {
   confirm,
@@ -37,6 +39,10 @@ import { canCancelPlanningRequest, PLANNING_STATUS_OPTIONS, PRIORITY_OPTIONS } f
 import { PlanningRequestDetailModal } from './PlanningRequestDetailModal';
 import { PlanningRequestFormModal, type PlanningRequestFormMode } from './PlanningRequestFormModal';
 import { TransferWorkflowModal } from './TransferWorkflowModal';
+
+const PAGE_ROUTE = '/planning/department-requests';
+/** Where a deep-linked approver goes when they close the request: the queue it came from. */
+const APPROVALS_ROUTE = '/approvals';
 
 /** organization.UserGroup slug whose members make up the planlama team. */
 const PLANNING_TEAM_GROUP = 'planlama';
@@ -108,11 +114,21 @@ export function DepartmentRequestsPage() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const { values, apply } = useUrlFilters(URL_DEFAULTS);
+  const navigate = useNavigate();
+
+  // A ?talep=<no> deep link opens this page for an approver who holds no
+  // planning grant (hasDeepLinkAccess in accessControl). They get that one
+  // request and nothing else: the lists stay unfetched — the API would refuse
+  // them anyway — and every write action is hidden.
+  const deepLinkOnly = !hasRouteAccess(PAGE_ROUTE);
+  // Closing the request leaves such a user with no page here, so they go back
+  // to Onaylar, which is open to everyone.
+  const leaveDeepLink = () => void navigate(APPROVALS_ROUTE);
 
   // ---- filter options ----
   // "Talep Eden" spans all users: department requests come from every department.
-  const allUsers = useUsers();
-  const planningUsers = useUsers({ group: PLANNING_TEAM_GROUP });
+  const allUsers = useUsers({}, { enabled: !deepLinkOnly });
+  const planningUsers = useUsers({ group: PLANNING_TEAM_GROUP }, { enabled: !deepLinkOnly });
   const requestorOptions = useMemo(
     () => (allUsers.data ?? []).map((u) => ({ value: userValue(u), label: userLabel(u) })),
     [allUsers.data],
@@ -247,6 +263,7 @@ export function DepartmentRequestsPage() {
       requestor: values.dr_requestor || undefined,
     }),
     placeholderData: keepPreviousData,
+    enabled: !deepLinkOnly,
   });
 
   const erpPage = positiveInt(values.erp_page, 1);
@@ -263,6 +280,7 @@ export function DepartmentRequestsPage() {
       department_request: values.erp_department_request.trim() || undefined,
     }),
     placeholderData: keepPreviousData,
+    enabled: !deepLinkOnly,
   });
 
   const prPage = positiveInt(values.pr_page, 1);
@@ -280,6 +298,7 @@ export function DepartmentRequestsPage() {
       request_number: values.pr_request_number.trim() || undefined,
     }),
     placeholderData: keepPreviousData,
+    enabled: !deepLinkOnly,
   });
 
   useEffect(() => {
@@ -506,6 +525,36 @@ export function DepartmentRequestsPage() {
   ];
 
   const filtersCleared = () => notify.info('Filtreler temizlendi');
+
+  // The deep-linked approver's view: the one request the link names, read-only.
+  if (deepLinkOnly) {
+    return (
+      <>
+        <PageHeader
+          title="Aktarılacak Departman Talepleri"
+          subtitle="Onay kuyruğundan açılan talep"
+          icon="boxes"
+        />
+        {detailId ? (
+          <DepartmentRequestDetailModal
+            request={departmentDetail.data}
+            loading={departmentDetail.isFetching}
+            onClose={leaveDeepLink}
+            onTransfer={(request) => void transfer(request.id)}
+            readOnly
+          />
+        ) : null}
+        {planningDetailId !== null ? (
+          <PlanningRequestDetailModal
+            request={planningDetail.data}
+            loading={planningDetail.isFetching}
+            onClose={leaveDeepLink}
+            readOnly
+          />
+        ) : null}
+      </>
+    );
+  }
 
   return (
     <>

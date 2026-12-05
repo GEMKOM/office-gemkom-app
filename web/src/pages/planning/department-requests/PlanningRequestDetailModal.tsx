@@ -177,6 +177,8 @@ export interface PlanningRequestDetailModalProps {
   request: PlanningRequest | undefined;
   loading: boolean;
   onClose: () => void;
+  /** A read-only view (an approver's deep link): no ERP entry action. */
+  readOnly?: boolean;
 }
 
 /** Port of showPlanningRequestDetailsModal (department-requests.js). */
@@ -184,6 +186,7 @@ export function PlanningRequestDetailModal({
   request: r,
   loading,
   onClose,
+  readOnly = false,
 }: PlanningRequestDetailModalProps) {
   const [erpOpen, setErpOpen] = useState(false);
   const items = r?.items ?? [];
@@ -304,7 +307,7 @@ export function PlanningRequestDetailModal({
         footerActions={
           r ? (
             <>
-              {r.status === 'pending_erp_entry' ? (
+              {r.status === 'pending_erp_entry' && !readOnly ? (
                 <Button
                   leftSection={<FaIcon icon="fas fa-check-circle" />}
                   onClick={() => setErpOpen(true)}
