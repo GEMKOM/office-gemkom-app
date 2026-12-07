@@ -319,12 +319,6 @@ export const appRoutes: RouteObject[] = [
     }),
   },
   {
-    path: '/warehouse/piece-counts',
-    lazy: async () => ({
-      Component: (await import('@/pages/warehouse/piece-counts/PieceCountsPage')).PieceCountsPage,
-    }),
-  },
-  {
     path: '/warehouse/weight-reduction',
     lazy: async () => ({
       Component: (await import('@/pages/warehouse/weight-reduction/WeightReductionPage'))
@@ -1300,6 +1294,15 @@ export const publicRoutes: RouteObject[] = [
     path: '/projects/plan-sheet',
     lazy: async () => ({
       Component: (await import('@/pages/projects/plan-sheet/PlanSheetPage')).PlanSheetPage,
+    }),
+  },
+  {
+    // A sales offer's manufacturing plan: a customer's share link without a
+    // session (?share=), or the office's printable preview (?offer=, signed in
+    // through apiFetch).
+    path: '/sales/offer-plan',
+    lazy: async () => ({
+      Component: (await import('@/pages/sales/offer-plan/OfferPlanPage')).OfferPlanPage,
     }),
   },
 ];

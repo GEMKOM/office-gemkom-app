@@ -138,6 +138,99 @@
   background: rgba(139, 0, 0, 0.25);
 }
 
+/* A column's right edge takes a drag (PlanningGrid onColumnResize). */
+.pg-hcell {
+  position: relative;
+}
+
+.pg-col-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  z-index: 2;
+}
+
+.pg-col-resize::after {
+  content: '';
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  right: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+}
+
+.pg-hcell:hover .pg-col-resize::after {
+  background: rgba(139, 0, 0, 0.35);
+}
+
+.pg-col-resize:hover::after {
+  background: rgba(139, 0, 0, 0.7);
+}
+
+/* The column picker (GridColumnPicker); its menu is portalled to <body>. */
+.pg-picker-head {
+  padding: 3px 8px 6px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #adb5bd;
+}
+
+.pg-picker-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  color: #343a40;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.pg-picker-item:hover {
+  background: #f1f3f5;
+}
+
+.pg-picker-lock {
+  margin-left: auto;
+  font-size: 0.62rem;
+  color: #adb5bd;
+}
+
+.pg-picker-reset {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 0;
+  border-top: 1px solid #f1f3f5;
+  background: none;
+  font: inherit;
+  font-size: 0.76rem;
+  color: #6c757d;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pg-picker-reset:hover {
+  color: #8b0000;
+}
+
+@media print {
+  .pg-col-resize,
+  .pg-columns-btn {
+    display: none !important;
+  }
+}
+
 body.pg-resizing,
 body.pg-resizing * {
   cursor: col-resize !important;
@@ -594,6 +687,56 @@ path.pg-link-broken {
     rgba(138, 146, 155, 0.16) 0 6px,
     rgba(138, 146, 155, 0.05) 6px 12px
   );
+}
+
+/* The forecast past the plan (GridBar.overrun): a hatched tail from the bar's
+   end to the projected end. Red = the row's own loss; muted (grey) = only
+   inherited from the step before it. Thinner than the bar, so the plan still
+   reads as the commitment and the tail as the risk. */
+.pg-bar-overrun {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  height: calc(var(--pg-row-h) - 16px);
+  min-height: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 4px;
+  overflow: hidden;
+  border: 1px solid #f1bdbd;
+  border-left: 0;
+  border-radius: 0 4px 4px 0;
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(201, 42, 42, 0.26) 0 4px,
+    rgba(201, 42, 42, 0.08) 4px 8px
+  );
+  color: #a31d1d;
+  font-family: var(--gk-font-mono, 'IBM Plex Mono', monospace);
+  font-size: 0.62rem;
+  font-weight: 600;
+  white-space: nowrap;
+  z-index: 1;
+}
+
+.pg-bar-overrun[data-muted] {
+  border-color: #d3d7dc;
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(138, 146, 155, 0.3) 0 4px,
+    rgba(138, 146, 155, 0.1) 4px 8px
+  );
+  color: #4a525b;
+}
+
+.pg-row-group .pg-bar-overrun {
+  height: 8px;
+  min-height: 0;
+}
+
+.pg-row-group .pg-bar-overrun span {
+  display: none;
 }
 
 /* Progress: a deeper shade of the bar's own colour, so state and progress

@@ -126,7 +126,6 @@ const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
     '/warehouse',
     '/manufacturing/material-tracking',
   ],
-  '/warehouse/piece-counts': ['/warehouse'],
   '/warehouse/weight-reduction': ['/warehouse'],
   // İmalata Çıkış Talepleri lists what Malzeme Takibi creates — same audience — and the
   // warehouse hands them out there (Teslim Et), so the warehouse grant opens it too.

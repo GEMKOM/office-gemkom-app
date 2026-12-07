@@ -16,8 +16,21 @@ import {
   piecesQueryOptions,
   type MaterialPiece,
 } from '@/api/warehouse/pieces';
-import { BAR_METRES_INPUT, barMetres, formatDate, formatQuantity, metresToMm, quantityString } from '@/lib/format';
+import {
+  BAR_METRES_INPUT,
+  barMetres,
+  formatDate,
+  formatQuantity,
+  metresToMm,
+  quantityString,
+} from '@/lib/format';
 import { downloadItemsCsv } from '@/pages/planning/department-requests/exportCsv';
+import {
+  buildStockCheckSheet,
+  exportStockCheckExcel,
+  type StockCheckLine,
+} from './exportStockCheck';
+import { StockCheckReport } from './StockCheckReport';
 import {
   confirm,
   DataTable,
@@ -27,7 +40,9 @@ import {
   FormModal,
   notify,
   PageHeader,
+  PaperPrintCopy,
   StatusBadge,
+  usePaperPrint,
   useUrlFilters,
   type DataTableColumn,
   type FilterConfig,
@@ -279,177 +294,243 @@ export function StockCheckModal({
   };
 
   const data = request.data;
+  // Until Hammadde is known the export would print zeros for it.
+  const cardsReady = codes.length === 0 || !cards.isPending;
+  const priorityLabel = (PRIORITY[data?.priority ?? 'normal'] ?? PRIORITY.normal!).label;
+  const exportLines = (): StockCheckLine[] =>
+    items.map((item) => {
+      const piece = isPieceLine(item);
+      const picked = pickList(bars[item.id!]).reduce((sum, p) => sum + p.quantity, 0);
+      let note = '';
+      if (isBarLine(item)) {
+        if (pending) note = picked > 0 ? `${picked} boy seçildi` : 'Boy seçilmedi';
+      } else if (piece) note = 'Sac stoktan karşılanmaz';
+      return {
+        code: item.item_code || '',
+        name: item.item_name || '',
+        jobNo: item.job_no || '',
+        requested: num(item.quantity),
+        unit: item.item_unit || '',
+        hammadde: piece ? null : hammadde(item),
+        found: piece ? num(item.quantity_from_inventory) : num(foundOf(item)),
+        note,
+      };
+    });
+  const sheet = data ? buildStockCheckSheet(data, exportLines(), priorityLabel) : null;
+  const { printing, print } = usePaperPrint(
+    sheet ? `Stok-Kontrolu-${sheet.number}` : 'Stok-Kontrolu',
+  );
+  const downloadExcel = async () => {
+    if (!sheet) return;
+    try {
+      await exportStockCheckExcel(sheet);
+    } catch (error) {
+      console.error('Stock check export error:', error);
+      notify.error('Excel dosyası oluşturulamadı');
+    }
+  };
+
   return (
-    <DetailModal
-      opened
-      onClose={onClose}
-      size="xl"
-      icon="fas fa-clipboard-check"
-      loading={request.isPending}
-      title={data ? `Stok Kontrolü · ${data.request_number}` : 'Stok Kontrolü'}
-      subtitle={data?.title ?? undefined}
-      footerActions={
-        data && (pending || items.length > 0) ? (
-          <Group gap="xs">
-            {/* The request's lines as the planning request window exports them. */}
-            {items.length > 0 ? (
-              <Button
-                size="xs"
-                color="green"
-                variant="light"
-                leftSection={<FaIcon icon="fas fa-file-csv" />}
-                onClick={() => downloadItemsCsv(items, data.needed_date)}
-              >
-                CSV Dışa Aktar
-              </Button>
-            ) : null}
-            {pending ? (
-              <>
+    <>
+      <DetailModal
+        opened
+        onClose={onClose}
+        size="xl"
+        icon="fas fa-clipboard-check"
+        loading={request.isPending}
+        title={data ? `Stok Kontrolü · ${data.request_number}` : 'Stok Kontrolü'}
+        subtitle={data?.title ?? undefined}
+        footerActions={
+          data && (pending || items.length > 0) ? (
+            <Group gap="xs">
+              {/* The request's lines as the planning request window exports them. */}
+              {items.length > 0 ? (
                 <Button
                   size="xs"
-                  variant="default"
-                  leftSection={<FaIcon icon="fas fa-magic" />}
-                  onClick={fillFromStock}
-                  disabled={save.isPending}
+                  color="green"
+                  variant="light"
+                  leftSection={<FaIcon icon="fas fa-file-csv" />}
+                  onClick={() => downloadItemsCsv(items, data.needed_date)}
                 >
-                  Stokta Olanı Doldur
+                  CSV Dışa Aktar
                 </Button>
-                <Button
-                  size="xs"
-                  leftSection={<FaIcon icon="fas fa-check" />}
-                  loading={save.isPending}
-                  onClick={() => void finish()}
-                >
-                  Kontrolü Tamamla
-                </Button>
-              </>
-            ) : null}
-          </Group>
-        ) : undefined
-      }
-      sections={
-        data
-          ? [
-              {
-                title: 'Talep',
-                icon: 'fas fa-info-circle',
-                fields: [
-                  {
-                    label: 'Talep Eden',
-                    value: data.created_by_full_name || data.created_by_username,
-                  },
-                  { label: 'İhtiyaç Tarihi', value: data.needed_date, type: 'date' },
-                  { label: 'Durum', value: data.status_label || data.status },
-                ],
-              },
-              {
-                title: 'Kalemler',
-                icon: 'fas fa-list',
-                content: (
-                  <>
-                    {!pending ? (
-                      <Alert color="green" variant="light" mb="sm">
-                        Bu talebin stok kontrolü yapılmış; bulunan miktarlar aşağıda.
-                      </Alert>
-                    ) : null}
-                    <Table striped withTableBorder fz="sm">
-                      <Table.Thead>
-                        <Table.Tr>
-                          <Table.Th>Kalem</Table.Th>
-                          <Table.Th>İş No</Table.Th>
-                          <Table.Th ta="right">Talep</Table.Th>
-                          <Table.Th ta="right">Hammadde</Table.Th>
-                          <Table.Th ta="right" w={150}>
-                            Stoktan Bulunan
-                          </Table.Th>
-                        </Table.Tr>
-                      </Table.Thead>
-                      <Table.Tbody>
-                        {items.map((item, index) => {
-                          const unit = item.item_unit || '';
-                          const piece = isPieceLine(item);
-                          const bar = isBarLine(item) && pending;
-                          return (
-                            <Fragment key={item.id}>
-                              <Table.Tr>
-                                <Table.Td>
-                                  <Text size="sm" fw={600}>
-                                    {item.item_code}
-                                  </Text>
-                                  <Text size="xs" c="dimmed">
-                                    {item.item_name}
-                                  </Text>
-                                </Table.Td>
-                                <Table.Td>{item.job_no || '-'}</Table.Td>
-                                <Table.Td ta="right">
-                                  {formatQuantity(num(item.quantity))} {unit}
-                                </Table.Td>
-                                <Table.Td ta="right" data-testid={`hammadde-${index + 1}`}>
-                                  {piece
-                                    ? '—'
-                                    : cards.isPending
-                                      ? '…'
-                                      : `${formatQuantity(hammadde(item))} ${unit}`}
-                                </Table.Td>
-                                <Table.Td ta="right">
-                                  {bar ? (
-                                    <Text size="xs" c="dimmed">
-                                      {num(item.quantity_from_inventory) > 0
-                                        ? `${formatQuantity(num(item.quantity_from_inventory))} ${unit} + `
-                                        : ''}
-                                      aşağıdan boy seçin
-                                    </Text>
-                                  ) : piece && pending ? (
-                                    <Text size="xs" c="dimmed">
-                                      Sac stoktan karşılanmaz
-                                    </Text>
-                                  ) : pending ? (
-                                    <NumberInput
-                                      size="xs"
-                                      min={0}
-                                      max={num(item.quantity)}
-                                      decimalScale={3}
-                                      decimalSeparator=","
-                                      hideControls
-                                      aria-label={`Bulunan ${index + 1}`}
-                                      value={foundOf(item)}
-                                      onChange={(value) =>
-                                        setFound((prev) => ({ ...prev, [item.id!]: value }))
-                                      }
-                                    />
-                                  ) : (
-                                    `${formatQuantity(num(item.quantity_from_inventory))} ${unit}`
-                                  )}
-                                </Table.Td>
-                              </Table.Tr>
-                              {bar ? (
+              ) : null}
+              {items.length > 0 ? (
+                <>
+                  <Button
+                    size="xs"
+                    color="green"
+                    variant="light"
+                    leftSection={<FaIcon icon="fas fa-file-excel" />}
+                    disabled={!cardsReady}
+                    onClick={() => void downloadExcel()}
+                  >
+                    Excel
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="default"
+                    leftSection={<FaIcon icon="fas fa-file-pdf" />}
+                    disabled={!cardsReady}
+                    onClick={print}
+                  >
+                    Yazdır / PDF
+                  </Button>
+                </>
+              ) : null}
+              {pending ? (
+                <>
+                  <Button
+                    size="xs"
+                    variant="default"
+                    leftSection={<FaIcon icon="fas fa-magic" />}
+                    onClick={fillFromStock}
+                    disabled={save.isPending}
+                  >
+                    Stokta Olanı Doldur
+                  </Button>
+                  <Button
+                    size="xs"
+                    leftSection={<FaIcon icon="fas fa-check" />}
+                    loading={save.isPending}
+                    onClick={() => void finish()}
+                  >
+                    Kontrolü Tamamla
+                  </Button>
+                </>
+              ) : null}
+            </Group>
+          ) : undefined
+        }
+        sections={
+          data
+            ? [
+                {
+                  title: 'Talep',
+                  icon: 'fas fa-info-circle',
+                  fields: [
+                    {
+                      label: 'Talep Eden',
+                      value: data.created_by_full_name || data.created_by_username,
+                    },
+                    { label: 'İhtiyaç Tarihi', value: data.needed_date, type: 'date' },
+                    { label: 'Durum', value: data.status_label || data.status },
+                  ],
+                },
+                {
+                  title: 'Kalemler',
+                  icon: 'fas fa-list',
+                  content: (
+                    <>
+                      {!pending ? (
+                        <Alert color="green" variant="light" mb="sm">
+                          Bu talebin stok kontrolü yapılmış; bulunan miktarlar aşağıda.
+                        </Alert>
+                      ) : null}
+                      <Table striped withTableBorder fz="sm">
+                        <Table.Thead>
+                          <Table.Tr>
+                            <Table.Th>Kalem</Table.Th>
+                            <Table.Th>İş No</Table.Th>
+                            <Table.Th ta="right">Talep</Table.Th>
+                            <Table.Th ta="right">Hammadde</Table.Th>
+                            <Table.Th ta="right" w={150}>
+                              Stoktan Bulunan
+                            </Table.Th>
+                          </Table.Tr>
+                        </Table.Thead>
+                        <Table.Tbody>
+                          {items.map((item, index) => {
+                            const unit = item.item_unit || '';
+                            const piece = isPieceLine(item);
+                            const bar = isBarLine(item) && pending;
+                            return (
+                              <Fragment key={item.id}>
                                 <Table.Tr>
-                                  <Table.Td colSpan={5}>
-                                    <BarPicker
-                                      item={item}
-                                      index={index}
-                                      canAdd={pending}
-                                      requestNumber={data.request_number ?? ''}
-                                      picks={bars[item.id!] ?? {}}
-                                      onChange={(picks) =>
-                                        setBars((prev) => ({ ...prev, [item.id!]: picks }))
-                                      }
-                                    />
+                                  <Table.Td>
+                                    <Text size="sm" fw={600}>
+                                      {item.item_code}
+                                    </Text>
+                                    <Text size="xs" c="dimmed">
+                                      {item.item_name}
+                                    </Text>
+                                  </Table.Td>
+                                  <Table.Td>{item.job_no || '-'}</Table.Td>
+                                  <Table.Td ta="right">
+                                    {formatQuantity(num(item.quantity))} {unit}
+                                  </Table.Td>
+                                  <Table.Td ta="right" data-testid={`hammadde-${index + 1}`}>
+                                    {piece
+                                      ? '—'
+                                      : cards.isPending
+                                        ? '…'
+                                        : `${formatQuantity(hammadde(item))} ${unit}`}
+                                  </Table.Td>
+                                  <Table.Td ta="right">
+                                    {bar ? (
+                                      <Text size="xs" c="dimmed">
+                                        {num(item.quantity_from_inventory) > 0
+                                          ? `${formatQuantity(num(item.quantity_from_inventory))} ${unit} + `
+                                          : ''}
+                                        aşağıdan boy seçin
+                                      </Text>
+                                    ) : piece && pending ? (
+                                      <Text size="xs" c="dimmed">
+                                        Sac stoktan karşılanmaz
+                                      </Text>
+                                    ) : pending ? (
+                                      <NumberInput
+                                        size="xs"
+                                        min={0}
+                                        max={num(item.quantity)}
+                                        decimalScale={3}
+                                        decimalSeparator=","
+                                        hideControls
+                                        aria-label={`Bulunan ${index + 1}`}
+                                        value={foundOf(item)}
+                                        onChange={(value) =>
+                                          setFound((prev) => ({ ...prev, [item.id!]: value }))
+                                        }
+                                      />
+                                    ) : (
+                                      `${formatQuantity(num(item.quantity_from_inventory))} ${unit}`
+                                    )}
                                   </Table.Td>
                                 </Table.Tr>
-                              ) : null}
-                            </Fragment>
-                          );
-                        })}
-                      </Table.Tbody>
-                    </Table>
-                  </>
-                ),
-              },
-            ]
-          : []
-      }
-    />
+                                {bar ? (
+                                  <Table.Tr>
+                                    <Table.Td colSpan={5}>
+                                      <BarPicker
+                                        item={item}
+                                        index={index}
+                                        canAdd={pending}
+                                        requestNumber={data.request_number ?? ''}
+                                        picks={bars[item.id!] ?? {}}
+                                        onChange={(picks) =>
+                                          setBars((prev) => ({ ...prev, [item.id!]: picks }))
+                                        }
+                                      />
+                                    </Table.Td>
+                                  </Table.Tr>
+                                ) : null}
+                              </Fragment>
+                            );
+                          })}
+                        </Table.Tbody>
+                      </Table>
+                    </>
+                  ),
+                },
+              ]
+            : []
+        }
+      />
+      {printing && sheet ? (
+        <PaperPrintCopy>
+          <StockCheckReport sheet={sheet} printedAt={new Date()} />
+        </PaperPrintCopy>
+      ) : null}
+    </>
   );
 }
 

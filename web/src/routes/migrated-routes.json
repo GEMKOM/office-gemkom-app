@@ -20,6 +20,7 @@
   "/sales/catalog",
   "/sales/cost-table",
   "/sales/offers",
+  "/sales/offer-plan",
   "/manufacturing",
   "/manufacturing/cnc-cutting",
   "/manufacturing/cnc-cutting/capacity",

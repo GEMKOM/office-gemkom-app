@@ -21,6 +21,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DepartmentRequest } from '@/api/general/departmentRequests';
 import {
+  planningRequestDraftKeys,
+  savePlanningRequestDraft,
+  type PlanningRequestDraft,
+} from '@/api/planning/planningRequestDrafts';
+import {
   partialUpdatePlanningRequest,
   planningRequestKeys,
   planningRequestQueryOptions,
@@ -57,13 +62,16 @@ import { ExcelImportModal } from './ExcelImportModal';
 import { RowSizeEditor } from './RowSizeEditor';
 import {
   attachmentsFromDepartmentRequest,
+  attachmentsFromDraft,
   attachmentsFromPlanningRequest,
   buildFiles,
   buildItems,
   changedFields,
+  draftRows,
   isClearProtected,
   itemRow,
   lockReason,
+  nextRow,
   pieceKindOf,
   startSizeMode,
   newAttachment,
@@ -71,6 +79,7 @@ import {
   originalData,
   PRIORITY_OPTIONS,
   rowsFromDepartmentRequest,
+  rowsFromDraft,
   rowsFromPlanningRequest,
   rowTargetLabel,
   unresolvedCardCodes,
@@ -92,7 +101,7 @@ interface FormValues {
 }
 
 export type PlanningRequestFormMode =
-  | { kind: 'create'; departmentRequest?: DepartmentRequest }
+  | { kind: 'create'; departmentRequest?: DepartmentRequest; draft?: PlanningRequestDraft }
   | { kind: 'edit'; request: PlanningRequest };
 
 export interface PlanningRequestFormModalProps {
@@ -101,6 +110,9 @@ export interface PlanningRequestFormModalProps {
   /** Create: the checked request goes to the transfer workflow, which creates it. */
   onCreateReady?: (request: PlanningRequestInput, departmentRequestId?: number) => void;
 }
+
+const draftSavedAt = (draft: PlanningRequestDraft) =>
+  new Date(draft.updated_at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' });
 
 /**
  * Port of showCreatePlanningRequestModal / showEditPlanningRequestModal: the
@@ -115,6 +127,11 @@ export function PlanningRequestFormModal({
   const queryClient = useQueryClient();
   const editing = mode.kind === 'edit' ? mode.request : null;
   const fromDepartment = mode.kind === 'create' ? mode.departmentRequest : undefined;
+  // A draft (Taslak): the form as planning saved it; "Gönder" sends it on.
+  const draft = mode.kind === 'create' ? mode.draft : undefined;
+  // The department request it is made from: opened now, or recorded on the draft.
+  const departmentRequestId = fromDepartment?.id ?? draft?.department_request ?? undefined;
+  const viaDepartment = departmentRequestId !== undefined;
 
   const form = useForm<FormValues>({
     initialValues: editing
@@ -126,16 +143,25 @@ export function PlanningRequestFormModal({
           check_inventory: editing.check_inventory || false,
           items: rowsFromPlanningRequest(editing),
         }
-      : {
-          title: fromDepartment?.title || '',
-          description: fromDepartment?.description || '',
-          priority: normalizePriority(fromDepartment?.priority),
-          needed_date: fromDepartment?.needed_date || '',
-          check_inventory: false,
-          items: fromDepartment ? rowsFromDepartmentRequest(fromDepartment) : [],
-        },
+      : draft
+        ? {
+            title: draft.title || '',
+            description: draft.description || '',
+            priority: normalizePriority(draft.priority),
+            needed_date: draft.needed_date || '',
+            check_inventory: draft.check_inventory || false,
+            items: rowsFromDraft(draft),
+          }
+        : {
+            title: fromDepartment?.title || '',
+            description: fromDepartment?.description || '',
+            priority: normalizePriority(fromDepartment?.priority),
+            needed_date: fromDepartment?.needed_date || '',
+            check_inventory: false,
+            items: fromDepartment ? rowsFromDepartmentRequest(fromDepartment) : [],
+          },
     validate: {
-      title: (value) => ((editing || !fromDepartment) && !value.trim() ? REQUIRED : null),
+      title: (value) => ((editing || !viaDepartment) && !value.trim() ? REQUIRED : null),
       needed_date: (value) => (!editing && !value.trim() ? REQUIRED : null),
     },
   });
@@ -143,14 +169,17 @@ export function PlanningRequestFormModal({
   const [attachments, setAttachments] = useState<Attachment[]>(() =>
     editing
       ? attachmentsFromPlanningRequest(editing)
-      : fromDepartment
-        ? attachmentsFromDepartmentRequest(fromDepartment)
-        : [],
+      : draft
+        ? attachmentsFromDraft(draft)
+        : fromDepartment
+          ? attachmentsFromDepartmentRequest(fromDepartment)
+          : [],
   );
   // Prefilled files are not a change: re-sending them duplicates them server side.
   const [attachmentsDirty, setAttachmentsDirty] = useState(false);
   const original = useMemo(() => (editing ? originalData(editing) : null), [editing]);
   const [saving, setSaving] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [excelOpen, setExcelOpen] = useState(false);
   const [viewing, setViewing] = useState<AttachmentFile | null>(null);
   // The row a new stock card is being opened for (planning's "Yeni kart").
@@ -208,7 +237,8 @@ export function PlanningRequestFormModal({
     if (dirty) setAttachmentsDirty(true);
   };
 
-  const addRow = () => form.insertListItem('items', itemRow());
+  // A new row takes the İş Emri of the row above it (planning's ask); still editable.
+  const addRow = () => form.insertListItem('items', nextRow(form.getValues().items));
 
   /** A stock card picked (or opened) for a row: its code, name and unit fill the row. */
   const pickCard = (index: number, code: string | null, card?: Item) => {
@@ -333,7 +363,7 @@ export function PlanningRequestFormModal({
 
   const save = async (values: FormValues) => {
     const items = buildItems(values.items, {
-      fromDepartmentRequest: Boolean(fromDepartment),
+      fromDepartmentRequest: viaDepartment,
       editing: Boolean(editing),
     });
     if (!items.ok) {
@@ -351,18 +381,34 @@ export function PlanningRequestFormModal({
         notify.warning('En az bir ürün eklemeniz gerekiyor');
         return;
       }
+      let sendFiles = files.value;
+      if (draft) {
+        // Saved first, so leaving the send steps (İptal) keeps these edits;
+        // the send then refers to the draft's files by asset.
+        const saved = await persistDraft(values);
+        if (!saved) return;
+        const built = buildFiles(attachmentsFromDraft(saved), items.value.length);
+        if (!built.ok) {
+          notify.error(built.error);
+          return;
+        }
+        sendFiles = built.value;
+      }
       const request: PlanningRequestInput = {
         title: values.title,
         description: values.description || '',
         priority: normalizePriority(values.priority),
         needed_date: values.needed_date,
         items: items.value,
-        ...(files.value.length > 0 ? { files: files.value } : {}),
+        ...(sendFiles.length > 0 ? { files: sendFiles } : {}),
         ...(values.check_inventory ? { check_inventory: true } : {}),
-        ...(fromDepartment ? { department_request_id: fromDepartment.id } : {}),
+        ...(departmentRequestId !== undefined
+          ? { department_request_id: departmentRequestId }
+          : {}),
+        ...(draft ? { draft_id: draft.id } : {}),
       };
       onClose();
-      onCreateReady?.(request, fromDepartment?.id);
+      onCreateReady?.(request, departmentRequestId);
       return;
     }
 
@@ -403,11 +449,54 @@ export function PlanningRequestFormModal({
     }
   };
 
+  /** Saves the form as the draft (new, or the one opened). Null when it failed. */
+  const persistDraft = async (values: FormValues): Promise<PlanningRequestDraft | null> => {
+    const files = buildFiles(attachments, values.items.length);
+    if (!files.ok) {
+      notify.error(files.error);
+      return null;
+    }
+    setSavingDraft(true);
+    try {
+      const saved = await savePlanningRequestDraft(
+        {
+          title: values.title,
+          description: values.description || '',
+          priority: normalizePriority(values.priority),
+          needed_date: values.needed_date || null,
+          check_inventory: values.check_inventory || false,
+          department_request_id: departmentRequestId ?? null,
+          items: draftRows(values.items),
+          files: files.value,
+        },
+        draft?.id,
+      );
+      void queryClient.invalidateQueries({ queryKey: planningRequestDraftKeys.all });
+      return saved;
+    } catch (error) {
+      notify.error(`Taslak kaydedilirken hata oluştu: ${errorMessage(error)}`);
+      return null;
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  // "Taslak olarak kaydet": nothing is checked and nothing goes to procurement
+  // or the warehouse; the draft waits in planning's Taslaklar list.
+  const saveDraft = async () => {
+    const saved = await persistDraft(form.getValues());
+    if (!saved) return;
+    notify.success('Taslak kaydedildi. Planlama Taslakları listesinden açıp devam edebilirsiniz.');
+    onClose();
+  };
+
   const title = editing
     ? 'Planlama Talebi Düzenle'
-    : fromDepartment
-      ? 'Planlama Talebi Oluştur (Departman Talebinden)'
-      : 'Yeni Planlama Talebi Oluştur';
+    : draft
+      ? 'Taslak Planlama Talebi'
+      : fromDepartment
+        ? 'Planlama Talebi Oluştur (Departman Talebinden)'
+        : 'Yeni Planlama Talebi Oluştur';
 
   return (
     <>
@@ -418,15 +507,36 @@ export function PlanningRequestFormModal({
         subtitle={
           editing
             ? `#${editing.id}${editing.title ? ` · ${editing.title}` : ''}`
-            : fromDepartment
-              ? `Departman Talebi #${fromDepartment.id}`
-              : undefined
+            : draft
+              ? `Taslak · son kayıt ${draftSavedAt(draft)}${
+                  draft.updated_by_name || draft.created_by_name
+                    ? ` (${draft.updated_by_name || draft.created_by_name})`
+                    : ''
+                }${departmentRequestId !== undefined ? ` · Departman Talebi #${departmentRequestId}` : ''}`
+              : fromDepartment
+                ? `Departman Talebi #${fromDepartment.id}`
+                : undefined
         }
-        icon={editing ? 'fas fa-edit' : 'fas fa-plus-circle'}
+        icon={editing ? 'fas fa-edit' : draft ? 'fas fa-file-pen' : 'fas fa-plus-circle'}
         size={1400}
-        submitting={saving}
-        submitLabel={editing ? 'Kaydet' : 'Oluştur'}
+        submitting={saving || savingDraft}
+        submitLabel={editing ? 'Kaydet' : draft ? 'Gönder' : 'Oluştur'}
+        submitIcon={draft ? 'fas fa-paper-plane' : undefined}
         onSubmit={form.onSubmit(save)}
+        footerActions={
+          editing ? undefined : (
+            <Button
+              variant="light"
+              color="gray"
+              leftSection={<FaIcon icon="fas fa-floppy-disk" />}
+              loading={savingDraft}
+              disabled={saving}
+              onClick={() => void saveDraft()}
+            >
+              Taslak olarak kaydet
+            </Button>
+          )
+        }
       >
         <Grid gap="lg" mb="md">
           <Grid.Col span={{ base: 12, md: 6 }}>
@@ -436,11 +546,11 @@ export function PlanningRequestFormModal({
                   label="Başlık"
                   placeholder="Planlama talebi başlığını girin"
                   description={
-                    fromDepartment
+                    viaDepartment
                       ? 'Planlama talebinin başlığı (departman talebinden alındı)'
                       : 'Planlama talebinin başlığı (zorunlu)'
                   }
-                  withAsterisk={Boolean(editing) || !fromDepartment}
+                  withAsterisk={Boolean(editing) || !viaDepartment}
                   {...form.getInputProps('title')}
                 />
                 <Textarea
@@ -715,6 +825,19 @@ export function PlanningRequestFormModal({
                 </Grid>
               );
             })}
+            {rows.length > 0 ? (
+              // Long requests: add a row here without going back up to Ürün Ekle.
+              <Group justify="flex-end">
+                <Button
+                  size="xs"
+                  variant="light"
+                  leftSection={<FaIcon icon="fas fa-plus" />}
+                  onClick={addRow}
+                >
+                  Satır Ekle
+                </Button>
+              </Group>
+            ) : null}
           </Stack>
         </ModalSection>
 

@@ -590,3 +590,44 @@ export function dimsLabel(p: PieceSize): string {
   if (p.shape === 'irregular' && p.area_m2) return `${box} · ~${areaLabel(p.area_m2)}`;
   return box;
 }
+
+// --- Mikro comparison (/warehouse/pieces/mikro-comparison/) -----------------------
+
+/** One card: the piece stock vs Mikro's balance, in the card's unit. */
+export interface MikroComparisonRow {
+  item: number | null;
+  code: string;
+  name: string;
+  unit: string;
+  kind: PieceKind | null;
+  category_code: string;
+  pieces: number;
+  kg: string | number | null;
+  metre: string | number;
+  /** What is compared: kg, metre or adet ('' for a code with no card). */
+  basis: 'kg' | 'metre' | 'adet' | '';
+  stock: string | number | null;
+  mikro: string | number;
+  difference: string | number | null;
+  missing: string;
+  in_app: boolean;
+}
+
+export interface MikroComparisonParams {
+  page?: number;
+  page_size?: number;
+  kind?: PieceKind | '';
+  search?: string;
+  only_diff?: 'true';
+}
+
+export function mikroComparisonQueryOptions(params: MikroComparisonParams) {
+  return queryOptions({
+    queryKey: ['pieces', 'mikro', params] as const,
+    queryFn: ({ signal }) =>
+      apiFetch<unknown>('/warehouse/pieces/mikro-comparison/', {
+        params: { ...params },
+        signal,
+      }).then((data) => toPaginated<MikroComparisonRow>(data)),
+  });
+}
