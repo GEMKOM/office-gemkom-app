@@ -16,6 +16,7 @@ import {
   type ItemInput,
 } from '@/api/procurement/items';
 import { isApiError } from '@/api/client';
+import { formatDateTime } from '@/lib/format';
 import { FaIcon, FormModal, ModalSection, notify } from '@/ui';
 
 // The legacy EditModal shows this one message under any invalid field.
@@ -193,7 +194,19 @@ export function ItemFormModal({ item, initial, onClose, onSaved }: ItemFormModal
       opened
       onClose={onClose}
       title={editing ? 'Stok Kartı Düzenle' : 'Yeni Stok Kartı'}
-      subtitle={item ? [item.code, item.name].filter(Boolean).join(' · ') : undefined}
+      subtitle={
+        item
+          ? [
+              item.code,
+              item.name,
+              item.created_at
+                ? `Açan: ${item.created_by_name || 'Sistem / aktarım'}, ${formatDateTime(item.created_at)}`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          : undefined
+      }
       icon={editing ? 'fas fa-edit' : 'fas fa-plus-circle'}
       size="lg"
       submitting={update.isPending || create.isPending}
