@@ -23,7 +23,7 @@ import {
   type GridRowBase,
   type GridTarget,
   type PlanningGridHandle,
-} from './grid/PlanningGrid';
+} from '@/features/plan-grid/PlanningGrid';
 import {
   buildTimeline,
   toKey,

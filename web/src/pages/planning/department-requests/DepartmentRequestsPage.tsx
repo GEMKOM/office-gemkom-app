@@ -8,6 +8,13 @@ import {
   type DepartmentRequest,
 } from '@/api/general/departmentRequests';
 import {
+  deletePlanningRequestDraft,
+  planningRequestDraftKeys,
+  planningRequestDraftQueryOptions,
+  planningRequestDraftsQueryOptions,
+  type PlanningRequestDraft,
+} from '@/api/planning/planningRequestDrafts';
+import {
   cancelPlanningRequest,
   planningRequestKeys,
   planningRequestQueryOptions,
@@ -31,7 +38,12 @@ import {
   type FilterConfig,
   type RowAction,
 } from '@/ui';
-import { approvedRequestColumns, PlanningStatusBadge, planningRequestColumns } from './columns';
+import {
+  approvedRequestColumns,
+  draftColumns,
+  PlanningStatusBadge,
+  planningRequestColumns,
+} from './columns';
 import { DepartmentRequestDetailModal } from './DepartmentRequestDetailModal';
 import { canCancelPlanningRequest, PLANNING_STATUS_OPTIONS, PRIORITY_OPTIONS } from './logic';
 import { PlanningRequestDetailModal } from './PlanningRequestDetailModal';
@@ -44,9 +56,13 @@ const PAGE_SIZE = 20;
 
 // Each table's filters, page and sort live in the URL under its own prefix:
 // dr_ approved department requests, erp_ pending ERP entry, pr_ planning
-// requests. `request` opens a department request, `talep` a planning request
-// by number (the link notification e-mails and other pages build).
+// requests, tz_ planning's drafts. `request` opens a department request,
+// `talep` a planning request by number (the link notification e-mails and
+// other pages build).
 const URL_DEFAULTS = {
+  tz_page: '1',
+  tz_page_size: '20',
+  tz_ordering: '-updated_at',
   dr_department: '',
   dr_priority: '',
   dr_requestor: '',
@@ -78,6 +94,7 @@ type PrKeys =
 
 const EMPTY_DEPARTMENT: DepartmentRequest[] = [];
 const EMPTY_PLANNING: PlanningRequest[] = [];
+const EMPTY_DRAFTS: PlanningRequestDraft[] = [];
 
 const toOptions = (list: readonly { value: string; label: string }[]) =>
   list.map(({ value, label }) => ({ value, label }));
@@ -282,6 +299,24 @@ export function DepartmentRequestsPage() {
     placeholderData: keepPreviousData,
   });
 
+  // Planning's drafts (Taslak): only planning reaches them; nothing is sent yet.
+  const tzPage = positiveInt(values.tz_page, 1);
+  const tzPageSize = positiveInt(values.tz_page_size, PAGE_SIZE);
+  const tzSort = fromOrdering(values.tz_ordering || '-updated_at');
+  const drafts = useQuery({
+    ...planningRequestDraftsQueryOptions({
+      page: tzPage,
+      page_size: tzPageSize,
+      ordering: toOrdering(tzSort.sortBy, tzSort.sortDir) ?? '-updated_at',
+    }),
+    placeholderData: keepPreviousData,
+  });
+
+  useEffect(() => {
+    if (drafts.isError) {
+      notify.error(`Taslaklar yüklenirken hata oluştu: ${errorMessage(drafts.error)}`);
+    }
+  }, [drafts.isError, drafts.errorUpdatedAt, drafts.error]);
   useEffect(() => {
     if (approved.isError) {
       notify.error(`Departman talepleri yüklenirken hata oluştu: ${errorMessage(approved.error)}`);
@@ -371,9 +406,60 @@ export function DepartmentRequestsPage() {
   } | null>(null);
   const [transferring, setTransferring] = useState(false);
 
+  const openDraft = async (id: number) => {
+    try {
+      const draft = await queryClient.fetchQuery({
+        ...planningRequestDraftQueryOptions(id),
+        staleTime: 0,
+      });
+      setFormMode({ kind: 'create', draft });
+    } catch (error) {
+      notify.error(`Taslak açılırken hata oluştu: ${errorMessage(error)}`);
+    }
+  };
+
+  const removeDraft = async (row: PlanningRequestDraft) => {
+    const ok = await confirm({
+      title: 'Taslağı Sil',
+      icon: 'fas fa-trash',
+      message: `"${row.title || '(Başlıksız)'}" taslağı silinsin mi?`,
+      description: 'Taslak ve yalnızca bu taslağa yüklenen dosyalar silinir; geri alınamaz.',
+      confirmLabel: 'Evet, Sil',
+      cancelLabel: 'Vazgeç',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await deletePlanningRequestDraft(row.id);
+      notify.success('Taslak silindi');
+      await queryClient.invalidateQueries({ queryKey: planningRequestDraftKeys.all });
+    } catch (error) {
+      notify.error(`Taslak silinirken hata oluştu: ${errorMessage(error)}`);
+    }
+  };
+
   const transfer = async (id: number) => {
     setTransferring(true);
     try {
+      // A draft already started from this department request: carry on with it.
+      // The lookup failing only skips that; the transfer goes on.
+      const existing = await queryClient
+        .fetchQuery({
+          ...planningRequestDraftsQueryOptions({ department_request: id, page_size: 1 }),
+          staleTime: 0,
+        })
+        .catch(() => null);
+      const draftRow = existing?.results[0];
+      if (draftRow) {
+        const draft = await queryClient.fetchQuery({
+          ...planningRequestDraftQueryOptions(draftRow.id),
+          staleTime: 0,
+        });
+        apply({ request: '', talep: '' });
+        setFormMode({ kind: 'create', draft });
+        notify.info('Bu departman talebi için kaydedilmiş taslak açıldı');
+        return;
+      }
       const request = await queryClient.fetchQuery({
         ...departmentRequestQueryOptions(id),
         staleTime: 0,
@@ -495,6 +581,22 @@ export function DepartmentRequestsPage() {
       hidden: !canCancelPlanningRequest(row.status),
     },
   ];
+  const draftActions = (row: PlanningRequestDraft): RowAction<PlanningRequestDraft>[] => [
+    {
+      key: 'edit',
+      label: 'Düzenle / Gönder',
+      icon: 'fas fa-edit',
+      color: 'success',
+      onClick: () => void openDraft(row.id),
+    },
+    {
+      key: 'delete',
+      label: 'Sil',
+      icon: 'fas fa-trash',
+      color: 'danger',
+      onClick: () => void removeDraft(row),
+    },
+  ];
   const pendingErpActions = (row: PlanningRequest): RowAction<PlanningRequest>[] => [
     {
       key: 'view',
@@ -525,6 +627,33 @@ export function DepartmentRequestsPage() {
       />
 
       <Stack gap="lg">
+        {(drafts.data?.count ?? 0) > 0 ? (
+          <DataTable
+            columnsKey="planning-request-drafts"
+            title="Planlama Taslakları"
+            icon="fas fa-file-pen"
+            data={drafts.data?.results ?? EMPTY_DRAFTS}
+            columns={draftColumns}
+            getRowId={(row) => String(row.id)}
+            loading={drafts.isFetching}
+            sort={{
+              sortBy: tzSort.sortBy,
+              sortDir: tzSort.sortDir,
+              onSortChange: (sortBy, sortDir) =>
+                apply({ tz_ordering: toOrdering(sortBy, sortDir) ?? '-updated_at', tz_page: '1' }),
+            }}
+            pagination={{
+              page: tzPage,
+              pageSize: tzPageSize,
+              total: drafts.data?.count ?? 0,
+              onPageChange: (next) => apply({ tz_page: String(next) }),
+              onPageSizeChange: (size) => apply({ tz_page_size: String(size), tz_page: '1' }),
+            }}
+            rowActions={draftActions}
+            emptyMessage="Taslak yok."
+            onRefresh={() => void drafts.refetch()}
+          />
+        ) : null}
         {/* Legacy put the first two side by side; at half width the actions scroll out of view. */}
         <Stack gap="sm">
           <FilterBar
@@ -670,7 +799,13 @@ export function DepartmentRequestsPage() {
 
       {formMode ? (
         <PlanningRequestFormModal
-          key={formMode.kind === 'edit' ? `edit-${formMode.request.id}` : 'create'}
+          key={
+            formMode.kind === 'edit'
+              ? `edit-${formMode.request.id}`
+              : formMode.draft
+                ? `draft-${formMode.draft.id}`
+                : 'create'
+          }
           mode={formMode}
           onClose={() => setFormMode(null)}
           onCreateReady={(request, departmentRequestId) =>

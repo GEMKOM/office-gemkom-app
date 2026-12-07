@@ -16,7 +16,6 @@ const PULLS = '/warehouse/pull-requests';
 const SLIPS = '/warehouse/production-slips';
 const TRANSFERS = '/warehouse/transfers';
 const COUNTS = '/warehouse/counts';
-const PIECE_COUNTS = '/warehouse/piece-counts';
 const WEIGHT_REDUCTION = '/warehouse/weight-reduction';
 const FASON = '/warehouse/fason';
 
@@ -35,7 +34,7 @@ export function WarehouseHubPage() {
     enabled: hasRouteAccess(EQUIPMENT),
   });
   const drafts = useQuery({
-    ...stockCountsQueryOptions({ status: 'draft', page_size: 1 }),
+    ...stockCountsQueryOptions({ status__in: 'draft,review', page_size: 1 }),
     enabled: hasRouteAccess(COUNTS),
   });
 
@@ -81,7 +80,7 @@ export function WarehouseHubPage() {
     {
       title: 'Sayım',
       description:
-        'Sayım farkları stoğa düzeltme olarak yansır; sac ve boy parça adediyle sayılır.',
+        'Kartlar ve sac / boy lotları tek sayımda, kör sayılır; onaylanan farklar stoğa düzeltme olarak yansır.',
       icon: 'fas fa-clipboard-check',
       iconColor: 'primary',
       stat: hasRouteAccess(COUNTS)
@@ -90,10 +89,7 @@ export function WarehouseHubPage() {
             label: 'açık sayım',
           }
         : undefined,
-      features: [
-        { label: 'Ana Stok Sayımı', icon: 'fas fa-clipboard-check', link: COUNTS },
-        { label: 'Sac ve Boy Sayımı', icon: 'fas fa-ruler-combined', link: PIECE_COUNTS },
-      ],
+      features: [{ label: 'Stok Sayımı', icon: 'fas fa-clipboard-check', link: COUNTS }],
     },
     {
       title: 'Raporlar',

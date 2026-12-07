@@ -615,7 +615,7 @@ function RowImpl<T>({
                 editor={editor}
                 row={row}
                 initial={toEditorText(editor, editorValue(editor, column, row))}
-                label={headerText(column.header)}
+                label={editor.label ?? headerText(column.header)}
                 onCommit={(raw, via) => events.onCellCommit(rowId, column.key, raw, via)}
                 onCancel={() => events.onCellCancel(rowId, column.key)}
               />
@@ -646,7 +646,7 @@ function RowImpl<T>({
             data-col={column.key}
             data-cell-state={cellState}
             tabIndex={edit?.tabStop === column.key ? 0 : -1}
-            aria-label={`${headerText(column.header)}: düzenlemek için Enter`}
+            aria-label={`${editor.label ?? headerText(column.header)}: düzenlemek için Enter`}
             onClick={(event) => {
               // Like legacy, the click edits instead of opening the row.
               event.stopPropagation();

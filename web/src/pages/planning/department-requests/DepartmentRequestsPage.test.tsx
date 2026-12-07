@@ -145,7 +145,36 @@ function renderPage(route = '/planning/department-requests') {
   );
 }
 
+const DRAFT = {
+  id: 21,
+  title: 'Yarım kalan bakım talebi',
+  description: '',
+  priority: 'normal',
+  needed_date: '2026-12-15',
+  check_inventory: false,
+  department_request: 3,
+  department_request_number: 'DR-2026-0003',
+  items: [
+    {
+      item_code: 'K-1',
+      item_name: 'Rulman',
+      item_unit: 'adet',
+      job_no: '254-01',
+      quantity: 4,
+      sourceIndex: 0,
+    },
+  ],
+  files: [],
+  item_count: 1,
+  created_by: 5,
+  created_by_name: 'Plan Ci',
+  created_at: '2026-12-05T09:00:00Z',
+  updated_at: '2026-12-06T16:30:00Z',
+};
+let drafts: (typeof DRAFT)[] = [];
+
 beforeEach(() => {
+  drafts = [];
   fetchMock.mockReset();
   fetchMock.mockImplementation((url, init) => {
     const method = init?.method ?? 'GET';
@@ -166,6 +195,13 @@ beforeEach(() => {
       }
       return json({ count: 2, results: PLANNING });
     }
+    if (method === 'GET' && path === '/planning/request-drafts/') {
+      const dr = u.searchParams.get('department_request');
+      const rows = drafts.filter((d) => !dr || String(d.department_request) === dr);
+      return json({ count: rows.length, results: rows });
+    }
+    if (method === 'GET' && path === '/planning/request-drafts/21/') return json(DRAFT);
+    if (method === 'PUT' && path === '/planning/request-drafts/21/') return json(DRAFT);
     if (method === 'GET' && path === '/planning/requests/7/') return json(PLANNING_DETAIL);
     if (method === 'GET' && path === '/planning/requests/8/') return json(ERP_DETAIL);
     if (method === 'GET' && path === '/users/dropdown/') {
@@ -397,4 +433,52 @@ it('marks a pending ERP request ready with its ERP code', async () => {
     request_number: 'E-1',
   });
   await waitFor(() => expect(screen.queryByText('Planlama Talebi Detayları')).toBeNull());
+});
+
+it('lists planning drafts only when there are some', async () => {
+  renderPage();
+  expect(await screen.findByText('Rulman alımı')).toBeInTheDocument();
+  expect(screen.queryByText('Planlama Taslakları')).toBeNull();
+});
+
+it('a draft is reopened, sent through the 3 steps with draft_id, and Transfer Et finds it', async () => {
+  drafts = [DRAFT];
+  renderPage();
+  expect(await screen.findByText('Yarım kalan bakım talebi')).toBeInTheDocument();
+  expect(screen.getAllByText('Planlama Taslakları').length).toBeGreaterThan(0);
+  expect(within(row('Yarım kalan bakım talebi')).getByText('Taslak')).toBeInTheDocument();
+
+  // Transfer Et on its department request opens the draft, not a fresh form.
+  await screen.findByText('ayse');
+  fireEvent.click(within(row('ayse')).getByRole('button', { name: 'Transfer Et' }));
+  expect(await screen.findByText('Taslak Planlama Talebi')).toBeInTheDocument();
+  expect(notify.info).toHaveBeenCalledWith('Bu departman talebi için kaydedilmiş taslak açıldı');
+  expect(callsTo('/planning/department-requests/3/')).toHaveLength(0);
+  await waitFor(() => expect(callsTo('/projects/job-orders/dropdown/')).toHaveLength(1));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Gönder' }));
+  expect(await screen.findByText('Departman Talebi Transfer İşlemi')).toBeInTheDocument();
+  expect(callsTo('/planning/request-drafts/21/', 'PUT')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Excel Dışa Aktar' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: /ERP Kodu/ }), {
+    target: { value: 'ERP-77' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Devam Et' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Talebi Gönder' }));
+
+  await waitFor(() => expect(callsTo('/planning/requests/', 'POST')).toHaveLength(1));
+  const body = callsTo('/planning/requests/', 'POST')[0]!.body as FormData;
+  expect(body.get('draft_id')).toBe('21');
+  expect(body.get('department_request_id')).toBe('3');
+  expect(body.get('request_number')).toBe('ERP-77');
+  expect(JSON.parse(String(body.get('items')))).toEqual([
+    {
+      job_no: '254-01',
+      quantity: 4,
+      item_code: 'K-1',
+      item_name: 'Rulman',
+      item_unit: 'adet',
+      source_item_index: 0,
+    },
+  ]);
 });

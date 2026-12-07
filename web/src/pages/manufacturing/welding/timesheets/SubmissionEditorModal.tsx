@@ -4,13 +4,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useJobOrderOptions } from '@/api/reference/jobOrders';
 import {
   approveSubmission,
+  reopenSubmission,
   sendBackSubmission,
   submissionQueryOptions,
   updateSubmission,
   type Submission,
   type TimesheetFlag,
 } from '@/api/welding/timesheets';
-import { FaIcon, ModalBody, ModalFooter, ModalHeader, modalClassNames, notify } from '@/ui';
+import { confirm, FaIcon, ModalBody, ModalFooter, ModalHeader, modalClassNames, notify } from '@/ui';
 import { buildSubmissionEdits, padCells, type SourceRow } from './editPayload';
 import {
   CELLS,
@@ -240,6 +241,29 @@ function Editor({ submission, onClose }: { submission: Submission; onClose: () =
       }
     });
 
+  // An approved day is read-only; taking the approval back removes its time
+  // entries and returns it to review, where it is corrected and approved again.
+  const [approved, setApproved] = useState(submission.status === 'approved');
+  const reopen = () =>
+    run(async () => {
+      const ok = await confirm({
+        title: 'Onayı geri al',
+        icon: 'fas fa-lock-open',
+        message:
+          'Bu günün onayı geri alınacak ve oluşturulan zaman kayıtları silinecek. Düzelttikten sonra yeniden onaylamanız gerekir. Devam edilsin mi?',
+        confirmLabel: 'Onayı geri al',
+      });
+      if (!ok) return;
+      try {
+        const res = await reopenSubmission(submission.id);
+        setEdit(hydrate(res.submission));
+        setApproved(false);
+        notify.success('Onay geri alındı; düzeltip yeniden onaylayın');
+      } catch (error) {
+        notify.error(error, { fallback: 'Onay geri alınamadı' });
+      }
+    });
+
   const offered = [...edit.offered, { job_no: GENERAL, title: '' }].filter((j) => !added.has(j.job_no));
 
   return (
@@ -425,6 +449,17 @@ function Editor({ submission, onClose }: { submission: Submission; onClose: () =
             <Button size="xs" variant="default" leftSection={<FaIcon icon="fas fa-times" />} onClick={onClose}>
               Kapat
             </Button>
+            {approved ? (
+              <Button
+                size="xs"
+                variant="outline"
+                leftSection={<FaIcon icon="fas fa-lock-open" />}
+                loading={busy}
+                onClick={() => void reopen()}
+              >
+                Onayı geri al ve düzelt
+              </Button>
+            ) : null}
             {edit.locked ? null : (
               <>
                 <Button
