@@ -21,6 +21,7 @@ import {
   type GridTarget,
   type GridTooltip,
 } from '@/features/plan-grid/PlanningGrid';
+import { EN_PICKER_LABELS, GridColumnPicker } from '@/features/plan-grid/GridColumnPicker';
 import { formatDMY } from '@/features/plan-sheet/dateEntry';
 import type { ZoomUnit } from '@/features/plan-sheet/timeline';
 import type { SheetHoliday } from '@/features/plan-sheet/types';
@@ -63,8 +64,22 @@ export interface OfferPlanGridProps {
   interactive?: boolean;
   /** Tighter columns (the printed copy). */
   compact?: boolean;
+  /** The viewer's column choice: hidden fields and dragged widths. */
+  columnPrefs?: PlanColumnPrefs;
+  /** Present: the header has the column picker and draggable column edges. */
+  onColumnPrefsChange?: (prefs: PlanColumnPrefs) => void;
   className?: string;
 }
+
+/** What a viewer chose for the columns (kept in their browser). */
+export interface PlanColumnPrefs {
+  /** Hidden fields; the name column always shows. */
+  hidden: string[];
+  /** Dragged widths, px by field. */
+  widths: Record<string, number>;
+}
+
+export const NO_COLUMN_PREFS: PlanColumnPrefs = { hidden: [], widths: {} };
 
 const KIND_OPTIONS = [
   { value: 'phase', label: 'Aşama' },
@@ -118,13 +133,31 @@ const COMPACT_WIDTHS: Record<string, number> = {
   note: 150,
 };
 
+/** Each field's width: the viewer's dragged one, else the default. */
+export function planColumnWidths(
+  compact = false,
+  overrides: Readonly<Record<string, number>> = {},
+): Record<string, number> {
+  return { ...(compact ? COMPACT_WIDTHS : WIDTHS), ...overrides };
+}
+
+/** The fields shown: what the plan uses, minus what the viewer hid. */
+export function visiblePlanFields(
+  fields: readonly string[],
+  prefs: PlanColumnPrefs = NO_COLUMN_PREFS,
+): string[] {
+  const hidden = new Set(prefs.hidden);
+  return fields.filter((f) => f === 'name' || !hidden.has(f));
+}
+
 /** The frozen table's width for these fields (and the row buttons). */
 export function planGridWidth(
   fields: readonly string[],
   editable: boolean,
   compact = false,
+  overrides: Readonly<Record<string, number>> = {},
 ): number {
-  const widths = compact ? COMPACT_WIDTHS : WIDTHS;
+  const widths = planColumnWidths(compact, overrides);
   return fields.reduce((sum, f) => sum + (widths[f] ?? 100), 0) + (editable ? ACTION_WIDTH : 0);
 }
 
@@ -149,6 +182,8 @@ export function OfferPlanGrid({
   hostWidth = null,
   interactive = true,
   compact = false,
+  columnPrefs = NO_COLUMN_PREFS,
+  onColumnPrefsChange,
   className,
 }: OfferPlanGridProps) {
   const editable = typeof onChange === 'function';
@@ -173,17 +208,37 @@ export function OfferPlanGrid({
     });
   }, [tasks, collapsed, calendar, editable]);
 
-  const fields = useMemo(() => planColumnFields(tasks, editable), [tasks, editable]);
-  const ownWidth = planGridWidth(fields, editable, compact);
-  const widths = compact ? COMPACT_WIDTHS : WIDTHS;
-  const [userWidth, setUserWidth] = useState<number | null>(null);
-  const gridWidth = gridWidthProp ?? userWidth ?? ownWidth;
+  const available = useMemo(() => planColumnFields(tasks, editable), [tasks, editable]);
+  const fields = useMemo(() => visiblePlanFields(available, columnPrefs), [available, columnPrefs]);
+  const widths = useMemo(
+    () => planColumnWidths(compact, columnPrefs.widths),
+    [compact, columnPrefs.widths],
+  );
+  const ownWidth = planGridWidth(fields, editable, compact, columnPrefs.widths);
+  // What the grip set, until the columns change again.
+  const [userWidth, setUserWidth] = useState<{ width: number; basis: number } | null>(null);
+  const gridWidth =
+    gridWidthProp ?? (userWidth && userWidth.basis === ownWidth ? userWidth.width : ownWidth);
+
+  const columnLabel = useCallback(
+    (field: string) =>
+      ({
+        name: t('İş / Aşama', 'Task / Phase'),
+        kind: 'Tür',
+        responsible: t('Sorumlu', 'Owner'),
+        start: t('Başlangıç', 'Start'),
+        end: t('Bitiş', 'End'),
+        wd: t('Süre', 'Days'),
+        note: t('Açıklama', 'Notes'),
+      })[field] ?? field,
+    [t],
+  );
 
   const columns = useMemo<GridColumn<EditRow>[]>(() => {
     const all: Record<string, GridColumn<EditRow>> = {
       name: {
         field: 'name',
-        label: t('İş / Aşama', 'Task / Phase'),
+        label: columnLabel('name'),
         width: `${widths.name}px`,
         value: (row) => row.task.name,
         render: (row) => (
@@ -204,7 +259,7 @@ export function OfferPlanGrid({
       },
       kind: {
         field: 'kind',
-        label: 'Tür',
+        label: columnLabel('kind'),
         width: `${widths.kind}px`,
         type: 'select',
         options: KIND_OPTIONS,
@@ -213,14 +268,14 @@ export function OfferPlanGrid({
       },
       responsible: {
         field: 'responsible',
-        label: t('Sorumlu', 'Owner'),
+        label: columnLabel('responsible'),
         width: `${widths.responsible}px`,
         value: (row) => row.task.responsible,
         render: (row) => <span className={classes.muted}>{row.task.responsible}</span>,
       },
       start: {
         field: 'start',
-        label: t('Başlangıç', 'Start'),
+        label: columnLabel('start'),
         width: `${widths.start}px`,
         type: 'date',
         cellClass: 'col-date',
@@ -233,7 +288,7 @@ export function OfferPlanGrid({
       },
       end: {
         field: 'end',
-        label: t('Bitiş', 'End'),
+        label: columnLabel('end'),
         width: `${widths.end}px`,
         type: 'date',
         cellClass: 'col-date',
@@ -246,7 +301,7 @@ export function OfferPlanGrid({
       },
       wd: {
         field: 'wd',
-        label: t('Süre', 'Days'),
+        label: columnLabel('wd'),
         title: t('İş günü', 'Working days'),
         width: `${widths.wd}px`,
         type: 'number',
@@ -268,7 +323,7 @@ export function OfferPlanGrid({
       },
       note: {
         field: 'note',
-        label: t('Açıklama', 'Notes'),
+        label: columnLabel('note'),
         width: `${widths.note}px`,
         grow: true,
         value: (row) => row.task.note,
@@ -280,7 +335,7 @@ export function OfferPlanGrid({
       },
     };
     return fields.map((f) => all[f]!);
-  }, [fields, t, widths]);
+  }, [fields, t, widths, columnLabel]);
 
   const isCellEditable = useCallback(
     (row: EditRow, field: string) => {
@@ -359,8 +414,8 @@ export function OfferPlanGrid({
       tone: row.kind === 'phase' ? 'brand' : row.kind === 'milestone' ? 'purple' : 'blue',
       label: row.task.name,
       title: `${row.task.name} · ${formatDMY(row.start)} – ${formatDMY(row.end)}`,
+      // Every bar says where it ends, phase brackets included.
       endDate: row.end,
-      hideEndLabel: row.kind === 'phase',
     };
   }, []);
 
@@ -543,7 +598,42 @@ export function OfferPlanGrid({
       onToggleAll={() => onCollapsedChange(allCollapsed ? new Set() : new Set(phaseKeys))}
       allCollapsed={allCollapsed}
       onZoomChange={onZoomChange}
-      onGridWidthChange={setUserWidth}
+      onGridWidthChange={(width) => setUserWidth({ width, basis: ownWidth })}
+      onColumnResize={
+        onColumnPrefsChange
+          ? (field, width) => {
+              const next = { ...columnPrefs.widths };
+              if (width == null) delete next[field];
+              else next[field] = width;
+              onColumnPrefsChange({ ...columnPrefs, widths: next });
+            }
+          : undefined
+      }
+      minColumnWidth={44}
+      headerActions={
+        onColumnPrefsChange ? (
+          <GridColumnPicker
+            columns={available.map((f) => ({
+              field: f,
+              label: columnLabel(f),
+              always: f === 'name',
+            }))}
+            visible={fields}
+            onChange={(shown) =>
+              onColumnPrefsChange({
+                ...columnPrefs,
+                hidden: available.filter((f) => !shown.includes(f)),
+              })
+            }
+            onResetWidths={
+              Object.keys(columnPrefs.widths).length
+                ? () => onColumnPrefsChange({ ...columnPrefs, widths: {} })
+                : undefined
+            }
+            labels={lang === 'en' ? EN_PICKER_LABELS : undefined}
+          />
+        ) : undefined
+      }
       onAction={onAction}
       emptyText={
         editable

@@ -141,6 +141,8 @@ export interface GridLabels {
   progress: string;
   /** Working days, after the number on the termin tag ("+15g"). */
   daysShort: string;
+  /** The hover text of a column's resize edge. */
+  resizeColumn: string;
 }
 
 /** The grid's words on an English page (plan sheet and offer plan links). */
@@ -152,6 +154,7 @@ export const EN_GRID_LABELS: GridLabels = {
   end: 'End',
   progress: 'Progress',
   daysShort: 'd',
+  resizeColumn: 'Drag to resize · double-click to reset',
 };
 
 const DEFAULT_LABELS: GridLabels = {
@@ -162,6 +165,7 @@ const DEFAULT_LABELS: GridLabels = {
   end: 'Bitiş',
   progress: 'İlerleme',
   daysShort: 'g',
+  resizeColumn: 'Genişletmek için sürükleyin · sıfırlamak için çift tıklayın',
 };
 
 /** What a row's bar may be dragged for; null or both false = fixed. */
@@ -274,6 +278,11 @@ export interface PlanningGridProps<R extends GridRowBase> {
   links?: (rows: readonly R[]) => readonly GridLink[];
   /** Rendered at the right end of the frozen header (the column picker). */
   headerActions?: ReactNode;
+  /** Columns take a drag on their header's right edge: the new width in px,
+   *  or null after a double-click (back to the column's own width). */
+  onColumnResize?: (field: string, width: number | null) => void;
+  /** The narrowest a dragged column gets; default 48. */
+  minColumnWidth?: number;
   /** No rows yet because they are still loading: placeholder rows. */
   loading?: boolean;
   emptyText?: ReactNode;
@@ -360,8 +369,15 @@ function sameTimeline(a: Timeline | null, b: Timeline): boolean {
   );
 }
 
-function colStyle(col: { width: string; grow?: boolean }): CSSProperties {
-  return col.grow ? { width: col.width, flex: `1 0 ${col.width}` } : { width: col.width };
+/** The CSS variable a column's width can be overridden with while its edge
+ *  is dragged (every cell of the column reads it). */
+function colVar(field: string): string {
+  return `--pgc-${field.replace(/[^\w-]/g, '_')}`;
+}
+
+function colStyle(col: { field: string; width: string; grow?: boolean }): CSSProperties {
+  const width = `var(${colVar(col.field)}, ${col.width})`;
+  return col.grow ? { width, flex: `1 0 ${width}` } : { width };
 }
 
 function fieldValue<R>(row: R, col: GridColumn<R>): unknown {
@@ -782,6 +798,9 @@ interface HeaderProps {
   headerActions?: ReactNode;
   onToggleAll?: () => void;
   onGripDown?: (e: ReactPointerEvent<HTMLDivElement>) => void;
+  /** Present when columns can be resized. */
+  onColumnResizeDown?: (e: ReactPointerEvent<HTMLSpanElement>, field: string) => void;
+  onColumnResizeReset?: (field: string) => void;
 }
 
 const GridHeader = memo(function GridHeader({
@@ -794,6 +813,8 @@ const GridHeader = memo(function GridHeader({
   headerActions,
   onToggleAll,
   onGripDown,
+  onColumnResizeDown,
+  onColumnResizeReset,
 }: HeaderProps) {
   const tiers = timelineTiers(timeline);
   // Today's column is marked on the scale itself, so its label stays legible.
@@ -825,6 +846,15 @@ const GridHeader = memo(function GridHeader({
               />
             ) : null}
             {c.label}
+            {interactive && onColumnResizeDown ? (
+              <span
+                className="pg-col-resize"
+                title={labels.resizeColumn}
+                aria-hidden
+                onPointerDown={(e) => onColumnResizeDown(e, c.field)}
+                onDoubleClick={() => onColumnResizeReset?.(c.field)}
+              />
+            ) : null}
           </div>
         ))}
         <div className="pg-hcell pg-hcell-actions">{interactive ? headerActions : null}</div>
@@ -1387,6 +1417,43 @@ export function PlanningGrid<R extends GridRowBase>(props: PlanningGridProps<R>)
     window.addEventListener('pointerup', up);
   }, []);
 
+  // Dragging a column's edge: the column's variable and the frozen pane's
+  // width move under the pointer; the page hears the final width.
+  const onColumnResizeDown = useCallback(
+    (e: ReactPointerEvent<HTMLSpanElement>, field: string) => {
+      const host = hostRef.current;
+      const cell = (e.currentTarget as HTMLElement).parentElement;
+      if (!host || !cell) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const startX = e.clientX;
+      const startW = cell.getBoundingClientRect().width;
+      const startGrid = latest.current.gridWidth ?? 560;
+      const min = latest.current.minColumnWidth ?? 48;
+      const name = colVar(field);
+      let width = startW;
+      document.body.classList.add('pg-resizing');
+      const move = (ev: PointerEvent) => {
+        width = Math.max(min, Math.round(startW + (ev.clientX - startX)));
+        host.style.setProperty(name, `${width}px`);
+        host.style.setProperty('--pg-grid-w', `${startGrid + (width - startW)}px`);
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        document.body.classList.remove('pg-resizing');
+        host.style.removeProperty(name);
+        host.style.removeProperty('--pg-grid-w');
+        if (Math.round(width) !== Math.round(startW)) latest.current.onColumnResize?.(field, width);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    },
+    [],
+  );
+  const onColumnResizeReset = useCallback((field: string) => latest.current.onColumnResize?.(field, null), []);
+  const resizable = !!props.onColumnResize;
+
   const todayX = timeline.xOf(toKey(effectiveToday));
   const style = {
     '--pg-grid-w': `${gridWidth}px`,
@@ -1417,6 +1484,8 @@ export function PlanningGrid<R extends GridRowBase>(props: PlanningGridProps<R>)
             headerActions={headerActions}
             onToggleAll={toggleAll}
             onGripDown={onGripDown}
+            onColumnResizeDown={resizable ? onColumnResizeDown : undefined}
+            onColumnResizeReset={resizable ? onColumnResizeReset : undefined}
           />
           <div
             className="pg-rows"

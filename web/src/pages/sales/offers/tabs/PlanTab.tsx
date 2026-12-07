@@ -18,6 +18,7 @@ import {
   revokeOfferPlanLink,
   saveOfferPlan,
 } from '@/api/sales/offerPlan';
+import { COLUMN_PREFS_KEYS, usePlanColumnPrefs } from '@/features/offer-plan/columnPrefs';
 import { OfferPlanGrid } from '@/features/offer-plan/OfferPlanGrid';
 import { addTask, planProblem } from '@/features/offer-plan/planRows';
 import type {
@@ -76,6 +77,7 @@ function PlanEditor({ offerId, data }: { offerId: number; data: OfferPlanData })
   const [draft, setDraft] = useState<OfferPlanInput>(() => inputOf(data));
   const [zoom, setZoom] = useState<ZoomUnit>('week');
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [columnPrefs, setColumnPrefs] = usePlanColumnPrefs(COLUMN_PREFS_KEYS.editor);
   const calendar = useMemo(() => createWorkdayCalendar(saved.holidays), [saved.holidays]);
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(inputOf(saved));
@@ -198,6 +200,8 @@ function PlanEditor({ offerId, data }: { offerId: number; data: OfferPlanData })
           deliveryDate={saved.offer.delivery_date_requested}
           onChange={(tasks) => setDraft((d) => ({ ...d, tasks }))}
           onEditError={(message) => notify.warning(message)}
+          columnPrefs={columnPrefs}
+          onColumnPrefsChange={setColumnPrefs}
         />
       </div>
 
