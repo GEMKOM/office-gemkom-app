@@ -514,35 +514,6 @@
 
 /* ---- column picker ---- */
 
-.pickerHead {
-  padding: 3px 8px 6px;
-  font-size: 0.66rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #adb5bd;
-}
-
-.pickerItem {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 8px;
-  border-radius: 4px;
-  color: #343a40;
-  font-size: 0.8rem;
-}
-
-.pickerItem:hover {
-  background: #f1f3f5;
-}
-
-.pickerLock {
-  margin-left: auto;
-  font-size: 0.62rem;
-  color: #adb5bd;
-}
-
 /* ---- block dialogs ---- */
 
 .allocInfo {

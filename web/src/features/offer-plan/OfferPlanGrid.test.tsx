@@ -1,6 +1,8 @@
-import { fireEvent, render } from '@testing-library/react';
+import { MantineProvider } from '@mantine/core';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { OfferPlanGrid } from './OfferPlanGrid';
+import { theme } from '@/theme';
+import { NO_COLUMN_PREFS, OfferPlanGrid, type PlanColumnPrefs } from './OfferPlanGrid';
 import type { OfferPlanTask } from './types';
 
 const PLAN: OfferPlanTask[] = [
@@ -71,6 +73,10 @@ describe('OfferPlanGrid', () => {
     expect(cell(container, 'a', 'wd')).toHaveTextContent('5 ig');
     // The requested delivery is tagged once, on the first row.
     expect(container.querySelectorAll('.pg-target-tag')).toHaveLength(1);
+    // Phase brackets print their end date too.
+    expect(container.querySelector('.pg-row[data-row="p1"] .pg-bar-end')).toHaveTextContent(
+      '11.01',
+    );
   });
 
   it('is read-only and drops unused columns on the customer copy', () => {
@@ -127,5 +133,63 @@ describe('OfferPlanGrid', () => {
 
     fireEvent.click(button('p1', 'delete'));
     expect(onChange.mock.lastCall![0]).toEqual([]);
+  });
+
+  describe('columns', () => {
+    function ColumnsHarness({ onPrefs }: { onPrefs: (p: PlanColumnPrefs) => void }) {
+      const [prefs, setPrefs] = useState<PlanColumnPrefs>(NO_COLUMN_PREFS);
+      return (
+        <MantineProvider theme={theme}>
+          <OfferPlanGrid
+            tasks={PLAN}
+            zoom="week"
+            collapsed={new Set()}
+            onCollapsedChange={() => {}}
+            hostWidth={1800}
+            columnPrefs={prefs}
+            onColumnPrefsChange={(p) => {
+              onPrefs(p);
+              setPrefs(p);
+            }}
+          />
+        </MantineProvider>
+      );
+    }
+
+    it('drops hidden columns and offers the picker', () => {
+      const { container } = render(
+        <MantineProvider theme={theme}>
+          <OfferPlanGrid
+            tasks={PLAN}
+            zoom="week"
+            collapsed={new Set()}
+            onCollapsedChange={() => {}}
+            hostWidth={1800}
+            columnPrefs={{ hidden: ['responsible', 'name'], widths: {} }}
+            onColumnPrefsChange={() => {}}
+          />
+        </MantineProvider>,
+      );
+      expect(container.querySelector('[data-field="responsible"]')).toBeNull();
+      // The name column cannot be hidden.
+      expect(container.querySelector('[data-field="name"]')).not.toBeNull();
+      expect(screen.getByRole('button', { name: 'Sütunları seç' })).toBeInTheDocument();
+    });
+
+    it('resizes a column by dragging its edge, and a double-click resets it', () => {
+      const onPrefs = vi.fn();
+      const { container } = render(<ColumnsHarness onPrefs={onPrefs} />);
+      const edges = container.querySelectorAll<HTMLElement>('.pg-header .pg-col-resize');
+      expect(edges.length).toBeGreaterThan(0);
+      const nameEdge = edges[0]!;
+      fireEvent.pointerDown(nameEdge, { clientX: 100 });
+      fireEvent.pointerMove(window, { clientX: 520 });
+      fireEvent.pointerUp(window);
+      expect(onPrefs).toHaveBeenLastCalledWith({ hidden: [], widths: { name: 420 } });
+      expect(cell(container, 'a', 'name').style.width).toContain('420px');
+
+      fireEvent.doubleClick(nameEdge);
+      expect(onPrefs).toHaveBeenLastCalledWith({ hidden: [], widths: {} });
+    });
   });
 });

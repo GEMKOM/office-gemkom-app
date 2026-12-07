@@ -16,11 +16,13 @@ import { useEffect, useEffectEvent, useMemo, useState, type CSSProperties } from
 import { flushSync } from 'react-dom';
 import { useSearchParams } from 'react-router';
 import { getOfferPlan, getSharedOfferPlan } from '@/api/sales/offerPlan';
+import { COLUMN_PREFS_KEYS, usePlanColumnPrefs } from '@/features/offer-plan/columnPrefs';
 import {
   OfferPlanGrid,
   planColumnFields,
   planGridWidth,
   planRowSpan,
+  visiblePlanFields,
 } from '@/features/offer-plan/OfferPlanGrid';
 import { buildPlanRows } from '@/features/offer-plan/planRows';
 import type { OfferPlanLang, SharedOfferPlan } from '@/features/offer-plan/types';
@@ -111,6 +113,8 @@ function PlanView({ data, autoPrint }: { data: PageData; autoPrint: boolean }) {
   const [zoom, setZoom] = useState<ZoomUnit>('week');
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [print, setPrint] = useState<PrintLayout | null>(null);
+  // The customer's own column choice, kept in their browser; the PDF follows it.
+  const [columnPrefs, setColumnPrefs] = usePlanColumnPrefs(COLUMN_PREFS_KEYS.customer);
   const calendar = useMemo(() => createWorkdayCalendar(holidays), [holidays]);
   const totalWd = calendar.workingDaysInclusive(plan.start, plan.end);
   const weeks =
@@ -136,7 +140,8 @@ function PlanView({ data, autoPrint }: { data: PageData; autoPrint: boolean }) {
   // layout is rendered synchronously there; afterprint brings the screen back.
   const fitForPrint = useEffectEvent(() => {
     const rows = buildPlanRows(plan.tasks, collapsed, calendar).filter((r) => !r.groupKey);
-    const width = planGridWidth(planColumnFields(plan.tasks, false), false, true);
+    const fields = visiblePlanFields(planColumnFields(plan.tasks, false), columnPrefs);
+    const width = planGridWidth(fields, false, true, columnPrefs.widths);
     flushSync(() => setPrint(printLayout(rows, zoom, width, new Date(), planRowSpan)));
   });
   useEffect(() => {
@@ -286,6 +291,8 @@ function PlanView({ data, autoPrint }: { data: PageData; autoPrint: boolean }) {
             colWidth={print?.colWidth ?? null}
             hostWidth={print?.hostWidth ?? null}
             compact={!!print}
+            columnPrefs={columnPrefs}
+            onColumnPrefsChange={setColumnPrefs}
           />
         </div>
 

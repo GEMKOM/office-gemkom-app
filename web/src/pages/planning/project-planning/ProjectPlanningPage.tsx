@@ -1,15 +1,13 @@
 // İmalat Planlama (/planning/project-planning/): Excel-style multi-project
 // tracking per team / subcontractor, with the plan's Gantt in the same rows.
 // Port of planning/project-planning/planning.js; the working copy and its
-// rules live in model/store.ts, the sheet in grid/PlanningGrid.tsx.
+// rules live in model/store.ts, the sheet in features/plan-grid/PlanningGrid.tsx.
 
 import {
   ActionIcon,
   Alert,
   Button,
-  Checkbox,
   MultiSelect,
-  Popover,
   SegmentedControl,
   Select,
   Switch,
@@ -54,6 +52,7 @@ import {
   rowTarget,
   rowTooltip,
 } from './columns';
+import { GridColumnPicker } from '@/features/plan-grid/GridColumnPicker';
 import { ZOOMS, type ZoomUnit } from '@/features/plan-sheet/timeline';
 import {
   normalizeZoom,
@@ -130,48 +129,6 @@ function useStore(): PlanningStore {
   });
   useSyncExternalStore(store.subscribe, store.getVersion);
   return store;
-}
-
-function ColumnPicker({ keys, onChange }: { keys: string[]; onChange: (keys: string[]) => void }) {
-  const active = new Set(keys);
-  return (
-    <Popover position="bottom-end" shadow="md" withinPortal>
-      <Popover.Target>
-        <button
-          type="button"
-          className="pg-action-btn pg-columns-btn"
-          title="Sütunları seç"
-          aria-label="Sütunları seç"
-        >
-          <i className="fas fa-table-columns" />
-        </button>
-      </Popover.Target>
-      <Popover.Dropdown p={5}>
-        <div className={s.pickerHead}>Sütunlar</div>
-        {GRID_COLUMNS.map((c) => (
-          <label key={c.field} className={s.pickerItem}>
-            <Checkbox
-              size="xs"
-              color="#8b0000"
-              checked={c.always || active.has(c.field)}
-              disabled={c.always}
-              onChange={(e) => {
-                const next = new Set(active);
-                GRID_COLUMNS.forEach((col) => col.always && next.add(col.field));
-                if (e.currentTarget.checked) next.add(c.field);
-                else next.delete(c.field);
-                onChange(GRID_COLUMNS.filter((col) => next.has(col.field)).map((col) => col.field));
-              }}
-            />
-            <span>{c.label}</span>
-            {c.always ? (
-              <i className={`fas fa-lock ${s.pickerLock}`} title="Her zaman açık" />
-            ) : null}
-          </label>
-        ))}
-      </Popover.Dropdown>
-    </Popover>
-  );
 }
 
 function ResourceTabs({ store }: { store: PlanningStore }) {
@@ -1039,8 +996,9 @@ export function ProjectPlanningPage() {
             )
           }
           headerActions={
-            <ColumnPicker
-              keys={columnKeys}
+            <GridColumnPicker
+              columns={GRID_COLUMNS}
+              visible={columnKeys}
               onChange={(keys) => {
                 writeStored(STORAGE_KEYS.columns, JSON.stringify(keys));
                 setColumnKeys(keys);
