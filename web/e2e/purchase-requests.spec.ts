@@ -65,6 +65,9 @@ test('registry: lists the requests and keeps filters in the URL', async ({ page,
     {
       'GET /procurement/purchase-requests/': { json: paginated([ROW]) },
       'GET /procurement/status-choices/': { json: [{ value: 'submitted', label: 'Gönderildi' }] },
+      'GET /procurement/purchase-requests/suppliers/': {
+        json: [{ id: 3, name: 'e2e Tedarikçi', count: 1 }],
+      },
     },
     { session },
   );
@@ -73,6 +76,16 @@ test('registry: lists the requests and keeps filters in the URL', async ({ page,
   await expect(page.locator('tr[data-row-id="5"]')).toContainText('e2e Konveyör');
   const list = backend.callsTo('/procurement/purchase-requests/', 'GET').at(-1)!;
   expect(new URLSearchParams(list.query).get('priority')).toBe('urgent');
+
+  // One search box: a job no (or supplier, item …) finds requests of every user.
+  await page.getByLabel('Arama').fill('293-05');
+  await expect(page).toHaveURL(/q=293-05/);
+  await expect
+    .poll(() => {
+      const query = new URLSearchParams(backend.callsTo('/procurement/purchase-requests/', 'GET').at(-1)!.query);
+      return [query.get('q'), query.get('requestor'), query.get('priority')];
+    })
+    .toEqual(['293-05', null, 'urgent']);
   consoleErrors.expectNone();
 });
 
@@ -141,8 +154,8 @@ test('create: builds a request and sends it', async ({ page, consoleErrors }) =>
   expect(body.items).toEqual([
     expect.objectContaining({
       code: 'A1',
-      quantity: '4.00',
-      allocations: [{ job_no: '254-01', quantity: '4.00' }],
+      quantity: '4.000',
+      allocations: [{ job_no: '254-01', quantity: '4.000' }],
       planning_request_item_id: 21,
     }),
   ]);

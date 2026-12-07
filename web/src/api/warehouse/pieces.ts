@@ -1,18 +1,31 @@
 import { queryOptions } from '@tanstack/react-query';
-import { barMetres } from '@/lib/format';
+import { barMetres, formatNumber } from '@/lib/format';
 import { apiFetch } from '../client';
-import { extractResults, toPaginated } from '../types';
+import { extractResults, toPaginated, type Paginated } from '../types';
 
 // Sac & boy stoğu (backend /warehouse/pieces/): plate and boy (profile, pipe,
 // bar) material held as pieces of a stock card. Each lot is pieces of one
 // size at one place: Hammadde, İş Emri on a job, Mamul, or at a supplier
 // (Fasonda: held there, not consumed). Weights come from the backend; a card
 // without thickness (plate) or kg/m (boy) gives no weight, never 0.
+// Every plate sheet is a row of its own (quantity 1) with its own code
+// (S26-00001), written on the sheet; bars stay lots of identical pieces.
 
 export type PieceKind = 'plate' | 'boy';
 
+/**
+ * A plate piece's outline. width_mm × length_mm is always its bounding box: a rectangle's
+ * en × boy, a triangle's taban × yükseklik, a circle's çap (both), an irregular piece's
+ * box with its estimated area (area_m2), which its weight comes from. Bars are rectangles.
+ */
+export type PieceShape = 'rectangle' | 'triangle' | 'circle' | 'irregular';
+
 export interface MaterialPiece {
   id: number;
+  /** A plate sheet's own code (S26-00001), written on the sheet; null for bars. */
+  code?: string | null;
+  /** The code of the sheet this one was cut or split from (a remnant's sheet). */
+  parent_code?: string | null;
   item: number;
   item_code: string;
   item_name: string;
@@ -23,6 +36,10 @@ export interface MaterialPiece {
   plate_thickness_mm?: string | null;
   width_mm: string | null;
   length_mm: string;
+  /** Plates: the outline (width × length is its bounding box); bars are always rectangle. */
+  shape?: PieceShape;
+  /** Irregular plates only: the estimated area in m² ("0.4500"); else null. */
+  area_m2?: string | null;
   quantity: number;
   /** Sheets CNC cuts have reserved of the lot (they leave stock when the cut is processed). */
   reserved_quantity?: number;
@@ -40,8 +57,14 @@ export interface MaterialPiece {
   job_no: string;
   supplier: number | null;
   supplier_name: string | null;
+  /** The rack it sits on (/warehouse/locations/); null: none yet. */
+  location?: number | null;
+  location_code?: string | null;
+  location_name?: string | null;
   origin: string;
+  /** Where it first came from; a split row (origin 'split') shows its parent's source here. */
   origin_label: string;
+  source_origin?: string;
   parent: number | null;
   needs_review: boolean;
   review_note: string;
@@ -79,7 +102,15 @@ export interface PieceChange {
   /** field → [old, new] */
   changes: Partial<
     Record<
-      'heat_number' | 'certificate_no' | 'note' | 'needs_review' | 'width_mm' | 'length_mm',
+      | 'heat_number'
+      | 'certificate_no'
+      | 'note'
+      | 'needs_review'
+      | 'width_mm'
+      | 'length_mm'
+      | 'shape'
+      | 'area_m2'
+      | 'location',
       [unknown, unknown]
     >
   >;
@@ -101,6 +132,9 @@ export interface PieceEdit {
    */
   width_mm?: string | null;
   length_mm?: string;
+  /** A plate's outline, corrected with its size (change_note required). */
+  shape?: PieceShape;
+  area_m2?: string | null;
   change_note?: string;
 }
 
@@ -157,6 +191,27 @@ export interface PiecesParams {
   available?: 'true';
   /** The lots received for this planning line in Mal kabul (and split off them). */
   planning_item?: number;
+  /** Lots on this location (/warehouse/locations/). */
+  location?: number;
+  /** Lots on no location. */
+  no_location?: 'true';
+}
+
+/** Sac Stoğu: the pieces of one card and size (each plate sheet with its code). */
+export interface PieceGroup {
+  /** item:width:length:shape */
+  key: string;
+  item: number;
+  item_code: string;
+  width_mm: string | null;
+  length_mm: string;
+  /** A circle and a rectangle of the same box are two groups. */
+  shape?: PieceShape;
+  /** Rows (one per plate sheet). */
+  lots: number;
+  /** Pieces in them. */
+  quantity: number;
+  pieces: MaterialPiece[];
 }
 
 export interface PieceCardsParams {
@@ -179,9 +234,17 @@ export interface PieceInput extends PiecePlace {
   quantity: number;
   width_mm?: string | null;
   length_mm: string;
+  /** Plates (default rectangle); area_m2 for an irregular one. */
+  shape?: PieceShape;
+  area_m2?: string | null;
   heat_number?: string;
   certificate_no?: string;
   note?: string;
+  /** Found on the rack while giving stock: booked, but flagged Kontrol with why. */
+  needs_review?: boolean;
+  review_note?: string;
+  /** A rack for this kind (Sac Stoğu / Boy Stoğu); not with a supplier. */
+  location?: number | null;
 }
 
 export interface WeightPreview {
@@ -198,7 +261,10 @@ const BASE = '/warehouse/pieces/';
 export const pieceKeys = {
   all: ['pieces'] as const,
   list: (params: PiecesParams) => ['pieces', 'list', params] as const,
+  groups: (params: PiecesParams) => ['pieces', 'groups', params] as const,
   cards: (params: PieceCardsParams) => ['pieces', 'cards', params] as const,
+  detail: (id: number) => ['pieces', 'detail', id] as const,
+  used: (params: UsedPlatesParams) => ['pieces', 'used', params] as const,
   movements: (id: number) => ['pieces', 'movements', id] as const,
   changes: (id: number) => ['pieces', 'changes', id] as const,
   cardSearch: ['pieces', 'card-search'] as const,
@@ -215,12 +281,115 @@ export function piecesQueryOptions(params: PiecesParams) {
   });
 }
 
+/** The list grouped by card + size; pages count groups (GET pieces/groups/). */
+export function pieceGroupsQueryOptions(params: PiecesParams) {
+  return queryOptions({
+    queryKey: pieceKeys.groups(params),
+    queryFn: ({ signal }) =>
+      apiFetch<unknown>(`${BASE}groups/`, { params: { ...params }, signal }).then((data) =>
+        toPaginated<PieceGroup>(data),
+      ),
+  });
+}
+
 export function pieceCardsQueryOptions(params: PieceCardsParams) {
   return queryOptions({
     queryKey: pieceKeys.cards(params),
     queryFn: ({ signal }) =>
       apiFetch<unknown>(`${BASE}cards/`, { params: { ...params }, signal }).then((data) =>
         toPaginated<PieceCard>(data),
+      ),
+  });
+}
+
+/** One lot by id, used up or not (a used sheet opened from Kullanılan Saclar). */
+export function pieceQueryOptions(id: number) {
+  return queryOptions({
+    queryKey: pieceKeys.detail(id),
+    queryFn: ({ signal }) => apiFetch<MaterialPiece>(`${BASE}${id}/`, { signal }),
+  });
+}
+
+/** Why a plate sheet left stock: a CNC cut took it, or it was scrapped (Hurdaya Ayır). */
+export type UsedReason = 'cut' | 'scrap';
+
+export const USED_REASON_LABELS: Record<UsedReason, string> = { cut: 'Kesim', scrap: 'Hurda' };
+
+/**
+ * A plate sheet that left stock (GET /warehouse/pieces/used/): one ledger line. A cut a
+ * reopened cut gave back is not listed; nor are sheets zeroed by the old-records update.
+ */
+export interface UsedPlate {
+  /** The ledger line. */
+  id: number;
+  /** The lot (open it for its Hareketler). */
+  piece: number;
+  /** The sheet's code; null for a sheet taken from an old uncoded lot. */
+  piece_code: string | null;
+  /** What the lot still holds: above 0 only for an old lot of several sheets. */
+  lot_remaining: number;
+  reason: UsedReason;
+  movement_type: string;
+  /** Sheets that left (1 for a coded sheet). */
+  quantity: number;
+  unit_kg: string | null;
+  total_kg: string | null;
+  item: number;
+  item_code: string;
+  item_name: string;
+  item_is_active: boolean;
+  plate_thickness_mm: string | null;
+  shape: PieceShape;
+  width_mm: string | null;
+  length_mm: string;
+  area_m2: string | null;
+  heat_number: string;
+  origin_label: string;
+  from_warehouse_code: string | null;
+  from_job_no: string;
+  /** The cut (CNC-2310); null for Hurda. */
+  cnc_task: string | null;
+  cnc_task_name: string | null;
+  /** The cut's parts' jobs, else the job the sheet sat on. */
+  job_nos: string[];
+  note: string;
+  created_by_username: string | null;
+  created_by_name: string | null;
+  created_at: string;
+}
+
+export interface UsedPlatesParams {
+  page?: number;
+  page_size?: number;
+  reason?: UsedReason;
+  /** YYYY-MM-DD, both days included. */
+  date_from?: string;
+  date_to?: string;
+  item?: number;
+  /** As the pieces list's search (sheet code, card, size, heat no…), or the cut's key. */
+  search?: string;
+  /** A part's job on the cut (prefix), or the job the sheet sat on. */
+  job_no?: string;
+  cnc_task?: string;
+}
+
+export interface UsedPlatesPage extends Paginated<UsedPlate> {
+  /** The filtered rows: sheets and kg (null if none weighs anything). */
+  summary: { sheets: number; kg: string | null };
+}
+
+export function usedPlatesQueryOptions(params: UsedPlatesParams) {
+  return queryOptions({
+    queryKey: pieceKeys.used(params),
+    queryFn: ({ signal }) =>
+      apiFetch<unknown>(`${BASE}used/`, { params: { ...params }, signal }).then(
+        (data): UsedPlatesPage => {
+          const summary = (data as { summary?: UsedPlatesPage['summary'] } | null)?.summary;
+          return {
+            ...toPaginated<UsedPlate>(data),
+            summary: summary ?? { sheets: 0, kg: null },
+          };
+        },
       ),
   });
 }
@@ -263,6 +432,9 @@ export function previewWeight(data: {
   item: number;
   width_mm?: string | null;
   length_mm: string;
+  /** Plates: the weight follows the shape's area (an irregular one's area_m2). */
+  shape?: PieceShape;
+  area_m2?: string | null;
   quantity?: number;
 }) {
   return apiFetch<WeightPreview>(`${BASE}weight-preview/`, { method: 'POST', body: data });
@@ -321,10 +493,15 @@ export const ORIGIN_OPTIONS = [
   { value: 'converted', label: 'Planlama kaleminden' },
 ];
 
+/** What the Sac Kodu column is. */
+export const SHEET_CODE_HELP =
+  'Her sacın kendi kodu (S26-00001): sacın üzerine yazılır. Kodla aratınca kartı, ölçüsü ve döküm ' +
+  "no'su bulunur; fire sac yeni kod alır ve kesildiği sacın döküm no'sunu taşır.";
+
 /** What a "Lot" column counts (people read it as a lot number). */
 export const LOT_HELP =
-  "Lot: aynı kart, aynı ölçü, aynı yer ve aynı döküm no'lu özdeş parçaların tek kaydı. " +
-  'Bu sütun kartta kaç lot olduğunu gösterir.';
+  "Lot: aynı kart, aynı ölçü, aynı yer ve aynı döküm no'lu özdeş boyların tek kaydı; her sac kendi " +
+  'kodlu kaydıdır. Bu sütun kartta kaç kayıt olduğunu gösterir.';
 
 const PLACE_NAMES: Record<string, string> = {
   HAMMADDE: 'Hammadde',
@@ -352,8 +529,105 @@ export function missingWeightText(kind: PieceKind | null): string {
   return kind === 'boy' ? 'Kartta metre ağırlığı (kg/m) yok' : 'Kartta sac kalınlığı yok';
 }
 
-/** "1500 × 3000 mm" for a plate, "6 m" / "2,5 m" for a bar (bars read in metres, never mm). */
-export function sizeLabel(p: { width_mm: string | null; length_mm: string }): string {
+export const SHAPE_LABELS: Record<PieceShape, string> = {
+  rectangle: 'Dikdörtgen',
+  triangle: 'Üçgen',
+  circle: 'Daire',
+  irregular: 'Şekilsiz',
+};
+
+/** The Şekil picker's choices, Dikdörtgen first (the default). */
+export const SHAPE_OPTIONS: { value: PieceShape; label: string }[] = (
+  Object.keys(SHAPE_LABELS) as PieceShape[]
+).map((value) => ({ value, label: SHAPE_LABELS[value] }));
+
+/** "Daire"; an unknown value as it came, none as "Dikdörtgen". */
+export function shapeLabel(shape: string | null | undefined): string {
+  if (!shape) return SHAPE_LABELS.rectangle;
+  return SHAPE_LABELS[shape as PieceShape] ?? shape;
+}
+
+/** An area in m²: "0,45 m²", "3 m²" (up to 4 decimals, as stored). */
+export function areaLabel(area: string | number): string {
+  return `${formatNumber(area, { maximumFractionDigits: 4 })} m²`;
+}
+
+/** A plate's or bar's size, with the plate's shape when it has one. */
+export interface PieceSize {
+  width_mm: string | null;
+  length_mm: string;
+  shape?: PieceShape | string | null;
+  area_m2?: string | null;
+}
+
+/**
+ * A plate by its shape: "1500 × 3000 mm", "Üçgen 600 × 800 mm" (taban × yükseklik),
+ * "Ø 600 mm" (çap), "Şekilsiz 800 × 900 mm · ~0,45 m²" (box and estimated area). A bar reads
+ * "6 m" / "2,5 m" (bars read in metres, never mm).
+ */
+export function sizeLabel(p: PieceSize): string {
+  if (!p.width_mm) return barMetres(p.length_mm);
+  const dims = dimsLabel(p);
+  switch (p.shape) {
+    case 'triangle':
+      return `Üçgen ${dims}`;
+    case 'irregular':
+      return `Şekilsiz ${dims}`;
+    default:
+      return dims;
+  }
+}
+
+/**
+ * The size without the shape's name, for a table that shows the shape in its own column:
+ * "600 × 800 mm", "Ø 600 mm", "800 × 900 mm · ~0,45 m²"; a bar "6 m".
+ */
+export function dimsLabel(p: PieceSize): string {
   const n = (v: string) => String(Number(v));
-  return p.width_mm ? `${n(p.width_mm)} × ${n(p.length_mm)} mm` : barMetres(p.length_mm);
+  if (!p.width_mm) return barMetres(p.length_mm);
+  const box = `${n(p.width_mm)} × ${n(p.length_mm)} mm`;
+  if (p.shape === 'circle') return `Ø ${n(p.width_mm)} mm`;
+  if (p.shape === 'irregular' && p.area_m2) return `${box} · ~${areaLabel(p.area_m2)}`;
+  return box;
+}
+
+// --- Mikro comparison (/warehouse/pieces/mikro-comparison/) -----------------------
+
+/** One card: the piece stock vs Mikro's balance, in the card's unit. */
+export interface MikroComparisonRow {
+  item: number | null;
+  code: string;
+  name: string;
+  unit: string;
+  kind: PieceKind | null;
+  category_code: string;
+  pieces: number;
+  kg: string | number | null;
+  metre: string | number;
+  /** What is compared: kg, metre or adet ('' for a code with no card). */
+  basis: 'kg' | 'metre' | 'adet' | '';
+  stock: string | number | null;
+  mikro: string | number;
+  difference: string | number | null;
+  missing: string;
+  in_app: boolean;
+}
+
+export interface MikroComparisonParams {
+  page?: number;
+  page_size?: number;
+  kind?: PieceKind | '';
+  search?: string;
+  only_diff?: 'true';
+}
+
+export function mikroComparisonQueryOptions(params: MikroComparisonParams) {
+  return queryOptions({
+    queryKey: ['pieces', 'mikro', params] as const,
+    queryFn: ({ signal }) =>
+      apiFetch<unknown>('/warehouse/pieces/mikro-comparison/', {
+        params: { ...params },
+        signal,
+      }).then((data) => toPaginated<MikroComparisonRow>(data)),
+  });
 }

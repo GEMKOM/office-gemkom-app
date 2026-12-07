@@ -1,5 +1,6 @@
 import { Alert, Badge, Button, Checkbox, Modal, Stack, Table, Text } from '@mantine/core';
 import { useState } from 'react';
+import { formatQuantity, round3 } from '@/lib/format';
 import { ModalBody, ModalFooter, ModalHeader, modalClassNames } from '@/ui';
 import { jobTotals, mergeGroups, mergeSelection, type PrItem } from '../model';
 import { notifyLines } from '../notifyLines';
@@ -45,7 +46,7 @@ export function MergeModal({
       }
       merges.push(outcome);
       lines.push(
-        `• ${g.code}: ${picked.length} seçili satır → 1 satır (${outcome.item.allocations?.length ?? 0} iş no, ${outcome.item.quantity} ${outcome.item.unit})`,
+        `• ${g.code}: ${picked.length} seçili satır → 1 satır (${outcome.item.allocations?.length ?? 0} iş no, ${formatQuantity(outcome.item.quantity)} ${outcome.item.unit})`,
       );
     }
     if (!merges.length) return;
@@ -65,7 +66,7 @@ export function MergeModal({
             const mergeable = g.sameName && g.sameUnit && !g.cannotMerge;
             const picked = g.items.filter((i) => selected.has(i.id));
             const totals = jobTotals(picked);
-            const total = totals.reduce((s, t) => s + t.quantity, 0);
+            const total = round3(totals.reduce((s, t) => s + t.quantity, 0));
             const unit = g.items[0]!.unit;
             return (
               <div key={gi} style={{ border: '1px solid var(--gk-line)', borderRadius: 8, padding: 12 }} data-testid="merge-group">
@@ -146,7 +147,7 @@ export function MergeModal({
                   <strong>Birleştirilecek:</strong>{' '}
                   {picked.length === 0
                     ? 'Hiçbir öğe seçilmedi'
-                    : `${total} ${unit} toplam - ${totals.map((t) => `${t.quantity} ${unit} (${t.job_no || 'İş No Yok'})`).join(', ')}`}
+                    : `${formatQuantity(total)} ${unit} toplam - ${totals.map((t) => `${formatQuantity(t.quantity)} ${unit} (${t.job_no || 'İş No Yok'})`).join(', ')}`}
                 </Text>
               </div>
             );

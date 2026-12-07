@@ -149,14 +149,15 @@ export const NAVIGATION_STRUCTURE: NavTree = {
         icon: 'fas fa-boxes',
         children: {},
       },
-      '/planning/items': {
-        label: 'Planlama Kalemleri',
-        icon: 'fas fa-list',
-        children: {},
-      },
       '/planning/procurement-lines': {
         label: 'Malzeme Maliyeti Satırları',
         icon: 'fas fa-shopping-cart',
+        children: {},
+      },
+      // The Depo's Konumlar page, under its own planning URL.
+      '/planning/stock-locations': {
+        label: 'Stok Konumları',
+        icon: 'fas fa-map-marker-alt',
         children: {},
       },
       '/planning/projects': {
@@ -247,6 +248,19 @@ export const NAVIGATION_STRUCTURE: NavTree = {
           '/planning/linear-cutting/bar-stock': {
             label: 'Boy Stoğu',
             icon: 'fas fa-ruler-horizontal',
+            children: {},
+          },
+        },
+      },
+      // A heading only: the planning reports. Planlama Kalemleri lists request
+      // lines (stock, purchase, delivery, price) to filter and export.
+      '/planning#raporlar': {
+        label: 'Raporlar',
+        icon: 'fas fa-chart-bar',
+        children: {
+          '/planning/items': {
+            label: 'Planlama Kalemleri',
+            icon: 'fas fa-list',
             children: {},
           },
         },
@@ -483,11 +497,6 @@ export const NAVIGATION_STRUCTURE: NavTree = {
         icon: 'fas fa-box',
         children: {},
       },
-      '/manufacturing/material-tracking/pull-requests': {
-        label: 'İmalata Çıkış Talepleri',
-        icon: 'fas fa-dolly',
-        children: {},
-      },
     },
   },
   // Depo in four groups. A group key is a heading only (no page of its own),
@@ -501,12 +510,12 @@ export const NAVIGATION_STRUCTURE: NavTree = {
         icon: 'fas fa-boxes',
         children: {
           // The two daily inventories: free stock, and stock set aside per job.
-          '/warehouse/hammadde': {
+          '/warehouse/raw-materials': {
             label: 'Hammadde',
             icon: 'fas fa-cubes',
             children: {},
           },
-          '/warehouse/is-emri': {
+          '/warehouse/job-stock': {
             label: 'İş Emri',
             icon: 'fas fa-clipboard-list',
             children: {},
@@ -538,6 +547,12 @@ export const NAVIGATION_STRUCTURE: NavTree = {
             icon: 'fas fa-cogs',
             children: {},
           },
+          // The shelves and racks stock sits on.
+          '/warehouse/locations': {
+            label: 'Konumlar',
+            icon: 'fas fa-map-marker-alt',
+            children: {},
+          },
           '/warehouse/mikro-comparison': {
             label: 'Mikro Karşılaştırması',
             icon: 'fas fa-balance-scale',
@@ -549,13 +564,20 @@ export const NAVIGATION_STRUCTURE: NavTree = {
         label: 'Giriş / Çıkış',
         icon: 'fas fa-exchange-alt',
         children: {
+          // Planning requests sent for a stock check (check_inventory).
+          '/warehouse/stock-check': {
+            label: 'Stok Kontrolü',
+            icon: 'fas fa-clipboard-check',
+            children: {},
+          },
           '/warehouse/goods-receipts': {
             label: 'Mal Kabul',
             icon: 'fas fa-truck-loading',
             children: {},
           },
-          // Also under İmalat, where Malzeme Takibi creates them.
-          '/manufacturing/material-tracking/pull-requests': {
+          // Also under İmalat (its own URL there), where Malzeme Takibi creates
+          // them; here under a Depo URL so the back arrow stays in Depo.
+          '/warehouse/pull-requests': {
             label: 'İmalata Çıkış Talepleri',
             icon: 'fas fa-dolly',
             children: {},
@@ -563,6 +585,12 @@ export const NAVIGATION_STRUCTURE: NavTree = {
           '/warehouse/production-slips': {
             label: 'İmalattan İade',
             icon: 'fas fa-undo',
+            children: {},
+          },
+          // Fason material: taken in from manufacturing, sent to the supplier.
+          '/warehouse/fason': {
+            label: 'Fason Sevkiyatı',
+            icon: 'fas fa-people-carry',
             children: {},
           },
           '/warehouse/transfers': {
@@ -577,13 +605,8 @@ export const NAVIGATION_STRUCTURE: NavTree = {
         icon: 'fas fa-clipboard-check',
         children: {
           '/warehouse/counts': {
-            label: 'Ana Stok Sayımı',
+            label: 'Stok Sayımı',
             icon: 'fas fa-clipboard-check',
-            children: {},
-          },
-          '/warehouse/piece-counts': {
-            label: 'Sac ve Boy Sayımı',
-            icon: 'fas fa-ruler-combined',
             children: {},
           },
         },
@@ -676,6 +699,12 @@ export const NAVIGATION_STRUCTURE: NavTree = {
       '/procurement/payment-lists': {
         label: 'Ödeme Listeleri',
         icon: 'fas fa-money-check-dollar',
+        children: {},
+      },
+      // Where each fason job's purchasing and material stand; procurement may send.
+      '/procurement/fason': {
+        label: 'Fason Takibi',
+        icon: 'fas fa-people-carry',
         children: {},
       },
       '/procurement/reports': {

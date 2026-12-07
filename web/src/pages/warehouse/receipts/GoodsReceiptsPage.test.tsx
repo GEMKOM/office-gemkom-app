@@ -36,6 +36,7 @@ const RECEIPT = {
       id: 5,
       po_line: 301,
       item_code: '0018 0012 0040 000 001',
+      item_description: 'Civata kalite belgesiyle',
       item_name: 'CİVATA M12x40',
       item_unit: 'adet',
       quantity: '4.00',
@@ -77,6 +78,7 @@ const PENDING = [
     ordered_at: '2026-11-01',
     item: 12,
     item_code: '0003 0012 0000 000 001',
+    item_description: 'M12 galvaniz somun, DIN 934',
     item_name: 'SOMUN M12',
     item_unit: 'adet',
     ordered: '20.00',
@@ -111,6 +113,7 @@ const ORDER_LINES = [
     po_line: 302,
     item: 8,
     item_code: '0003 0012 0000 000 001',
+    item_description: 'M12 galvaniz somun, DIN 934',
     item_name: 'SOMUN M12',
     item_unit: 'adet',
     ordered: '20.00',
@@ -232,6 +235,30 @@ beforeEach(() => {
     if (method === 'POST' && u.pathname === '/warehouse/goods-receipts/') {
       return json(plateOrder ? PLATE_RECEIPT : RECEIPT, 201);
     }
+    if (method === 'POST' && u.pathname === '/warehouse/goods-receipts/close-line/') {
+      return json({ po_line: 302, closed_at: '2026-12-01T09:00:00Z', close_reason: 'x' });
+    }
+    if (method === 'POST' && u.pathname === '/warehouse/goods-receipts/reopen-line/') {
+      return json({ po_line: 302, closed_at: null, close_reason: '' });
+    }
+    if (
+      u.pathname === '/warehouse/goods-receipts/pending-lines/' &&
+      u.searchParams.get('closed') === 'true'
+    ) {
+      return json({
+        count: 1,
+        overdue_count: 0,
+        suppliers: [{ id: 7, name: 'Tedarikçi A', lines: 1 }],
+        results: [
+          {
+            ...PENDING[1],
+            closed_at: '2026-12-01T09:00:00Z',
+            closed_by: 'Depo Sorumlusu',
+            close_reason: 'Mal Kabul öncesi teslim alındı',
+          },
+        ],
+      });
+    }
     if (u.pathname === '/warehouse/goods-receipts/pending-lines/') {
       return json({
         count: 2,
@@ -289,6 +316,8 @@ it('opens on Bekleyen Siparişler and receives a whole order from one button', a
   renderPage();
   expect(await screen.findByText('0003 0012 0000 000 001')).toBeInTheDocument();
   expect(screen.getByText('2 satır · 1 geciken')).toBeInTheDocument();
+  // A line's description shows under the card name (general cards say what they are there).
+  expect(screen.getByText('M12 galvaniz somun, DIN 934')).toBeInTheDocument();
   expect(screen.getByText(/gün gecikti/)).toBeInTheDocument();
   expect(screen.getByText('Teslim süresi yok')).toBeInTheDocument();
   // The default shows the last 3 months' orders.
@@ -304,6 +333,7 @@ it('opens on Bekleyen Siparişler and receives a whole order from one button', a
   expect(await within(dialog).findByLabelText('Bu teslimat 0003 0012 0000 000 001')).toHaveValue(
     '20.00',
   );
+  expect(within(dialog).getByText('M12 galvaniz somun, DIN 934')).toBeInTheDocument();
   // The order's other line is filled too; this receipt only takes the first one.
   fireEvent.change(within(dialog).getByLabelText('Bu teslimat 0018 0012 0040 000 001'), {
     target: { value: '0' },
@@ -318,6 +348,43 @@ it('opens on Bekleyen Siparişler and receives a whole order from one button', a
     purchase_order: 41,
     lines: [{ po_line: 302, quantity: '20' }],
   });
+});
+
+it('closes a line with a reason, posting nothing', async () => {
+  renderPage();
+  expect(await screen.findByText('0003 0012 0000 000 001')).toBeInTheDocument();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Satırı Kapat' })[1]!);
+  const dialog = await screen.findByRole('dialog', { name: 'Satırı Kapat' });
+  expect(within(dialog).getByText(/stoğa bir şey işlenmez/)).toBeInTheDocument();
+
+  // No reason, no close.
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Satırı Kapat' }));
+  expect(notify.warning).toHaveBeenCalledWith('Satırı neden kapattığınızı yazın');
+  expect(calls().some((c) => c.url.pathname.endsWith('/close-line/'))).toBe(false);
+
+  fireEvent.change(within(dialog).getByLabelText(/Neden kapatılıyor/), {
+    target: { value: 'Mal Kabul öncesi teslim alındı' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Satırı Kapat' }));
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith('0003 0012 0000 000 001 satırı kapatıldı'),
+  );
+  const close = calls().find((c) => c.url.pathname === '/warehouse/goods-receipts/close-line/')!;
+  expect(close.body).toEqual({ po_line: 302, reason: 'Mal Kabul öncesi teslim alındı' });
+});
+
+it('lists the closed lines with their reason and reopens one', async () => {
+  renderPage('/warehouse/goods-receipts?closed=true');
+  expect(await screen.findByText('Mal Kabul öncesi teslim alındı')).toBeInTheDocument();
+  expect(screen.getByText('1 kapatılmış satır')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Kabul Et' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Geri Aç' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Evet, Geri Aç' }));
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith('0003 0012 0000 000 001 satırı yeniden açıldı'),
+  );
+  const reopen = calls().find((c) => c.url.pathname === '/warehouse/goods-receipts/reopen-line/')!;
+  expect(reopen.body).toEqual({ po_line: 302 });
 });
 
 it('switches to the posted receipts', async () => {
@@ -358,7 +425,9 @@ it('receives a purchase order with the irsaliye, line by line', async () => {
 
   // No irsaliye number, no receipt.
   fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve İşle' }));
-  expect(notify.warning).toHaveBeenCalledWith('İrsaliye numarasını girin');
+  expect(notify.warning).toHaveBeenCalledWith(
+    'İrsaliye numarasını girin (irsaliye yoksa "İrsaliye yok" işaretleyin)',
+  );
 
   fireEvent.change(within(dialog).getByLabelText(/İrsaliye No/), { target: { value: 'IRS-77' } });
   fireEvent.change(within(dialog).getByLabelText('Bu teslimat 0018 0012 0040 000 001'), {
@@ -380,9 +449,47 @@ it('receives a purchase order with the irsaliye, line by line', async () => {
   });
 });
 
+it('receives without an irsaliye when ticked, with the reason in the note', async () => {
+  renderPage('/warehouse/goods-receipts?view=kabuller');
+  fireEvent.click(await screen.findByRole('button', { name: 'Yeni Mal Kabul' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Yeni Mal Kabul' });
+
+  const order = within(dialog).getByLabelText(/Sipariş/);
+  order.focus();
+  fireEvent.change(order, { target: { value: 'Tedarik' } });
+  fireEvent.click(await screen.findByRole('option', { name: /#41 · Tedarikçi A/, hidden: true }));
+  await within(dialog).findByText('Planlama kalemi yok');
+
+  // Ticked: the number is off, and the note (why) is asked for instead.
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: /İrsaliye yok/ }));
+  expect(within(dialog).getByLabelText(/İrsaliye No/)).toBeDisabled();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve İşle' }));
+  expect(notify.warning).toHaveBeenCalledWith('İrsaliye neden yok? Nedenini nota yazın');
+  expect(
+    calls().some((c) => c.method === 'POST' && c.url.pathname === '/warehouse/goods-receipts/'),
+  ).toBe(false);
+
+  fireEvent.change(within(dialog).getByLabelText(/irsaliye neden yok/), {
+    target: { value: 'Elden teslim, irsaliye sonra gelecek' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve İşle' }));
+  await waitFor(() => expect(notify.success).toHaveBeenCalledWith('MK-2026-0002 işlendi'));
+
+  const create = calls().find(
+    (c) => c.method === 'POST' && c.url.pathname === '/warehouse/goods-receipts/',
+  )!;
+  expect(create.body).toMatchObject({
+    purchase_order: 41,
+    irsaliye_no: '',
+    irsaliye_date: null,
+    note: 'Elden teslim, irsaliye sonra gelecek',
+  });
+});
+
 it('opens a receipt from the link and cancels it after the confirm', async () => {
   renderPage('/warehouse/goods-receipts?view=kabuller&mk=2');
   expect(await screen.findByText('CİVATA M12x40')).toBeInTheDocument();
+  expect(screen.getByText('Civata kalite belgesiyle')).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: 'Geri Al' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Evet, Geri Al' }));
@@ -424,7 +531,7 @@ it('receives a plate line with the pieces that came', async () => {
   fireEvent.change(within(dialog).getByLabelText('Bu teslimat 0100 0000 0010 000 000'), {
     target: { value: '500' },
   });
-  expect(await within(dialog).findByText(/İrsaliyedeki miktar \(500,00 kg\)/)).toBeInTheDocument();
+  expect(await within(dialog).findByText(/İrsaliyedeki miktar \(500 kg\)/)).toBeInTheDocument();
   fireEvent.change(within(dialog).getByLabelText('Bu teslimat 0100 0000 0010 000 000'), {
     target: { value: '706.5' },
   });
@@ -489,7 +596,9 @@ describe('a sized plate / bar order line', () => {
       length_mm: '2500',
       quantity: 2,
     });
-    expect(pieceInput('boy', { ...emptyPiece(), length: 0.75, quantity: 1 })?.length_mm).toBe('750');
+    expect(pieceInput('boy', { ...emptyPiece(), length: 0.75, quantity: 1 })?.length_mm).toBe(
+      '750',
+    );
     // A plate stays in mm.
     expect(
       pieceInput('plate', { ...emptyPiece(), width: 1500, length: 3000, quantity: 1 })?.length_mm,

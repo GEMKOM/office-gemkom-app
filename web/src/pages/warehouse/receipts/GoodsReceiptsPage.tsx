@@ -1,6 +1,7 @@
 import {
   Alert,
   Button,
+  Checkbox,
   Group,
   NumberInput,
   SegmentedControl,
@@ -16,21 +17,24 @@ import { stockKeys } from '@/api/procurement/stock';
 import { countErrorMessage } from '@/api/warehouse/counts';
 import {
   cancelGoodsReceipt,
+  closeOrderLine,
   createGoodsReceipt,
   goodsReceiptQueryOptions,
   goodsReceiptsQueryOptions,
   orderLinesQueryOptions,
   pendingLinesQueryOptions,
   receiptKeys,
+  reopenOrderLine,
   searchReceivableOrders,
   type GoodsReceipt,
   type OrderLineState,
   type PendingLine,
+  type ReceiptPiece,
   type ReceiptPieceInput,
 } from '@/api/warehouse/goodsReceipts';
 import { pieceKeys, sizeLabel } from '@/api/warehouse/pieces';
 import { hasPerm, isAdmin } from '@/auth/authService';
-import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
+import { formatDate, formatDateTime, formatNumber, formatQuantity } from '@/lib/format';
 import {
   confirm,
   DataTable,
@@ -54,6 +58,7 @@ import {
   startPieces,
   type PieceDraft,
 } from './ReceiptPiecesEditor';
+import { codedSheets, SheetCodesModal, type CodedSheet } from '../pieces/SheetCodes';
 
 const PAGE_SIZE = 20;
 const URL_DEFAULTS = {
@@ -62,12 +67,16 @@ const URL_DEFAULTS = {
   search: '',
   mk: '',
   page: '1',
+  page_size: '20',
   // Bekleyen Siparişler
   supplier: '',
   psearch: '',
   overdue: '',
   since: '90',
   ppage: '1',
+  ppage_size: '20',
+  // 'true': the lines closed by hand ("Satırı kapat") instead of the open ones.
+  closed: '',
 };
 type FilterKeys = 'search' | 'status';
 
@@ -96,6 +105,11 @@ function canReceive(): boolean {
   return isAdmin() || hasPerm('access_warehouse');
 }
 
+/** Satırı kapat / Geri Aç on Bekleyen Siparişler: the warehouse or procurement. */
+function canCloseLines(): boolean {
+  return canReceive() || hasPerm('access_procurement');
+}
+
 const columns: DataTableColumn<GoodsReceipt>[] = [
   {
     key: 'number',
@@ -118,7 +132,7 @@ const columns: DataTableColumn<GoodsReceipt>[] = [
     render: (row) =>
       row.irsaliye_no
         ? `${row.irsaliye_no}${row.irsaliye_date ? ` · ${formatDate(row.irsaliye_date)}` : ''}`
-        : '-',
+        : 'İrsaliyesiz',
   },
   { key: 'lines', header: 'Satır', align: 'right', render: (row) => row.lines.length },
   {
@@ -180,6 +194,7 @@ function OrderLinesTable({
                   <Text size="xs" c="dimmed">
                     {line.item_name}
                   </Text>
+                  <LineDescription text={line.item_description} />
                   <SizeNote text={line.size_summary} />
                 </Table.Td>
                 <Table.Td>
@@ -190,10 +205,10 @@ function OrderLinesTable({
                     </Text>
                   )}
                 </Table.Td>
-                <Table.Td ta="right">{formatNumber(line.ordered, 2)}</Table.Td>
-                <Table.Td ta="right">{formatNumber(line.received, 2)}</Table.Td>
+                <Table.Td ta="right">{formatQuantity(line.ordered)}</Table.Td>
+                <Table.Td ta="right">{formatQuantity(line.received)}</Table.Td>
                 <Table.Td ta="right">
-                  {formatNumber(line.outstanding, 2)} {line.item_unit}
+                  {formatQuantity(line.outstanding)} {line.item_unit}
                 </Table.Td>
                 <Table.Td>
                   {max > 0 ? (
@@ -201,10 +216,10 @@ function OrderLinesTable({
                       size="xs"
                       min={0}
                       max={max}
-                      decimalScale={2}
+                      decimalScale={3}
                       hideControls
                       aria-label={`Bu teslimat ${line.item_code}`}
-                      error={num(value) > max ? `En fazla ${formatNumber(max, 2)}` : undefined}
+                      error={num(value) > max ? `En fazla ${formatQuantity(max)}` : undefined}
                       value={value}
                       onChange={(v) => onChange(line.po_line, v)}
                     />
@@ -250,7 +265,12 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
   const [pieces, setPieces] = useState<Record<number, PieceDraft[]>>({});
   const [irsaliyeNo, setIrsaliyeNo] = useState('');
   const [irsaliyeDate, setIrsaliyeDate] = useState(today);
+  // Material that came without an irsaliye (handed over, the irsaliye to
+  // follow…): no number, and the note says why.
+  const [noIrsaliye, setNoIrsaliye] = useState(false);
   const [note, setNote] = useState('');
+  // The receipt's new plate sheets and their codes, shown once it is saved.
+  const [coded, setCoded] = useState<{ number: string; sheets: CodedSheet[] } | null>(null);
   const orderId = order ? Number(order) : 0;
   const lines = useQuery({ ...orderLinesQueryOptions(orderId), enabled: orderId > 0 });
   const create = useMutation({
@@ -269,8 +289,13 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
       notify.warning('Sipariş seçin');
       return;
     }
-    if (!irsaliyeNo.trim()) {
-      notify.warning('İrsaliye numarasını girin');
+    if (noIrsaliye) {
+      if (!note.trim()) {
+        notify.warning('İrsaliye neden yok? Nedenini nota yazın');
+        return;
+      }
+    } else if (!irsaliyeNo.trim()) {
+      notify.warning('İrsaliye numarasını girin (irsaliye yoksa "İrsaliye yok" işaretleyin)');
       return;
     }
     const picked = lines.data
@@ -283,7 +308,7 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
     }
     const over = picked.find((r) => r.qty > num(r.line.receivable));
     if (over) {
-      notify.warning(`${over.line.item_code}: en fazla ${formatNumber(over.line.receivable, 2)}`);
+      notify.warning(`${over.line.item_code}: en fazla ${formatQuantity(over.line.receivable)}`);
       return;
     }
     // Plate / boy lines need the pieces that came.
@@ -309,9 +334,9 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
     try {
       const receipt = await create.mutateAsync({
         purchase_order: orderId,
-        irsaliye_no: irsaliyeNo.trim(),
-        irsaliye_date: irsaliyeDate || null,
-        note,
+        irsaliye_no: noIrsaliye ? '' : irsaliyeNo.trim(),
+        irsaliye_date: noIrsaliye ? null : irsaliyeDate || null,
+        note: note.trim(),
         lines: picked.map((r) => ({
           po_line: r.line.po_line,
           quantity: String(r.qty),
@@ -319,11 +344,24 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
         })),
       });
       notify.success(`${receipt.number} işlendi`);
-      onClose();
+      const sheets = receiptSheets(receipt);
+      if (sheets.length) setCoded({ number: receipt.number, sheets });
+      else onClose();
     } catch (error) {
       notify.error(countErrorMessage(error, 'Mal kabul kaydedilemedi'));
     }
   };
+
+  if (coded) {
+    return (
+      <SheetCodesModal
+        opened
+        onClose={onClose}
+        title={`Mal Kabul ${coded.number}`}
+        sheets={coded.sheets}
+      />
+    );
+  }
 
   const receivable = (lines.data ?? []).filter((l) => num(l.receivable) > 0).length;
   return (
@@ -361,17 +399,25 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
         <Group grow align="flex-start">
           <TextInput
             label="İrsaliye No"
-            withAsterisk
-            value={irsaliyeNo}
+            withAsterisk={!noIrsaliye}
+            disabled={noIrsaliye}
+            value={noIrsaliye ? '' : irsaliyeNo}
             onChange={(e) => setIrsaliyeNo(e.currentTarget.value)}
           />
           <TextInput
             label="İrsaliye Tarihi"
             type="date"
-            value={irsaliyeDate}
+            disabled={noIrsaliye}
+            value={noIrsaliye ? '' : irsaliyeDate}
             onChange={(e) => setIrsaliyeDate(e.currentTarget.value)}
           />
         </Group>
+        <Checkbox
+          label="İrsaliye yok"
+          description="Malzeme irsaliyesiz geldiyse işaretleyin; nedenini nota yazın."
+          checked={noIrsaliye}
+          onChange={(e) => setNoIrsaliye(e.currentTarget.checked)}
+        />
         {lines.data ? (
           <>
             {receivable === 0 ? (
@@ -392,7 +438,13 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
             Sipariş satırları yükleniyor…
           </Text>
         ) : null}
-        <Textarea label="Not" value={note} onChange={(e) => setNote(e.currentTarget.value)} />
+        <Textarea
+          label={noIrsaliye ? 'Not (irsaliye neden yok?)' : 'Not'}
+          withAsterisk={noIrsaliye}
+          placeholder={noIrsaliye ? 'Örn. elden teslim, irsaliye sonra gelecek' : undefined}
+          value={note}
+          onChange={(e) => setNote(e.currentTarget.value)}
+        />
       </Stack>
     </FormModal>
   );
@@ -406,6 +458,51 @@ function pieceText(p: {
 }) {
   const heat = p.heat_number ? ` (döküm ${p.heat_number})` : '';
   return `${sizeLabel(p)} × ${p.quantity}${heat}`;
+}
+
+/** A line's pieces: each size and heat no once, with its sheets' codes. */
+export function receiptPiecesText(pieces: ReceiptPiece[]): string {
+  const groups = new Map<string, { piece: ReceiptPiece; quantity: number; codes: string[] }>();
+  for (const p of pieces) {
+    const key = `${p.width_mm}|${p.length_mm}|${p.heat_number}`;
+    const group = groups.get(key) ?? { piece: p, quantity: 0, codes: [] };
+    group.quantity += p.quantity;
+    if (p.code) group.codes.push(p.code);
+    groups.set(key, group);
+  }
+  return [...groups.values()]
+    .map(({ piece, quantity, codes }) => {
+      const text = pieceText({ ...piece, quantity });
+      return codes.length ? `${text}: ${codes.join(', ')}` : text;
+    })
+    .join(' · ');
+}
+
+/**
+ * What the line is, in words: a general card (730.06.005 Fabrika Makine Bakım…) only
+ * says what it is in the order's description, so it stands out under the card name.
+ */
+function LineDescription({ text }: { text?: string | null }) {
+  if (!text) return null;
+  return (
+    <Text size="sm" fw={500} style={{ whiteSpace: 'normal' }} data-testid="line-description">
+      {text}
+    </Text>
+  );
+}
+
+/** The plate sheets a saved receipt brought, with their codes. */
+function receiptSheets(receipt: GoodsReceipt): CodedSheet[] {
+  return (receipt.lines ?? []).flatMap((line) =>
+    codedSheets(line.pieces ?? []).map((p) => ({
+      code: p.code,
+      item_code: line.item_code,
+      item_name: line.item_name,
+      width_mm: p.width_mm,
+      length_mm: p.length_mm,
+      heat_number: p.heat_number,
+    })),
+  );
 }
 
 function ReceiptDetail({ receipt, onClose }: { receipt: GoodsReceipt; onClose: () => void }) {
@@ -455,7 +552,7 @@ function ReceiptDetail({ receipt, onClose }: { receipt: GoodsReceipt; onClose: (
                 {receipt.supplier_name}
               </Text>
               <Text size="sm">
-                <strong>İrsaliye:</strong> {receipt.irsaliye_no || '-'}
+                <strong>İrsaliye:</strong> {receipt.irsaliye_no || 'İrsaliyesiz'}
                 {receipt.irsaliye_date ? ` · ${formatDate(receipt.irsaliye_date)}` : ''}
               </Text>
               <Text size="sm">
@@ -489,10 +586,13 @@ function ReceiptDetail({ receipt, onClose }: { receipt: GoodsReceipt; onClose: (
                   <Fragment key={l.id}>
                     <Table.Tr>
                       <Table.Td>{l.item_code}</Table.Td>
-                      <Table.Td>{l.item_name}</Table.Td>
+                      <Table.Td>
+                        {l.item_name}
+                        <LineDescription text={l.item_description} />
+                      </Table.Td>
                       <Table.Td>{l.job_no ?? '-'}</Table.Td>
                       <Table.Td ta="right">
-                        {formatNumber(l.quantity, 2)} {l.item_unit}
+                        {formatQuantity(l.quantity)} {l.item_unit}
                       </Table.Td>
                     </Table.Tr>
                     {l.pieces?.length ? (
@@ -500,7 +600,7 @@ function ReceiptDetail({ receipt, onClose }: { receipt: GoodsReceipt; onClose: (
                         <Table.Td colSpan={4}>
                           <Text size="xs" c="dimmed">
                             {'Parçalar: '}
-                            {l.pieces.map((p) => pieceText(p)).join(' · ')}
+                            {receiptPiecesText(l.pieces)}
                             {l.pieces_kg !== null
                               ? ` — ${formatNumber(l.pieces_kg, 2)} kg`
                               : ' — ağırlık yok'}
@@ -560,7 +660,7 @@ export function daysLate(expected: string | null, now = new Date()): number {
   return Math.max(0, Math.round((today.getTime() - due.getTime()) / 86_400_000));
 }
 
-const qty = (value: string, unit: string) => `${formatNumber(Number(value), 2)} ${unit}`;
+const qty = (value: string, unit: string) => `${formatQuantity(value)} ${unit}`;
 
 const pendingColumns: DataTableColumn<PendingLine>[] = [
   {
@@ -588,6 +688,7 @@ const pendingColumns: DataTableColumn<PendingLine>[] = [
         <Text size="xs" c="dimmed">
           {row.item_name}
         </Text>
+        <LineDescription text={row.item_description} />
         <SizeNote text={row.size_summary} />
       </Stack>
     ),
@@ -596,8 +697,7 @@ const pendingColumns: DataTableColumn<PendingLine>[] = [
     key: 'ordered',
     header: 'Sipariş / Gelen',
     align: 'right',
-    render: (row) =>
-      `${qty(row.ordered, row.item_unit)} / ${formatNumber(Number(row.received), 2)}`,
+    render: (row) => `${qty(row.ordered, row.item_unit)} / ${formatQuantity(row.received)}`,
   },
   {
     key: 'remaining',
@@ -640,6 +740,85 @@ const pendingColumns: DataTableColumn<PendingLine>[] = [
   },
 ];
 
+/** Kapatılanlar: why, by whom and when a line was closed by hand. */
+const closedColumn: DataTableColumn<PendingLine> = {
+  key: 'close_reason',
+  header: 'Kapatılma',
+  render: (row) => (
+    <Stack gap={0}>
+      <Text size="sm">{row.close_reason || '-'}</Text>
+      <Text size="xs" c="dimmed">
+        {[row.closed_by, row.closed_at ? formatDateTime(row.closed_at) : null]
+          .filter(Boolean)
+          .join(' · ')}
+      </Text>
+    </Stack>
+  ),
+};
+const closedColumns = [...pendingColumns.filter((c) => c.key !== 'expected_date'), closedColumn];
+
+/**
+ * Satırı kapat: an order line that came outside Mal Kabul (before it was used,
+ * or booked on the planning line by hand) or will never come leaves the list.
+ * Nothing is posted to stock; the reason is required.
+ */
+function CloseLineModal({ line, onClose }: { line: PendingLine; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [reason, setReason] = useState('');
+  const close = useMutation({
+    mutationFn: () => closeOrderLine(line.po_line, reason.trim()),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: receiptKeys.all }),
+  });
+  return (
+    <FormModal
+      opened
+      onClose={onClose}
+      title="Satırı Kapat"
+      icon="fas fa-ban"
+      submitLabel="Satırı Kapat"
+      submitting={close.isPending}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!reason.trim()) {
+          notify.warning('Satırı neden kapattığınızı yazın');
+          return;
+        }
+        close.mutate(undefined, {
+          onSuccess: () => {
+            notify.success(`${line.item_code} satırı kapatıldı`);
+            onClose();
+          },
+          onError: (error) => notify.error(countErrorMessage(error, 'Satır kapatılamadı')),
+        });
+      }}
+    >
+      <Stack gap="sm">
+        <Text size="sm">
+          <strong>
+            Sipariş #{line.purchase_order} · {line.supplier_name}
+          </strong>
+          <br />
+          {line.item_code} · {line.item_name} · kalan {qty(line.remaining, line.item_unit)}
+        </Text>
+        <LineDescription text={line.item_description} />
+        <Alert color="yellow" icon={<FaIcon icon="fas fa-info-circle" />}>
+          Satır Bekleyen Siparişler&apos;den çıkar; stoğa bir şey işlenmez. Malzeme Mal Kabul
+          dışında geldiyse (Mal Kabul kullanılmadan önce, ya da planlama kaleminde teslim edildi
+          diye işaretlendiyse) veya hiç gelmeyecekse kapatın. Kapatılanlar&apos;dan geri açılabilir.
+        </Alert>
+        <Textarea
+          label="Neden kapatılıyor?"
+          withAsterisk
+          minRows={2}
+          placeholder="Örn. Mal Kabul öncesi teslim alındı, GS-9918 ile geldi"
+          value={reason}
+          onChange={(e) => setReason(e.currentTarget.value)}
+        />
+      </Stack>
+    </FormModal>
+  );
+}
+
 /** Bekleyen Siparişler: PO lines still to arrive, across orders. */
 function PendingOrders({
   values,
@@ -653,17 +832,30 @@ function PendingOrders({
   onReceive: (target: ReceiveTarget) => void;
 }) {
   const page = Math.max(1, Number.parseInt(values.ppage, 10) || 1);
+  const pageSize = Math.max(1, Number.parseInt(values.ppage_size, 10) || PAGE_SIZE);
   const since = sinceDate(values.since);
+  const closedView = values.closed === 'true';
+  const queryClient = useQueryClient();
+  const [closing, setClosing] = useState<PendingLine | null>(null);
+  const reopen = useMutation({
+    mutationFn: (line: PendingLine) => reopenOrderLine(line.po_line),
+    onSuccess: (_data, line) => {
+      notify.success(`${line.item_code} satırı yeniden açıldı`);
+      void queryClient.invalidateQueries({ queryKey: receiptKeys.all });
+    },
+    onError: (error) => notify.error(countErrorMessage(error, 'Satır açılamadı')),
+  });
   const list = useQuery({
     ...pendingLinesQueryOptions({
       page,
-      page_size: PAGE_SIZE,
+      page_size: pageSize,
       ...(values.supplier ? { supplier: Number(values.supplier) } : {}),
       ...(values.psearch ? { search: values.psearch } : {}),
       ...(values.overdue === 'true' || values.overdue === 'false'
         ? { overdue: values.overdue }
         : {}),
       ...(since ? { ordered_since: since } : {}),
+      ...(closedView ? { closed: 'true' as const } : {}),
     }),
     placeholderData: keepPreviousData,
   });
@@ -672,7 +864,7 @@ function PendingOrders({
       notify.error(countErrorMessage(list.error, 'Bekleyen siparişler yüklenemedi'));
   }, [list.isError, list.error]);
   const suppliers = list.data?.suppliers ?? [];
-  const filters: FilterConfig<'psearch' | 'supplier' | 'overdue' | 'since'>[] = [
+  const filters: FilterConfig<'psearch' | 'supplier' | 'overdue' | 'since' | 'closed'>[] = [
     {
       type: 'text',
       key: 'psearch',
@@ -705,62 +897,114 @@ function PendingOrders({
       searchable: false,
       options: SINCE_OPTIONS,
     },
+    {
+      type: 'select',
+      key: 'closed',
+      label: 'Satırlar',
+      placeholder: 'Bekleyenler',
+      searchable: false,
+      options: [{ value: 'true', label: 'Kapatılanlar' }],
+    },
   ];
   const label = (row: PendingLine) =>
     `#${row.purchase_order} · ${row.supplier_name} · ${row.pr_number}`;
   return (
-    <DataTable
-      title="Bekleyen Siparişler"
-      icon="fas fa-hourglass-half"
-      toolbar={
-        <Group gap="xs">
-          {list.data ? (
-            <Text size="xs" c="dimmed">
-              {list.data.count} satır · {list.data.overdue_count} geciken
-            </Text>
-          ) : null}
-          {toolbar}
-        </Group>
-      }
-      filters={
-        <FilterBar
-          inline
-          filters={filters}
-          values={{
-            psearch: values.psearch,
-            supplier: values.supplier,
-            overdue: values.overdue,
-            since: values.since,
-          }}
-          onApply={(next) => apply({ ...next, ppage: '1' })}
-          onClear={() => apply({ psearch: '', supplier: '', overdue: '', since: '90', ppage: '1' })}
-        />
-      }
-      data={list.data?.results ?? EMPTY_PENDING}
-      columns={pendingColumns}
-      getRowId={(row) => String(row.po_line)}
-      loading={list.isFetching}
-      rowActions={
-        canReceive()
-          ? () => [
-              {
-                key: 'order',
-                label: 'Kabul Et',
-                icon: 'fas fa-check',
-                color: 'success',
-                onClick: (row) => onReceive({ order: row.purchase_order, label: label(row) }),
-              },
-            ]
-          : undefined
-      }
-      pagination={{
-        page,
-        pageSize: PAGE_SIZE,
-        total: list.data?.count ?? 0,
-        onPageChange: (next) => apply({ ppage: String(next) }),
-      }}
-      emptyMessage="Bu filtrelerle bekleyen sipariş satırı yok"
-    />
+    <>
+      <DataTable
+        columnsKey={closedView ? 'goods-receipts-closed-lines' : 'goods-receipts-pending-orders'}
+        title="Bekleyen Siparişler"
+        icon="fas fa-hourglass-half"
+        toolbar={
+          <Group gap="xs">
+            {list.data ? (
+              <Text size="xs" c="dimmed">
+                {closedView
+                  ? `${list.data.count} kapatılmış satır`
+                  : `${list.data.count} satır · ${list.data.overdue_count} geciken`}
+              </Text>
+            ) : null}
+            {toolbar}
+          </Group>
+        }
+        filters={
+          <FilterBar
+            inline
+            filters={filters}
+            values={{
+              psearch: values.psearch,
+              supplier: values.supplier,
+              overdue: values.overdue,
+              since: values.since,
+              closed: values.closed,
+            }}
+            onApply={(next) => apply({ ...next, ppage: '1' })}
+            onClear={() =>
+              apply({ psearch: '', supplier: '', overdue: '', since: '90', closed: '', ppage: '1' })
+            }
+          />
+        }
+        data={list.data?.results ?? EMPTY_PENDING}
+        columns={closedView ? closedColumns : pendingColumns}
+        getRowId={(row) => String(row.po_line)}
+        loading={list.isFetching}
+        rowActions={
+          closedView
+            ? canCloseLines()
+              ? () => [
+                  {
+                    key: 'reopen',
+                    label: 'Geri Aç',
+                    icon: 'fas fa-undo',
+                    onClick: (row: PendingLine) => {
+                      void confirm({
+                        title: 'Satırı Geri Aç',
+                        message: `${row.item_code} satırı yeniden Bekleyen Siparişler'e alınsın mı?`,
+                        confirmLabel: 'Evet, Geri Aç',
+                      }).then((ok) => {
+                        if (ok) reopen.mutate(row);
+                      });
+                    },
+                  },
+                ]
+              : undefined
+            : canCloseLines()
+              ? () => [
+                  ...(canReceive()
+                    ? [
+                        {
+                          key: 'order',
+                          label: 'Kabul Et',
+                          icon: 'fas fa-check',
+                          color: 'success' as const,
+                          onClick: (row: PendingLine) =>
+                            onReceive({ order: row.purchase_order, label: label(row) }),
+                        },
+                      ]
+                    : []),
+                  {
+                    key: 'close',
+                    label: 'Satırı Kapat',
+                    icon: 'fas fa-ban',
+                    onClick: (row: PendingLine) => setClosing(row),
+                  },
+                ]
+              : undefined
+        }
+        pagination={{
+          page,
+          pageSize,
+          total: list.data?.count ?? 0,
+          onPageChange: (next) => apply({ ppage: String(next) }),
+          onPageSizeChange: (size) => apply({ ppage_size: String(size), ppage: '1' }),
+        }}
+        emptyMessage={
+          closedView
+            ? 'Bu filtrelerle kapatılmış satır yok'
+            : 'Bu filtrelerle bekleyen sipariş satırı yok'
+        }
+      />
+      {closing ? <CloseLineModal line={closing} onClose={() => setClosing(null)} /> : null}
+    </>
   );
 }
 
@@ -771,6 +1015,7 @@ function PendingOrders({
 export function GoodsReceiptsPage() {
   const { values, apply } = useUrlFilters(URL_DEFAULTS);
   const page = Math.max(1, Number.parseInt(values.page, 10) || 1);
+  const pageSize = Math.max(1, Number.parseInt(values.page_size, 10) || PAGE_SIZE);
   const [creating, setCreating] = useState<ReceiveTarget | 'new' | null>(null);
   const view = values.view === 'kabuller' ? 'kabuller' : 'bekleyen';
   const viewSwitch = (
@@ -787,7 +1032,7 @@ export function GoodsReceiptsPage() {
   const list = useQuery({
     ...goodsReceiptsQueryOptions({
       page,
-      page_size: PAGE_SIZE,
+      page_size: pageSize,
       ...(values.status ? { status: values.status } : {}),
       ...(values.search ? { search: values.search } : {}),
     }),
@@ -829,6 +1074,7 @@ export function GoodsReceiptsPage() {
       ) : null}
       {view === 'kabuller' ? (
         <DataTable
+          columnsKey="goods-receipts"
           title="Mal Kabuller"
           icon="fas fa-truck-loading"
           toolbar={viewSwitch}
@@ -848,9 +1094,10 @@ export function GoodsReceiptsPage() {
           onRowClick={(row) => apply({ mk: String(row.id) })}
           pagination={{
             page,
-            pageSize: PAGE_SIZE,
+            pageSize,
             total: list.data?.count ?? 0,
             onPageChange: (next) => apply({ page: String(next) }),
+            onPageSizeChange: (size) => apply({ page_size: String(size), page: '1' }),
           }}
           emptyMessage="Henüz mal kabul yok"
         />

@@ -110,7 +110,7 @@ it('resolves the stock cards of department request rows, except "Kart yok" ones'
   const resolved = withResolvedCards(rows, cards);
   expect(resolved.map((r) => [r.item_id, r.kind, r.size_mode, r.item_unit])).toEqual([
     [12, 'plate', 'standard', 'kg'],
-    [13, 'boy', 'standard', 'metre'],
+    [13, 'boy', 'custom', 'metre'],
     [14, null, '', 'adet'],
     [undefined, undefined, undefined, 'adet'],
     [undefined, undefined, undefined, 'adet'],
@@ -318,6 +318,10 @@ it('writes the ERP CSV: G for expense codes, the quantity to purchase, DD.MM.YYY
       '2026-12-01',
     ),
   ).toBe('G;730.06.004;3,00;01.12.2026;Bakım|Acil\nS;K-1;1,50;01.12.2026;');
+  // A third decimal is kept: one 45 mm bar piece is 0.045 m.
+  expect(itemsCsv([{ item_code: 'B-40', quantity_to_purchase: '0.045' }], '2026-12-01')).toBe(
+    'S;B-40;0,045;01.12.2026;',
+  );
   expect(csvFileName(12)).toBe('planlama_talebi_urunleri_12.csv');
   expect(csvFileName(null, new Date('2026-11-03T10:00:00Z'))).toBe(
     'planlama_talebi_urunleri_2026-11-03.csv',
@@ -466,10 +470,11 @@ describe('plate / boy sizes', () => {
         piece_count: 3,
       }),
     );
+    // An older "standard" bar line goes as a custom length (bars are typed).
     expect(bar).toEqual({
       ok: true,
       value: {
-        size_mode: 'standard',
+        size_mode: 'custom',
         piece_width_mm: null,
         piece_length_mm: '6000',
         piece_count: 3,

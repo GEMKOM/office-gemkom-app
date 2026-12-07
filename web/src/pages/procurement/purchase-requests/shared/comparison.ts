@@ -3,7 +3,7 @@ import type {
   PurchaseRequestDetail,
   RequestFile,
 } from '@/api/procurement/purchaseRequests';
-import { formatNumber } from '@/lib/format';
+import { formatNumber, formatQuantity } from '@/lib/format';
 
 // Pure model of components/comparison-table (and the pages' Mali Özet). The
 // legacy table keyed offers and recommendations by item position; here they
@@ -97,11 +97,6 @@ export function supplierTotals(
   return { originalTotal, unitPriceTotal };
 }
 
-const trNumber = new Intl.NumberFormat('tr-TR', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
 export interface ComparisonSummary {
   itemCount: number;
   totalQuantity: string;
@@ -123,7 +118,7 @@ export function comparisonSummary(
   }
   const totalQuantity =
     byUnit.size > 0
-      ? [...byUnit].map(([unit, qty]) => `${trNumber.format(qty)} ${unit}`).join(', ')
+      ? [...byUnit].map(([unit, qty]) => `${formatQuantity(qty)} ${unit}`).join(', ')
       : '-';
   const recommended = new Set(Object.values(recommendations).filter(Boolean));
   let totalAmountEUR = 0;

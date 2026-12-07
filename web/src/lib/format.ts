@@ -116,6 +116,36 @@ export function formatCurrency(
   return numberFormat({ style: 'currency', currency, ...fractionOptions(decimals) }).format(n);
 }
 
+// --- material quantities -------------------------------------------------------------
+// Material quantities (planning request, purchase request and order lines and their
+// allocations, Mal Kabul and İmalata Çıkış lines, stock) keep 3 decimals on the backend:
+// a bar line that needs one 45 mm piece is 0.045 m, which 2 decimals turned into 0.04.
+// Prices, totals and rates are money and stay at 2.
+
+/** The decimals a material quantity is stored with. */
+export const QUANTITY_DECIMALS = 3;
+
+/** A quantity rounded to its 3 stored decimals (0.045 * 3 → 0.135, not 0.13499999999999998). */
+export function round3(n: number): number {
+  // The (1 + EPSILON) nudge keeps a half that float maths left just under .5 (1.0005) rounding up.
+  return Math.round(n * 1000 * (1 + Number.EPSILON)) / 1000;
+}
+
+/** A quantity as the API takes it: "0.045", "2.000". */
+export function quantityString(n: number): string {
+  return round3(n).toFixed(QUANTITY_DECIMALS);
+}
+
+const QUANTITY_FORMAT: Intl.NumberFormatOptions = {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: QUANTITY_DECIMALS,
+};
+
+/** A material quantity with up to 3 decimals and no trailing zeros: "0,045", "2", "1.234,5". */
+export function formatQuantity(value: NumberInput): string {
+  return formatNumber(value, QUANTITY_FORMAT);
+}
+
 /** Takes percent units, like the legacy pages: 41.4 -> "41,4%". */
 export function formatPercent(value: NumberInput, decimals = 1): string {
   const n = toNumber(value);

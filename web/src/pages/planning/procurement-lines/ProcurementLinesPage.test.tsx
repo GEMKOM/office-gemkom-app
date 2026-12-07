@@ -140,7 +140,8 @@ const HEADERS: Record<string, string> = {
   quantity: 'Miktar',
   unit_price: 'Birim Fiyat (EUR)',
   amount: 'Tutar (EUR)',
-  item_description: 'Açıklama',
+  // Malzeme Adı edits the Açıklama (no column of its own).
+  item_description: 'Malzeme Adı',
   excel_unit: 'Excel Birim Fiyat',
   excel_amount: 'Excel Tutar (EUR)',
 };
@@ -220,7 +221,7 @@ it('edits lines inline, reverts, adds a row and submits the replace-all payload'
   expect(within(dialog).getByTestId('lines-summary')).toHaveTextContent(
     'Toplam: 2 satır, Toplam tutar: 55.00 EUR',
   );
-  expect(within(dialog).getByText('PO satırı (bu planlama kalemi)')).toBeInTheDocument();
+  expect(within(dialog).getByText('PO')).toBeInTheDocument();
 
   // Quantity 10 -> 12,5 (Turkish decimal): amount and total follow, the cell is marked changed.
   editCell(dialog, 0, 'quantity', 'Miktar', '12,5');
@@ -283,6 +284,41 @@ it('edits lines inline, reverts, adds a row and submits the replace-all payload'
   expect(callsTo('/projects/job-orders/procurement_pending/').length).toBeGreaterThan(1);
 });
 
+it('keeps the lines table narrow: clipped name, Açıklama and price source on hover', async () => {
+  const longName = 'Paslanmaz çelik flanşlı küresel vana DN100 PN16 tam geçişli';
+  savedLines = [SAVED[0], { ...SAVED[1], item_name: longName }];
+  const dialog = await openSavedLines();
+  const headers = Array.from(dialog.querySelectorAll('thead th')).map((th) =>
+    (th.textContent ?? '').trim(),
+  );
+  expect(headers).not.toContain('Açıklama');
+
+  // 40 characters at most; the full name and the Açıklama on hover.
+  const names = within(dialog).getAllByTestId('line-name');
+  expect(names[1]!.textContent).toBe(`${longName.slice(0, 39).trimEnd()}… `);
+  expect(within(dialog).queryByText('Galvaniz')).toBeNull();
+  fireEvent.mouseEnter(names[1]!);
+  const tip = await screen.findByRole('tooltip');
+  expect(tip).toHaveTextContent(longName);
+  expect(tip).toHaveTextContent('Açıklama: Galvaniz');
+  fireEvent.mouseLeave(names[1]!);
+  await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+
+  // A short name without an Açıklama has nothing to add on hover.
+  expect(names[0]!.textContent).toBe('Sac Levha');
+
+  // Fiyat Kaynağı is a short badge; the full label and the date on hover.
+  fireEvent.mouseEnter(within(dialog).getByText('PO').parentElement!);
+  const source = await screen.findByRole('tooltip');
+  expect(source).toHaveTextContent('PO satırı (bu planlama kalemi)');
+  expect(source).toHaveTextContent('Tarih: 15.09.2026');
+  expect(within(dialog).getByText('Yok')).toBeInTheDocument();
+
+  // The Açıklama is still edited from the name cell.
+  editCell(dialog, 1, 'item_description', 'Açıklama', 'Sıcak daldırma');
+  expect(lineCell(dialog, 1, 'item_description')).toHaveAttribute('data-cell-state', 'dirty');
+});
+
 it('removes a row and opens the preview from Önizle or when nothing is saved', async () => {
   savedLines = [];
   const dialog = await (async () => {
@@ -292,7 +328,7 @@ it('removes a row and opens the preview from Önizle or when nothing is saved', 
     return screen.findByRole('dialog', { name: /254-01/ });
   })();
   expect(await within(dialog).findByText('STK-777')).toBeInTheDocument();
-  expect(within(dialog).getByText('Önerilen tedarikçi teklifi')).toBeInTheDocument();
+  expect(within(dialog).getByText('Önerilen')).toBeInTheDocument();
   // unit_price_eur fills the unit price: 4 × 12,5.
   expect(lineCell(dialog, 0, 'amount')).toHaveTextContent('50.00');
   expect(callsTo('/projects/procurement-lines/preview/')).toHaveLength(1);
@@ -485,6 +521,9 @@ describe('line model', () => {
     expect(clampDecimals('1.23456', 2)).toBe('1.23');
     expect(clampDecimals('1.2', 2)).toBe('1.2');
     expect(clampDecimals('abc', 2)).toBe('abc');
+    // Quantities are saved with 3 decimals.
+    expect(clampDecimals('0.045', 3)).toBe('0.045');
+    expect(clampDecimals('0.04567', 3)).toBe('0.046');
   });
 
   it('skips lines with neither item nor description', () => {
@@ -639,4 +678,3 @@ describe('cut lines', () => {
     expect(payload[1]).not.toHaveProperty('cut_group');
   });
 });
-

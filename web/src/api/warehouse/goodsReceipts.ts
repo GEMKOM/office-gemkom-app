@@ -12,6 +12,8 @@ import { extractResults, toPaginated } from '../types';
 /** A piece lot a receipt line brought. */
 export interface ReceiptPiece {
   id: number;
+  /** A plate sheet's own code (S26-00001); each sheet is a row of its own. Null for bars. */
+  code?: string | null;
   width_mm: string | null;
   length_mm: string;
   /** How many arrived (the receipt movement). */
@@ -36,6 +38,9 @@ export interface GoodsReceiptLine {
   po_line: number;
   item_code: string;
   item_name: string;
+  /** What the line is, in words (order line, else request / planning line): a
+   * general card (730.06.005 …) only says what it is here. '' when none. */
+  item_description?: string;
   item_unit: string;
   quantity: string | number;
   job_no: string | null;
@@ -81,6 +86,9 @@ export interface OrderLineState {
   item: number;
   item_code: string;
   item_name: string;
+  /** What the line is, in words (order line, else request / planning line): a
+   * general card (730.06.005 …) only says what it is here. '' when none. */
+  item_description?: string;
   item_unit: string;
   ordered: string;
   received: string;
@@ -131,6 +139,9 @@ export interface PendingLine {
   item: number;
   item_code: string;
   item_name: string;
+  /** What the line is, in words (order line, else request / planning line): a
+   * general card (730.06.005 …) only says what it is here. '' when none. */
+  item_description?: string;
   item_unit: string;
   ordered: string;
   received: string;
@@ -143,6 +154,10 @@ export interface PendingLine {
   destination: string;
   piece_kind: 'plate' | 'boy' | null;
   size_summary?: string;
+  /** Satırı kapat: when, by whom and why the line was closed by hand (closed lists). */
+  closed_at?: string | null;
+  closed_by?: string | null;
+  close_reason?: string;
 }
 
 export interface PendingSupplier {
@@ -166,6 +181,8 @@ export interface PendingLinesParams {
   overdue?: 'true' | 'false';
   /** Orders placed on or after this day (YYYY-MM-DD). */
   ordered_since?: string;
+  /** The lines closed by hand ("Satırı kapat") instead of the open ones. */
+  closed?: 'true';
 }
 
 const BASE = '/warehouse/goods-receipts/';
@@ -237,4 +254,20 @@ export function createGoodsReceipt(data: GoodsReceiptInput) {
 
 export function cancelGoodsReceipt(id: number) {
   return apiFetch<GoodsReceipt>(`${BASE}${id}/cancel/`, { method: 'POST' });
+}
+
+/**
+ * Satırı kapat: stop waiting for an order line (it came outside Mal Kabul, or
+ * never will). Nothing is posted to stock; the reason is required.
+ */
+export function closeOrderLine(poLine: number, reason: string) {
+  return apiFetch<unknown>(`${BASE}close-line/`, {
+    method: 'POST',
+    body: { po_line: poLine, reason },
+  });
+}
+
+/** Undo Satırı kapat: the line is waited for again on Bekleyen Siparişler. */
+export function reopenOrderLine(poLine: number) {
+  return apiFetch<unknown>(`${BASE}reopen-line/`, { method: 'POST', body: { po_line: poLine } });
 }

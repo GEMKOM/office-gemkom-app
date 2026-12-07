@@ -7,6 +7,7 @@ import {
   NumberInput,
   SegmentedControl,
   Select,
+  SimpleGrid,
   Stack,
   Table,
   Text,
@@ -25,6 +26,7 @@ import {
   editPiece,
   KIND_LABELS,
   LOT_HELP,
+  SHEET_CODE_HELP,
   missingWeightText,
   movePieces,
   pieceCardFromSearch,
@@ -32,12 +34,17 @@ import {
   pieceChangesQueryOptions,
   pieceKeys,
   pieceMovementsQueryOptions,
+  pieceQueryOptions,
   piecesQueryOptions,
   placeLabel,
   previewWeight,
   scrapPieces,
+  pieceGroupsQueryOptions,
   searchPieceCards,
   searchSuppliers,
+  areaLabel,
+  dimsLabel,
+  shapeLabel,
   sizeLabel,
   ORIGIN_OPTIONS,
   type MaterialPiece,
@@ -48,6 +55,13 @@ import {
   type PieceKind,
   type PiecePlace,
 } from '@/api/warehouse/pieces';
+import {
+  canManageLocations,
+  locationFilterOptions,
+  locationLabel,
+  locationOptionsQueryOptions,
+  locationParams,
+} from '@/api/warehouse/locations';
 import { hasRouteAccess } from '@/auth/accessControl';
 import { hasPerm, isAdmin } from '@/auth/authService';
 import {
@@ -70,8 +84,22 @@ import {
   StatusBadge,
   useUrlFilters,
   type DataTableColumn,
+  type DataTableGrouping,
   type FilterConfig,
 } from '@/ui';
+import {
+  emptyPlateSize,
+  plateSizeError,
+  plateSizeInput,
+  plateSizeChanged,
+  plateSizeOf,
+  PlateShapeSelect,
+  PlateSizeInputs,
+  type PlateSizeDraft,
+} from './PlateSizeFields';
+import { LocationSelect, SetLocationModal } from '../locations/SetLocationModal';
+import { codedSheets, SheetCodesModal, type CodedSheet } from './SheetCodes';
+import { UsedPlatesView } from './UsedPlatesView';
 
 const PAGE_SIZE = 50;
 /** The Mikro comparison, on its own page (it was this page's "Mikro ile" view). */
@@ -81,6 +109,7 @@ const URL_DEFAULTS = {
   search: '',
   place: '',
   job_no: '',
+  location: '',
   thickness: '',
   min_width: '',
   max_width: '',
@@ -88,25 +117,30 @@ const URL_DEFAULTS = {
   max_length: '',
   origin: '',
   review: false,
+  used: false,
   item: '',
   piece: '',
   page: '1',
+  page_size: '50',
 };
 type FilterKeys =
   | 'search'
   | 'place'
   | 'job_no'
+  | 'location'
   | 'thickness'
   | 'min_width'
   | 'max_width'
   | 'min_length'
   | 'max_length'
   | 'origin'
-  | 'review';
+  | 'review'
+  | 'used';
 const FILTER_KEYS: FilterKeys[] = [
   'search',
   'place',
   'job_no',
+  'location',
   'thickness',
   'min_width',
   'max_width',
@@ -114,10 +148,12 @@ const FILTER_KEYS: FilterKeys[] = [
   'max_length',
   'origin',
   'review',
+  'used',
 ];
 
 /** One box for anything on a lot; the backend splits it into words that all must match. */
-export const SEARCH_PLACEHOLDER = 'Kod, ad, ölçü (1500x3000), döküm no, iş no, CNC-…, #fire no…';
+export const SEARCH_PLACEHOLDER =
+  'Sac kodu (S26-00012), kart, ölçü (1500x3000), şekil (daire), döküm no, iş no, CNC-…';
 /** Boy Stoğu: a bar's length is searched in metres ("6 m"), like it reads. */
 export const BAR_SEARCH_PLACEHOLDER = 'Kod, ad, boy (6 m), döküm no, iş no, #no…';
 const searchFilter = (kind: PieceKind): FilterConfig<FilterKeys> => ({
@@ -151,10 +187,14 @@ const PLACE_FILTERS: FilterConfig<FilterKeys>[] = [
   { type: 'text', key: 'job_no', label: 'İş No', placeholder: 'Örn. 254-01' },
 ];
 
-function filterConfig(kind: PieceKind): FilterConfig<FilterKeys>[] {
+function filterConfig(
+  kind: PieceKind,
+  locations: { value: string; label: string }[],
+): FilterConfig<FilterKeys>[] {
   return [
     searchFilter(kind),
     ...PLACE_FILTERS,
+    { type: 'select', key: 'location', label: 'Konum', placeholder: 'Tümü', options: locations },
     ...(kind === 'plate'
       ? [
           mmFilter('thickness', 'Kalınlık'),
@@ -173,8 +213,20 @@ function filterConfig(kind: PieceKind): FilterConfig<FilterKeys>[] {
       options: ORIGIN_OPTIONS,
     },
     { type: 'checkbox', key: 'review', label: 'Kontrol edilmeli' },
+    // Sac Stoğu: sheets a cut used (or scrapped) stay listed, dimmed, to open their history.
+    ...(kind === 'plate'
+      ? [{ type: 'checkbox' as const, key: 'used' as const, label: USED_FILTER_LABEL }]
+      : []),
   ];
 }
+
+export const USED_FILTER_LABEL = 'Kullanılmış sacları da göster';
+
+/** A sheet a cut used or that was scrapped: no pieces left, kept to open its history. */
+export const isUsedUp = (row: MaterialPiece) => row.quantity === 0;
+
+/** Used-up rows read dimmed. */
+export const usedRowStyle = (row: MaterialPiece) => (isUsedUp(row) ? { opacity: 0.55 } : undefined);
 
 /** A column header with an (i) that says what the column holds. */
 export function HeaderHelp({ label, help }: { label: string; help: string }) {
@@ -217,6 +269,15 @@ export function canWriteKind(kind: PieceKind | null): boolean {
   return canWritePieces() || (kind !== null && hasRouteAccess(PLANNER_PAGES[kind]));
 }
 
+/**
+ * Whether this lot can be put on a location: it has pieces, isn't at a supplier, and the
+ * user keeps locations (planning, warehouse) or writes this kind (the backend checks the same).
+ */
+export function canSetLocation(row: MaterialPiece): boolean {
+  if (row.quantity <= 0 || row.supplier) return false;
+  return canManageLocations() || canWriteKind(row.kind);
+}
+
 function kg(value: string | null | undefined): string {
   return `${formatNumber(value ?? 0, 2)} kg`;
 }
@@ -242,12 +303,6 @@ export function Weight({
   );
 }
 
-function KindBadge({ kind }: { kind: PieceKind }) {
-  return (
-    <StatusBadge color={kind === 'plate' ? 'blue' : 'purple'}>{KIND_LABELS[kind]}</StatusBadge>
-  );
-}
-
 function CardCell({ code, name, active }: { code: string; name: string; active: boolean }) {
   return (
     <Stack gap={0}>
@@ -262,7 +317,50 @@ function CardCell({ code, name, active }: { code: string; name: string; active: 
   );
 }
 
-const pieceColumns: DataTableColumn<MaterialPiece>[] = [
+// One kind per page, so no Tür column. A plate row is one sheet: its weight in one
+// Ağırlık column, its shape in its own (Ölçü then leaves the shape's name out).
+// A bar lot holds several, so Boy Stoğu keeps Birim and Toplam.
+/** Kaynak: the source, and for a row split off a lot (a part moved, a sheet given its
+ * own code) a small "bölünmüş" note naming the lot it came from. */
+function OriginText({ piece }: { piece: MaterialPiece }) {
+  if (piece.origin !== 'split') return <>{piece.origin_label}</>;
+  return (
+    <Tooltip label={splitText(piece)} multiline w={260}>
+      <span>
+        {piece.origin_label}{' '}
+        <Text span size="xs" c="dimmed">
+          · bölünmüş
+        </Text>
+      </span>
+    </Tooltip>
+  );
+}
+
+const splitText = (piece: MaterialPiece) =>
+  piece.parent_code
+    ? `${piece.parent_code} kaydından ayrıldı`
+    : 'Bir lottan ayrıldı (parça taşındı veya sac kendi kodunu aldı)';
+
+const allPieceColumns: DataTableColumn<MaterialPiece>[] = [
+  {
+    key: 'code',
+    header: <HeaderHelp label="Sac Kodu" help={SHEET_CODE_HELP} />,
+    exportValue: (row) => row.code ?? '',
+    render: (row) => (
+      <Group gap={6} wrap="nowrap">
+        {row.code ? (
+          <Text size="sm" fw={600} style={mono}>
+            {row.code}
+          </Text>
+        ) : (
+          <Text size="sm" c="dimmed">
+            –
+          </Text>
+        )}
+        {isUsedUp(row) ? <StatusBadge color="grey">Kullanıldı</StatusBadge> : null}
+      </Group>
+    ),
+  },
   {
     key: 'card',
     header: 'Stok Kartı',
@@ -270,12 +368,8 @@ const pieceColumns: DataTableColumn<MaterialPiece>[] = [
       <CardCell code={row.item_code} name={row.item_name} active={row.item_is_active} />
     ),
   },
-  {
-    key: 'kind',
-    header: 'Tür',
-    render: (row) => (row.kind ? <KindBadge kind={row.kind} /> : null),
-  },
-  { key: 'size', header: 'Ölçü', render: (row) => <span style={mono}>{sizeLabel(row)}</span> },
+  { key: 'shape', header: 'Şekil', render: (row) => shapeLabel(row.shape) },
+  { key: 'size', header: 'Ölçü', render: (row) => <span style={mono}>{dimsLabel(row)}</span> },
   {
     key: 'quantity',
     header: 'Adet',
@@ -310,7 +404,31 @@ const pieceColumns: DataTableColumn<MaterialPiece>[] = [
     align: 'right',
     render: (row) => <Weight value={row.total_kg} kind={row.kind} />,
   },
+  {
+    key: 'weight',
+    header: 'Ağırlık',
+    align: 'right',
+    // A used sheet weighs nothing in stock: '–', never 0 kg.
+    render: (row) => (isUsedUp(row) ? '–' : <Weight value={row.total_kg} kind={row.kind} />),
+  },
   { key: 'place', header: 'Yer', render: (row) => placeLabel(row) },
+  {
+    key: 'location',
+    header: 'Konum',
+    exportValue: (row) => locationLabel(row),
+    render: (row) =>
+      row.location_code ? (
+        <Tooltip label={row.location_name} disabled={!row.location_name}>
+          <Text span size="sm" fw={600} style={mono}>
+            {row.location_code}
+          </Text>
+        </Tooltip>
+      ) : (
+        <Text span size="sm" c="dimmed">
+          –
+        </Text>
+      ),
+  },
   { key: 'heat', header: 'Döküm No', render: (row) => row.heat_number || '–' },
   {
     key: 'origin',
@@ -319,7 +437,7 @@ const pieceColumns: DataTableColumn<MaterialPiece>[] = [
     render: (row) =>
       row.needs_review ? (
         <Group gap={4} wrap="nowrap">
-          {row.origin_label}
+          <OriginText piece={row} />
           <Tooltip label={row.review_note || 'Planlama kontrol etmeli'} multiline w={280}>
             <span>
               <StatusBadge color="orange">Kontrol</StatusBadge>
@@ -327,21 +445,106 @@ const pieceColumns: DataTableColumn<MaterialPiece>[] = [
           </Tooltip>
         </Group>
       ) : (
-        row.origin_label
+        <OriginText piece={row} />
       ),
   },
 ];
+
+// Sheet codes, shapes and per-sheet weights belong to plates; bars are lots by length.
+const PLATE_ONLY = new Set(['code', 'shape', 'weight']);
+const BAR_ONLY = new Set(['unit_kg', 'total_kg']);
+
+export const pieceColumns: Record<PieceKind, DataTableColumn<MaterialPiece>[]> = {
+  plate: allPieceColumns.filter((c) => !BAR_ONLY.has(String(c.key))),
+  boy: allPieceColumns.filter((c) => !PLATE_ONLY.has(String(c.key))),
+};
+
+// Sac Stoğu: the sheets of a card and size in one row, opened to each sheet
+// (its code, heat no and place). A size of one sheet is just that sheet. The
+// shape is in the key: a circle and a rectangle of the same box are two rows.
+const sizeGroupKey = (row: MaterialPiece) =>
+  `${row.item}:${row.width_mm ?? ''}:${row.length_mm}:${row.shape ?? 'rectangle'}`;
+
+/** One value if every row has it, '–' if none has one, else how many differ. */
+function sameOrCount(values: string[], counted: string): string {
+  const set = new Set(values);
+  if (set.size === 1) return values[0] || '–';
+  const filled = [...set].filter(Boolean);
+  return filled.length === 0 ? '–' : `${filled.length} ${counted}`;
+}
+
+export function sizeGrouping(opened: boolean): DataTableGrouping<MaterialPiece> {
+  return {
+    by: sizeGroupKey,
+    sort: false,
+    singleAsRow: true,
+    defaultExpanded: opened,
+    header: ({ rows }) => {
+      const first = rows[0];
+      if (!first) return null;
+      const quantity = rows.reduce((n, r) => n + r.quantity, 0);
+      // Used-up sheets (shown with Kullanılmış sacları da göster) are not stock: not counted.
+      const inStock = rows.filter((r) => !isUsedUp(r)).length;
+      const used = rows.length - inStock;
+      const reserved = rows.reduce((n, r) => n + (r.reserved_quantity ?? 0), 0);
+      const weighed = rows.every((r) => r.total_kg !== null);
+      const total = weighed ? String(rows.reduce((n, r) => n + Number(r.total_kg), 0)) : null;
+      const unit = first.kind === 'plate' ? 'plaka' : 'lot';
+      return {
+        cells: {
+          code: (
+            <Text size="sm" fw={600}>
+              {inStock} {unit}
+              {used ? (
+                <Text span size="xs" c="dimmed" fw={400}>
+                  {' '}
+                  (+{used} kullanıldı)
+                </Text>
+              ) : null}
+            </Text>
+          ),
+          card: (
+            <CardCell code={first.item_code} name={first.item_name} active={first.item_is_active} />
+          ),
+          shape: shapeLabel(first.shape),
+          size: <span style={mono}>{dimsLabel(first)}</span>,
+          quantity: reserved ? (
+            <span>
+              {quantity}{' '}
+              <Text span size="xs" c="orange.8">
+                ({reserved} ayrılmış)
+              </Text>
+            </span>
+          ) : (
+            quantity
+          ),
+          unit_kg: first.unit_kg !== null ? kg(first.unit_kg) : '–',
+          total_kg: <Weight value={total} kind={first.kind} />,
+          weight: <Weight value={total} kind={first.kind} />,
+          place: sameOrCount(rows.map(placeLabel), 'yer'),
+          location: sameOrCount(
+            rows.map((r) => r.location_code ?? ''),
+            'konum',
+          ),
+          heat: sameOrCount(
+            rows.map((r) => r.heat_number),
+            'döküm no',
+          ),
+          origin: sameOrCount(
+            rows.map((r) => r.origin_label),
+            'kaynak',
+          ),
+        },
+      };
+    },
+  };
+}
 
 const cardColumns: DataTableColumn<PieceCard>[] = [
   {
     key: 'card',
     header: 'Stok Kartı',
     render: (row) => <CardCell code={row.code} name={row.name} active={row.is_active} />,
-  },
-  {
-    key: 'kind',
-    header: 'Tür',
-    render: (row) => <KindBadge kind={row.kind} />,
   },
   {
     key: 'size',
@@ -475,25 +678,35 @@ function useInvalidatePieces() {
 
 // --- new pieces -------------------------------------------------------------------
 
+type SizeInput = Omit<Parameters<typeof previewWeight>[0], 'item' | 'quantity'>;
+
+/** The size a new piece is sent with (a plate's with its shape), or a warning to show. */
+function pieceSize(
+  card: PieceCard,
+  plate: PlateSizeDraft,
+  lengthMm: number | string,
+): SizeInput | string {
+  if (card.kind === 'plate') return plateSizeError(plate) ?? plateSizeInput(plate);
+  return Number(lengthMm) > 0 ? { width_mm: null, length_mm: String(lengthMm) } : 'Boy (m) girin';
+}
+
 function WeightPreviewLine({
   card,
-  width,
-  length,
+  size,
   quantity,
 }: {
   card: PieceCard;
-  width: string;
-  length: string;
+  /** The size to weigh; a string (what is missing) while it is incomplete. */
+  size: SizeInput | string;
   quantity: number;
 }) {
-  const ready = Number(length) > 0 && (card.kind === 'boy' || Number(width) > 0);
+  const ready = typeof size !== 'string';
   const preview = useQuery({
-    queryKey: ['pieces', 'weight-preview', card.id, width, length, quantity],
+    queryKey: ['pieces', 'weight-preview', card.id, size, quantity],
     queryFn: () =>
       previewWeight({
         item: card.id,
-        width_mm: card.kind === 'plate' ? width : null,
-        length_mm: length,
+        ...(size as SizeInput),
         quantity: Math.max(1, quantity || 1),
       }),
     enabled: ready,
@@ -524,44 +737,61 @@ function WeightPreviewLine({
 function NewPiecesModal({ onClose, kind }: { onClose: () => void; kind: PieceKind }) {
   const invalidate = useInvalidatePieces();
   const [cardId, setCardId] = useState<string | null>(null);
-  const [width, setWidth] = useState<string | number>('');
-  // A plate's length in mm; a bar's in metres (stored in mm).
+  // A plate's shape and size in mm.
+  const [plateSize, setPlateSize] = useState<PlateSizeDraft>(emptyPlateSize);
+  // A bar's length in metres (stored in mm).
   const [length, setLength] = useState<string | number>('');
   const [quantity, setQuantity] = useState<string | number>(1);
   const [place, setPlace] = useState<PlaceDraft>({ kind: 'HAMMADDE', job: null, supplier: null });
   const [heat, setHeat] = useState('');
   const [certificate, setCertificate] = useState('');
   const [note, setNote] = useState('');
+  const [location, setLocation] = useState<number | null>(null);
+  // The new sheets' codes, shown once saved (plates only).
+  const [coded, setCoded] = useState<CodedSheet[] | null>(null);
   const card = cardId ? pieceCardFromSearch(cardId) : undefined;
   const create = useMutation({ mutationFn: createPieces, onSuccess: invalidate });
-  const lengthMm = card?.kind === 'plate' ? length : metresToMm(length);
+  const size = card ? pieceSize(card, plateSize, metresToMm(length)) : null;
 
   const save = async () => {
-    if (!card) return notify.warning('Stok kartı seçin');
-    if (!(Number(lengthMm) > 0))
-      return notify.warning(card.kind === 'plate' ? 'Boy (mm) girin' : 'Boy (m) girin');
-    if (card.kind === 'plate' && !(Number(width) > 0))
-      return notify.warning('Sac için en (mm) girin');
+    if (!card || size === null) return notify.warning('Stok kartı seçin');
+    if (typeof size === 'string') return notify.warning(size);
     if (!(Number(quantity) >= 1)) return notify.warning('Adet en az 1 olmalı');
     const where = placeToInput(place);
     if (typeof where === 'string') return notify.warning(where);
     try {
-      await create.mutateAsync({
-        item: card.id,
-        quantity: Number(quantity),
-        width_mm: card.kind === 'plate' ? String(width) : null,
-        length_mm: String(lengthMm),
-        heat_number: heat,
-        certificate_no: certificate,
-        note,
-        ...where,
-      });
+      // Sent as a list: a plate row of N sheets comes back as N coded sheets.
+      const made = await create.mutateAsync([
+        {
+          item: card.id,
+          quantity: Number(quantity),
+          ...size,
+          heat_number: heat,
+          certificate_no: certificate,
+          note,
+          ...where,
+          ...(location ? { location } : {}),
+        },
+      ]);
       notify.success(`${card.code}: ${quantity} adet eklendi`);
-      onClose();
+      const sheets = codedSheets(Array.isArray(made) ? made : [made]);
+      if (sheets.length) setCoded(sheets);
+      else onClose();
     } catch (error) {
       notify.error(countErrorMessage(error, 'Parça eklenemedi'));
     }
   };
+
+  if (coded) {
+    return (
+      <SheetCodesModal
+        opened
+        onClose={onClose}
+        title={`Parça Ekle · ${coded[0]?.item_code ?? ''}`}
+        sheets={coded}
+      />
+    );
+  }
 
   return (
     <FormModal
@@ -589,56 +819,48 @@ function NewPiecesModal({ onClose, kind }: { onClose: () => void; kind: PieceKin
           onChange={setCardId}
         />
         {card ? (
-          <Group grow align="flex-start">
-            {card.kind === 'plate' ? (
+          // Plates: Şekil and Adet on one row, the shape's sizes on the next (three for
+          // Şekilsiz), so every row is level. Bars: Boy and Adet.
+          <>
+            <SimpleGrid cols={2}>
+              {card.kind === 'plate' ? (
+                <PlateShapeSelect value={plateSize} onChange={setPlateSize} />
+              ) : (
+                <NumberInput
+                  label="Boy (m)"
+                  {...BAR_METRES_INPUT}
+                  value={length}
+                  onChange={setLength}
+                />
+              )}
               <NumberInput
-                label="En (mm)"
-                min={0}
-                decimalScale={1}
-                hideControls
-                value={width}
-                onChange={setWidth}
+                label="Adet"
+                min={1}
+                allowDecimal={false}
+                value={quantity}
+                onChange={setQuantity}
               />
+            </SimpleGrid>
+            {card.kind === 'plate' ? (
+              <SimpleGrid cols={plateSize.shape === 'irregular' ? 3 : 2}>
+                <PlateSizeInputs value={plateSize} onChange={setPlateSize} />
+              </SimpleGrid>
             ) : null}
-            {card.kind === 'plate' ? (
-              <NumberInput
-                label="Boy (mm)"
-                min={0}
-                decimalScale={1}
-                hideControls
-                value={length}
-                onChange={setLength}
-              />
-            ) : (
-              <NumberInput
-                label="Boy (m)"
-                {...BAR_METRES_INPUT}
-                value={length}
-                onChange={setLength}
-              />
-            )}
-            <NumberInput
-              label="Adet"
-              min={1}
-              allowDecimal={false}
-              value={quantity}
-              onChange={setQuantity}
-            />
-          </Group>
+          </>
         ) : null}
-        {card ? (
-          <WeightPreviewLine
-            card={card}
-            width={String(width)}
-            length={String(lengthMm)}
-            quantity={Number(quantity)}
-          />
+        {card && size !== null ? (
+          <WeightPreviewLine card={card} size={size} quantity={Number(quantity)} />
         ) : null}
         <PlacePicker
           place={place}
           onChange={setPlace}
           allowFason={false}
           plate={(card?.kind ?? kind) === 'plate'}
+        />
+        <LocationSelect
+          inventories={[card?.kind ?? kind]}
+          value={location}
+          onChange={setLocation}
         />
         <Group grow>
           <TextInput
@@ -661,7 +883,7 @@ function NewPiecesModal({ onClose, kind }: { onClose: () => void; kind: PieceKin
 // --- one lot ------------------------------------------------------------------------
 
 type LotAction = 'move' | 'adjust' | 'scrap';
-type DetailAction = LotAction | 'edit';
+type DetailAction = LotAction | 'edit' | 'location';
 
 function LotActionModal({
   piece,
@@ -762,15 +984,12 @@ function LotEditModal({ piece, onClose }: { piece: MaterialPiece; onClose: () =>
   const [checked, setChecked] = useState(false);
   const [changeNote, setChangeNote] = useState('');
   const plate = piece.kind === 'plate';
-  const [width, setWidth] = useState<string | number>(piece.width_mm ? Number(piece.width_mm) : '');
-  // A plate's length in mm; a bar's in metres (stored in mm).
-  const [length, setLength] = useState<string | number>(
-    plate ? Number(piece.length_mm) : mmToMetres(piece.length_mm),
-  );
-  const lengthMm = plate ? length : metresToMm(length);
-  const resized =
-    Number(lengthMm) !== Number(piece.length_mm) ||
-    (plate && Number(width) !== Number(piece.width_mm));
+  // A plate's shape and size in mm; a bar's length in metres (stored in mm).
+  const [plateSize, setPlateSize] = useState<PlateSizeDraft>(() => plateSizeOf(piece));
+  const [length, setLength] = useState<string | number>(() => mmToMetres(piece.length_mm));
+  const resized = plate
+    ? plateSizeChanged(plateSizeOf(piece), plateSize)
+    : Number(metresToMm(length)) !== Number(piece.length_mm);
   // What the page knows of the backend's size guard (it also refuses a lot that was cut).
   const sizeLock = piece.reserved_quantity
     ? 'kesime ayrılmış parçası var'
@@ -784,8 +1003,12 @@ function LotEditModal({ piece, onClose }: { piece: MaterialPiece; onClose: () =>
   const save = async () => {
     if (checked && !changeNote.trim()) return notify.warning('Kontrol edildi için açıklama girin');
     if (resized) {
-      if (!(Number(lengthMm) > 0) || (plate && !(Number(width) > 0)))
-        return notify.warning(plate ? 'En ve boy (mm) girin' : 'Boy (m) girin');
+      const wrong = plate
+        ? plateSizeError(plateSize)
+        : Number(metresToMm(length)) > 0
+          ? null
+          : 'Boy (m) girin';
+      if (wrong) return notify.warning(wrong);
       if (!changeNote.trim()) return notify.warning('Ölçü düzeltmesi için açıklama girin');
     }
     try {
@@ -795,7 +1018,9 @@ function LotEditModal({ piece, onClose }: { piece: MaterialPiece; onClose: () =>
         note,
         ...(checked ? { needs_review: false as const } : {}),
         ...(resized
-          ? { ...(plate ? { width_mm: String(width) } : {}), length_mm: String(lengthMm) }
+          ? plate
+            ? plateSizeInput(plateSize)
+            : { length_mm: String(metresToMm(length)) }
           : {}),
         change_note: changeNote,
       });
@@ -825,43 +1050,39 @@ function LotEditModal({ piece, onClose }: { piece: MaterialPiece; onClose: () =>
           Adet ve yer kendi işlemleriyle değişir (Adedi Düzelt, Taşı). Değişiklik lotun geçmişinde
           kim ve ne zaman ile görünür.
         </Text>
-        <Group grow align="flex-start">
-          {plate ? (
-            <NumberInput
-              label="En (mm)"
-              min={0}
-              decimalScale={1}
-              hideControls
-              disabled={Boolean(sizeLock)}
-              value={width}
-              onChange={setWidth}
-            />
-          ) : null}
-          {plate ? (
-            <NumberInput
-              label="Boy (mm)"
-              min={0}
-              decimalScale={1}
-              hideControls
-              disabled={Boolean(sizeLock)}
-              value={length}
-              onChange={setLength}
-            />
-          ) : (
-            <NumberInput
-              label="Boy (m)"
-              {...BAR_METRES_INPUT}
-              disabled={Boolean(sizeLock)}
-              value={length}
-              onChange={setLength}
-            />
-          )}
-        </Group>
+        {plate ? (
+          // Şekil on its own row, the shape's sizes level on the next.
+          <>
+            <SimpleGrid cols={2}>
+              <PlateShapeSelect
+                value={plateSize}
+                onChange={setPlateSize}
+                disabled={Boolean(sizeLock)}
+              />
+            </SimpleGrid>
+            <SimpleGrid cols={plateSize.shape === 'irregular' ? 3 : 2}>
+              <PlateSizeInputs
+                value={plateSize}
+                onChange={setPlateSize}
+                disabled={Boolean(sizeLock)}
+              />
+            </SimpleGrid>
+          </>
+        ) : (
+          <NumberInput
+            label="Boy (m)"
+            {...BAR_METRES_INPUT}
+            disabled={Boolean(sizeLock)}
+            value={length}
+            onChange={setLength}
+          />
+        )}
         <Text size="xs" c={sizeLock ? 'orange.8' : 'dimmed'}>
           {sizeLock
             ? `Ölçü değiştirilemez: ${sizeLock}. Adedi düzeltip doğru ölçüde yeni lot ekleyin.`
-            : 'Ölçü yalnız yanlış okunmuş bir lotta düzeltilir (ayrılmamış, kesime çıkmamış, ' +
-              'fasonda değil); ağırlık yeni ölçüden hesaplanır, açıklama zorunlu.'}
+            : `${plate ? 'Şekil ve ölçü' : 'Ölçü'} yalnız yanlış okunmuş bir lotta düzeltilir ` +
+              '(ayrılmamış, kesime çıkmamış, fasonda değil); ağırlık yeni ölçüden hesaplanır, ' +
+              'açıklama zorunlu.'}
         </Text>
         <Group grow>
           <TextInput
@@ -910,16 +1131,23 @@ function LotEditModal({ piece, onClose }: { piece: MaterialPiece; onClose: () =>
 }
 
 const CHANGE_LABELS: Record<string, string> = {
+  location: 'Konum',
   heat_number: 'Döküm no',
   certificate_no: 'Sertifika no',
   note: 'Not',
   width_mm: 'En (mm)',
   length_mm: 'Boy (mm)',
+  shape: 'Şekil',
+  area_m2: 'Tahmini alan',
 };
+
+/** The fields of a size correction (width, length, and a plate's shape and area). */
+const SIZE_FIELDS = ['width_mm', 'length_mm', 'shape', 'area_m2'] as const;
 
 /**
  * "Döküm no: – → D-901" lines of an edit (needs_review is the row's own label). A bar's
- * length reads in metres ("Boy: 6 m → 5,5 m"); the change keeps mm.
+ * length reads in metres ("Boy: 6 m → 5,5 m"); the change keeps mm. A plate's shape and
+ * area read in Turkish ("Şekil: Dikdörtgen → Şekilsiz", "Tahmini alan: – → 3 m²").
  */
 export function changeLines(change: PieceChange, kind: PieceKind | null = 'plate'): string[] {
   return Object.entries(change.changes)
@@ -929,6 +1157,14 @@ export function changeLines(change: PieceChange, kind: PieceKind | null = 'plate
       if (field === 'length_mm' && kind === 'boy') {
         const m = (v: unknown) => (v ? barMetres(String(v)) : '–');
         return `Boy: ${m(before)} → ${m(after)}`;
+      }
+      if (field === 'shape') {
+        const s = (v: unknown) => shapeLabel(v ? String(v) : null);
+        return `Şekil: ${s(before)} → ${s(after)}`;
+      }
+      if (field === 'area_m2') {
+        const a = (v: unknown) => (v ? areaLabel(String(v)) : '–');
+        return `Tahmini alan: ${a(before)} → ${a(after)}`;
       }
       return `${CHANGE_LABELS[field]}: ${String(before || '–')} → ${String(after || '–')}`;
     });
@@ -966,20 +1202,54 @@ function PieceDetail({ piece, onClose }: { piece: MaterialPiece; onClose: () => 
   const movements = useQuery(pieceMovementsQueryOptions(piece.id));
   const changes = useQuery(pieceChangesQueryOptions(piece.id));
   const history = lotHistory(movements.data ?? [], changes.data ?? []);
+  // A lot in stock and not at a supplier can be put on a rack.
+  const canLocate = canSetLocation(piece);
   const actions: { key: LotAction; label: string; icon: string; color?: string }[] = [
     { key: 'move', label: 'Taşı / Fasona Gönder', icon: 'fas fa-exchange-alt' },
     { key: 'adjust', label: 'Adedi Düzelt', icon: 'fas fa-pen' },
     { key: 'scrap', label: 'Hurdaya Ayır', icon: 'fas fa-trash', color: 'red' },
   ];
   const info: { label: string; value: ReactNode }[] = [
+    ...(piece.code
+      ? [
+          {
+            label: 'Sac kodu',
+            value: (
+              <Text fw={700} style={mono}>
+                {piece.code}
+              </Text>
+            ),
+          },
+        ]
+      : []),
+    ...(piece.parent_code ? [{ label: 'Kesildiği sac', value: piece.parent_code }] : []),
     { label: 'Ölçü', value: sizeLabel(piece) },
-    { label: 'Adet', value: piece.quantity },
+    {
+      label: 'Adet',
+      value: isUsedUp(piece) ? (
+        <Group gap={6}>
+          0 <StatusBadge color="grey">Kullanıldı</StatusBadge>
+        </Group>
+      ) : (
+        piece.quantity
+      ),
+    },
     { label: 'Birim ağırlık', value: piece.unit_kg !== null ? kg(piece.unit_kg) : '–' },
-    { label: 'Toplam ağırlık', value: <Weight value={piece.total_kg} kind={piece.kind} /> },
+    {
+      label: 'Toplam ağırlık',
+      value: isUsedUp(piece) ? '–' : <Weight value={piece.total_kg} kind={piece.kind} />,
+    },
     { label: 'Yer', value: placeLabel(piece) },
+    { label: 'Konum', value: locationLabel(piece) },
     { label: 'Döküm no', value: piece.heat_number || '–' },
     { label: 'Sertifika no', value: piece.certificate_no || '–' },
-    { label: 'Kaynak', value: piece.origin_label },
+    {
+      label: 'Kaynak',
+      value:
+        piece.origin === 'split'
+          ? `${piece.origin_label} · ${splitText(piece)}`
+          : piece.origin_label,
+    },
     ...(piece.needs_review
       ? [{ label: 'Kontrol', value: <StatusBadge color="orange">Kontrol edilmeli</StatusBadge> }]
       : []),
@@ -989,7 +1259,7 @@ function PieceDetail({ piece, onClose }: { piece: MaterialPiece; onClose: () => 
       <DetailModal
         opened={action === null}
         onClose={onClose}
-        title={`${piece.item_code} · ${sizeLabel(piece)}`}
+        title={`${piece.code ? `${piece.code} · ` : ''}${piece.item_code} · ${sizeLabel(piece)}`}
         subtitle={piece.item_name}
         icon="fas fa-layer-group"
         size="lg"
@@ -1041,9 +1311,11 @@ function PieceDetail({ piece, onClose }: { piece: MaterialPiece; onClose: () => 
                           <Table.Td>
                             {c.changes.needs_review
                               ? 'Kontrol edildi'
-                              : c.changes.width_mm || c.changes.length_mm
+                              : SIZE_FIELDS.some((f) => c.changes[f])
                                 ? 'Ölçü düzeltildi'
-                                : 'Bilgi düzenlendi'}
+                                : c.changes.location
+                                  ? 'Konum değişti'
+                                  : 'Bilgi düzenlendi'}
                             {[...changeLines(c, piece.kind), c.note].filter(Boolean).map((line) => (
                               <Text key={line} size="xs" c="dimmed">
                                 {line}
@@ -1089,16 +1361,27 @@ function PieceDetail({ piece, onClose }: { piece: MaterialPiece; onClose: () => 
           },
         ]}
         footerActions={
-          canWriteKind(piece.kind) ? (
+          canWriteKind(piece.kind) || canLocate ? (
             <Group gap="xs">
-              <Button
-                variant="light"
-                leftSection={<FaIcon icon="fas fa-edit" />}
-                onClick={() => setAction('edit')}
-              >
-                Düzenle
-              </Button>
-              {(piece.quantity > 0 ? actions : []).map((a) => (
+              {canLocate ? (
+                <Button
+                  variant="light"
+                  leftSection={<FaIcon icon="fas fa-map-marker-alt" />}
+                  onClick={() => setAction('location')}
+                >
+                  Konum Ata
+                </Button>
+              ) : null}
+              {canWriteKind(piece.kind) ? (
+                <Button
+                  variant="light"
+                  leftSection={<FaIcon icon="fas fa-edit" />}
+                  onClick={() => setAction('edit')}
+                >
+                  Düzenle
+                </Button>
+              ) : null}
+              {(piece.quantity > 0 && canWriteKind(piece.kind) ? actions : []).map((a) => (
                 <Button
                   key={a.key}
                   variant="light"
@@ -1114,7 +1397,10 @@ function PieceDetail({ piece, onClose }: { piece: MaterialPiece; onClose: () => 
         }
       />
       {action === 'edit' ? <LotEditModal piece={piece} onClose={() => setAction(null)} /> : null}
-      {action && action !== 'edit' ? (
+      {action === 'location' ? (
+        <SetLocationModal lots={[piece]} onClose={() => setAction(null)} />
+      ) : null}
+      {action && action !== 'edit' && action !== 'location' ? (
         <LotActionModal
           piece={piece}
           action={action}
@@ -1188,8 +1474,22 @@ export function PiecesPage({ kind, title, subtitle, backTo }: StockPageProps) {
     if (values.view === 'mikro') navigate(MIKRO_COMPARISON, { replace: true });
   }, [values.view, navigate]);
   const page = Math.max(1, Number.parseInt(values.page, 10) || 1);
+  const pageSize = Math.max(1, Number.parseInt(values.page_size, 10) || PAGE_SIZE);
   const [creating, setCreating] = useState(false);
-  const view = values.view === 'cards' ? 'cards' : 'pieces';
+  // Lots ticked for Konum Ata, kept across pages (the rows as they were seen).
+  const [ticked, setTicked] = useState<Map<number, MaterialPiece>>(() => new Map());
+  const [locating, setLocating] = useState(false);
+  const locations = useQuery(locationOptionsQueryOptions(kind));
+  const locationOptions = useMemo(
+    () => locationFilterOptions(locations.data ?? []),
+    [locations.data],
+  );
+  const view =
+    values.view === 'cards'
+      ? 'cards'
+      : values.view === 'used' && kind === 'plate'
+        ? 'used'
+        : 'pieces';
 
   // Every card of this kind that holds pieces, for the band's figures and the Kartlar view.
   const cards = useQuery({
@@ -1213,33 +1513,45 @@ export function PiecesPage({ kind, title, subtitle, backTo }: StockPageProps) {
     const value = bar ? metresToMm(values[key]) : values[key];
     return value === '' ? {} : { [param]: String(value) };
   };
+  // Sac Stoğu pages by card + size (each opens to its sheets); Boy Stoğu by lot.
+  const grouped = kind === 'plate';
+  const listParams = {
+    page,
+    page_size: pageSize,
+    ...(search ? { search } : {}),
+    kind,
+    ...(kind === 'plate' ? mm('thickness', 'thickness_mm') : {}),
+    ...(kind === 'plate' ? mm('min_width', 'min_width_mm') : {}),
+    ...(kind === 'plate' ? mm('max_width', 'max_width_mm') : {}),
+    ...mm('min_length', 'min_length_mm'),
+    ...mm('max_length', 'max_length_mm'),
+    ...(values.origin ? { origin: values.origin } : {}),
+    ...(values.review ? { needs_review: 'true' as const } : {}),
+    ...(kind === 'plate' && values.used ? { include_empty: 'true' as const } : {}),
+    ...(values.place === 'FASON'
+      ? { at_supplier: 'true' as const }
+      : values.place
+        ? { warehouse: values.place }
+        : {}),
+    ...(values.job_no ? { job_no: values.job_no } : {}),
+    ...locationParams(values.location),
+    ...(values.item ? { item: Number(values.item) } : {}),
+  };
   const list = useQuery({
-    ...piecesQueryOptions({
-      page,
-      page_size: PAGE_SIZE,
-      ...(search ? { search } : {}),
-      kind,
-      ...(kind === 'plate' ? mm('thickness', 'thickness_mm') : {}),
-      ...(kind === 'plate' ? mm('min_width', 'min_width_mm') : {}),
-      ...(kind === 'plate' ? mm('max_width', 'max_width_mm') : {}),
-      ...mm('min_length', 'min_length_mm'),
-      ...mm('max_length', 'max_length_mm'),
-      ...(values.origin ? { origin: values.origin } : {}),
-      ...(values.review ? { needs_review: 'true' as const } : {}),
-      ...(values.place === 'FASON'
-        ? { at_supplier: 'true' as const }
-        : values.place
-          ? { warehouse: values.place }
-          : {}),
-      ...(values.job_no ? { job_no: values.job_no } : {}),
-      ...(values.item ? { item: Number(values.item) } : {}),
-    }),
+    ...piecesQueryOptions(listParams),
     placeholderData: keepPreviousData,
-    enabled: view === 'pieces',
+    enabled: view === 'pieces' && !grouped,
   });
+  const groups = useQuery({
+    ...pieceGroupsQueryOptions(listParams),
+    placeholderData: keepPreviousData,
+    enabled: view === 'pieces' && grouped,
+  });
+  const pieceQuery = grouped ? groups : list;
   useEffect(() => {
-    if (list.isError) notify.error(countErrorMessage(list.error, 'Parçalar yüklenemedi'));
-  }, [list.isError, list.error]);
+    if (pieceQuery.isError)
+      notify.error(countErrorMessage(pieceQuery.error, 'Parçalar yüklenemedi'));
+  }, [pieceQuery.isError, pieceQuery.error]);
 
   const allCards = cards.data?.results ?? EMPTY_CARDS;
   const figures = useMemo(() => {
@@ -1261,9 +1573,32 @@ export function PiecesPage({ kind, title, subtitle, backTo }: StockPageProps) {
     [allCards, kind, search, searchedCards.data],
   );
 
-  const rows = list.data?.results ?? EMPTY_PIECES;
+  const rows = useMemo(
+    () =>
+      grouped
+        ? (groups.data?.results.flatMap((g) => g.pieces) ?? EMPTY_PIECES)
+        : (list.data?.results ?? EMPTY_PIECES),
+    [grouped, groups.data, list.data],
+  );
+  const canLocateAny = canManageLocations() || canWriteKind(kind);
+  const tickedIds = useMemo(() => [...ticked.keys()].map(String), [ticked]);
+  const onTick = (next: string[]) =>
+    setTicked((prev) => {
+      const out = new Map<number, MaterialPiece>();
+      for (const id of next.map(Number)) {
+        const row = prev.get(id) ?? rows.find((r) => r.id === id);
+        if (row) out.set(id, row);
+      }
+      return out;
+    });
   const openId = Number.parseInt(values.piece, 10);
-  const open = rows.find((r) => r.id === openId) ?? null;
+  const listed = rows.find((r) => r.id === openId);
+  // A lot not on this page (a used sheet opened from Kullanılan Saclar): fetched by id.
+  const fetched = useQuery({
+    ...pieceQueryOptions(openId),
+    enabled: Number.isFinite(openId) && !listed && (view === 'used' || !pieceQuery.isFetching),
+  });
+  const open = listed ?? (fetched.data?.id === openId ? fetched.data : null);
   const itemCard = values.item ? allCards.find((c) => String(c.id) === values.item) : undefined;
 
   const viewSwitch = (
@@ -1274,13 +1609,14 @@ export function PiecesPage({ kind, title, subtitle, backTo }: StockPageProps) {
       data={[
         { value: 'pieces', label: 'Parçalar' },
         { value: 'cards', label: 'Kartlar' },
+        ...(kind === 'plate' ? [{ value: 'used', label: 'Kullanılan Saclar' }] : []),
       ]}
     />
   );
   const filters = (
     <FilterBar
       inline
-      filters={view === 'pieces' ? filterConfig(kind) : [searchFilter(kind)]}
+      filters={view === 'pieces' ? filterConfig(kind, locationOptions) : [searchFilter(kind)]}
       values={pickFilters(values)}
       onApply={(next) => apply({ ...next, page: '1' })}
       onClear={() => apply({ ...pickFilters(URL_DEFAULTS), item: '', page: '1' })}
@@ -1330,10 +1666,20 @@ export function PiecesPage({ kind, title, subtitle, backTo }: StockPageProps) {
       ) : null}
       {view === 'pieces' ? (
         <DataTable
+          columnsKey={`${kind === 'plate' ? 'plate' : 'boy'}-stock`}
           title={itemCard ? `Parçalar · ${itemCard.code}` : 'Parçalar'}
           icon="fas fa-layer-group"
           toolbar={
             <Group gap="xs">
+              {ticked.size ? (
+                <Button
+                  size="xs"
+                  leftSection={<FaIcon icon="fas fa-map-marker-alt" />}
+                  onClick={() => setLocating(true)}
+                >
+                  Konum Ata ({ticked.size})
+                </Button>
+              ) : null}
               {itemCard ? (
                 <Button size="xs" variant="subtle" onClick={() => apply({ item: '', page: '1' })}>
                   Tüm kartlar
@@ -1344,20 +1690,35 @@ export function PiecesPage({ kind, title, subtitle, backTo }: StockPageProps) {
           }
           filters={filters}
           data={rows}
-          columns={pieceColumns}
+          columns={pieceColumns[kind]}
           getRowId={(row) => String(row.id)}
-          loading={list.isFetching}
+          loading={pieceQuery.isFetching}
+          selection={
+            canLocateAny
+              ? {
+                  selectedIds: tickedIds,
+                  onChange: onTick,
+                  isRowSelectable: canSetLocation,
+                }
+              : undefined
+          }
           onRowClick={(row) => apply({ piece: String(row.id) })}
+          rowStyle={usedRowStyle}
+          grouping={grouped ? sizeGrouping(search !== '') : undefined}
           pagination={{
             page,
-            pageSize: PAGE_SIZE,
-            total: list.data?.count ?? 0,
+            pageSize,
+            total: pieceQuery.data?.count ?? 0,
             onPageChange: (next) => apply({ page: String(next) }),
+            onPageSizeChange: (size) => apply({ page_size: String(size), page: '1' }),
           }}
           emptyMessage="Bu filtrelerle parça yok"
         />
+      ) : view === 'used' ? (
+        <UsedPlatesView toolbar={viewSwitch} onOpen={(id) => apply({ piece: String(id) })} />
       ) : (
         <DataTable
+          columnsKey={`${kind === 'plate' ? 'plate' : 'boy'}-stock-cards`}
           title="Kartlar"
           icon="fas fa-boxes"
           toolbar={viewSwitch}
@@ -1372,6 +1733,13 @@ export function PiecesPage({ kind, title, subtitle, backTo }: StockPageProps) {
         />
       )}
       {creating ? <NewPiecesModal kind={kind} onClose={() => setCreating(false)} /> : null}
+      {locating ? (
+        <SetLocationModal
+          lots={[...ticked.values()]}
+          onClose={() => setLocating(false)}
+          onDone={() => setTicked(new Map())}
+        />
+      ) : null}
       {open ? (
         <PieceDetail key={open.id} piece={open} onClose={() => apply({ piece: '' })} />
       ) : null}

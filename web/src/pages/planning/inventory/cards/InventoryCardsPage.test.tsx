@@ -32,6 +32,8 @@ const ITEMS = [
     category_code: '0018',
     category_name: 'Civata',
     category_group: 'Bağlantı elemanı',
+    created_at: '2026-12-07T09:30:00Z',
+    created_by_name: 'Ayşe Yılmaz',
   },
   {
     id: 2,
@@ -97,7 +99,7 @@ beforeEach(() => {
           priority: 'normal',
           requestor: 'ahmet',
           created_at: '2026-03-01T10:00:00Z',
-          item_details: { quantity: '100.00' },
+          item_details: { quantity: '12.500' },
           total_amount_eur: '320',
         },
       ]);
@@ -210,6 +212,10 @@ it('renders the header and the item rows with the legacy request', async () => {
   expect(screen.getByText('PO')).toBeInTheDocument();
   expect(screen.getByText('YOK')).toBeInTheDocument();
   expect(within(document.getElementById('total-items-count')!).getByText('45')).toBeInTheDocument();
+  // Açılış: who opened the card and when; older cards have no record.
+  expect(screen.getByText('Ayşe Yılmaz')).toBeInTheDocument();
+  expect(screen.getByText('07.12.2026')).toBeInTheDocument();
+  expect(screen.getByText('Kayıt yok')).toBeInTheDocument();
 
   // Active cards by default.
   expect(lastListParams()).toEqual({
@@ -328,6 +334,46 @@ it('the edit form validates and then PUTs every field', async () => {
   );
 });
 
+it('a plate card asks for its thickness and sends it with a comma read as a dot', async () => {
+  const plate = {
+    ...ITEMS[0]!,
+    id: 5,
+    code: '0100 0000 0060 000 025',
+    name: '60mm P235GH SAC',
+    unit: 'kg',
+    category: 100,
+    category_code: '0100',
+    material_class: 'plate',
+    plate_thickness_mm: null,
+    density_g_cm3: null,
+  };
+  fetchMock.mockImplementation((url, init) => {
+    const path = new URL(String(url)).pathname;
+    if ((init?.method ?? 'GET') === 'PUT') return json({ ...plate, plate_thickness_mm: '60.00' });
+    if (path === '/procurement/items/')
+      return json({ count: 1, next: null, previous: null, results: [plate] });
+    return json([]);
+  });
+  renderPage();
+  await screen.findByText('0100 0000 0060 000 025');
+  fireEvent.click(screen.getAllByRole('button', { name: 'Düzenle' })[0]!);
+  const dialog = await screen.findByRole('dialog', { name: 'Stok Kartı Düzenle' });
+  const thickness = within(dialog).getByLabelText('Sac Kalınlığı (mm)');
+  expect(thickness).toHaveValue('');
+  expect(within(dialog).queryByLabelText('Metre Ağırlığı (kg/m)')).toBeNull();
+
+  fireEvent.change(thickness, { target: { value: '0' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+  expect(await within(dialog).findByText('Sıfırdan büyük bir sayı girin')).toBeInTheDocument();
+
+  fireEvent.change(thickness, { target: { value: '60,5' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(calls().some((c) => c.method === 'PUT')).toBe(true));
+  const put = calls().find((c) => c.method === 'PUT')!;
+  expect(put.body).toMatchObject({ plate_thickness_mm: '60.5', density_g_cm3: null });
+  expect(put.body).not.toHaveProperty('kg_per_m');
+});
+
 it('shows the backend error when the update fails and keeps the modal open', async () => {
   fetchMock.mockImplementation((_url, init) =>
     init?.method === 'PUT'
@@ -391,7 +437,8 @@ it("lists an item's purchase requests in a modal", async () => {
   const dialog = await screen.findByRole('dialog', { name: 'Satın Alma Talepleri - Cıvata M8' });
   expect(await within(dialog).findByText('SAT-123')).toBeInTheDocument();
   expect(within(dialog).getByText('Onaylandı')).toBeInTheDocument();
-  expect(within(dialog).getByText('100.00')).toBeInTheDocument();
+  // The API's 3-decimal string reads as a number, not "12.500".
+  expect(within(dialog).getByText('12,5')).toBeInTheDocument();
   expect(within(dialog).getByText('320,00 €')).toBeInTheDocument();
 });
 

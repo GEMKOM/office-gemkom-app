@@ -94,7 +94,9 @@ export const appRoutes: RouteObject[] = [
     // Onaylar: a tab per approval queue. Open to everyone (accessControl.ts);
     // each tab shows only for a queue the user can open.
     path: '/approvals',
-    lazy: async () => ({ Component: (await import('@/pages/approvals/ApprovalsPage')).ApprovalsPage }),
+    lazy: async () => ({
+      Component: (await import('@/pages/approvals/ApprovalsPage')).ApprovalsPage,
+    }),
   },
   {
     path: '/general',
@@ -209,6 +211,19 @@ export const appRoutes: RouteObject[] = [
       Component: (await import('@/pages/warehouse/WarehouseHubPage')).WarehouseHubPage,
     }),
   },
+  // Konumlar: the shelves and racks stock sits on (warehouse and planning keep them).
+  {
+    path: '/warehouse/locations',
+    lazy: async () => ({
+      Component: (await import('@/pages/warehouse/locations/LocationsPage')).WarehouseLocationsPage,
+    }),
+  },
+  {
+    path: '/planning/stock-locations',
+    lazy: async () => ({
+      Component: (await import('@/pages/warehouse/locations/LocationsPage')).PlanningLocationsPage,
+    }),
+  },
   {
     path: '/warehouse/counts',
     lazy: async () => ({
@@ -224,13 +239,13 @@ export const appRoutes: RouteObject[] = [
   },
   // Hammadde (free stock) and İş Emri (stock per job): the warehouse's daily inventories.
   {
-    path: '/warehouse/hammadde',
+    path: '/warehouse/raw-materials',
     lazy: async () => ({
       Component: (await import('@/pages/warehouse/inventories/InventoryPages')).HammaddePage,
     }),
   },
   {
-    path: '/warehouse/is-emri',
+    path: '/warehouse/job-stock',
     lazy: async () => ({
       Component: (await import('@/pages/warehouse/inventories/InventoryPages')).IsEmriPage,
     }),
@@ -291,7 +306,9 @@ export const appRoutes: RouteObject[] = [
         url.searchParams.get('kind') === 'boy' ? BAR_STOCK_ROUTE : PIECES_FORWARD[PIECES_ROUTE]!;
       url.searchParams.delete('kind');
       const query = url.searchParams.toString();
-      return redirect(`${target}/${query ? `?${query}` : ''}${url.hash || addressBarHash(request)}`);
+      return redirect(
+        `${target}/${query ? `?${query}` : ''}${url.hash || addressBarHash(request)}`,
+      );
     },
   },
   {
@@ -302,16 +319,16 @@ export const appRoutes: RouteObject[] = [
     }),
   },
   {
-    path: '/warehouse/piece-counts',
-    lazy: async () => ({
-      Component: (await import('@/pages/warehouse/piece-counts/PieceCountsPage')).PieceCountsPage,
-    }),
-  },
-  {
     path: '/warehouse/weight-reduction',
     lazy: async () => ({
       Component: (await import('@/pages/warehouse/weight-reduction/WeightReductionPage'))
         .WeightReductionPage,
+    }),
+  },
+  {
+    path: '/warehouse/stock-check',
+    lazy: async () => ({
+      Component: (await import('@/pages/warehouse/stock-check/StockCheckPage')).StockCheckPage,
     }),
   },
   {
@@ -637,6 +654,20 @@ export const appRoutes: RouteObject[] = [
     }),
   },
   {
+    // The warehouse's view of the fason jobs (Depo → Fason Sevkiyatı).
+    path: '/warehouse/fason',
+    lazy: async () => ({
+      Component: (await import('@/pages/general/fason/FasonPage')).WarehouseFasonPage,
+    }),
+  },
+  {
+    // Procurement's view of the fason jobs (Satın Alma → Fason Takibi).
+    path: '/procurement/fason',
+    lazy: async () => ({
+      Component: (await import('@/pages/general/fason/FasonPage')).ProcurementFasonPage,
+    }),
+  },
+  {
     path: '/general/department-requests/list',
     lazy: async () => ({
       Component: (
@@ -708,7 +739,9 @@ export const appRoutes: RouteObject[] = [
   },
   {
     path: '/quiz/leaderboard',
-    lazy: async () => ({ Component: (await import('@/pages/quiz/LeaderboardPage')).LeaderboardPage }),
+    lazy: async () => ({
+      Component: (await import('@/pages/quiz/LeaderboardPage')).LeaderboardPage,
+    }),
   },
   {
     path: '/quiz/review',
@@ -803,8 +836,8 @@ export const appRoutes: RouteObject[] = [
   ...Object.entries(MERGED_REPORT_ROUTES).map(([path, { to, preset }]) =>
     mergedInto(path, to, preset),
   ),
-  ...Object.entries({ ...MOVED_ROUTES, ...REPLACED_HUB_ROUTES, ...RETIRED_ROUTES }).map(([path, to]) =>
-    movedTo(path, to),
+  ...Object.entries({ ...MOVED_ROUTES, ...REPLACED_HUB_ROUTES, ...RETIRED_ROUTES }).map(
+    ([path, to]) => movedTo(path, to),
   ),
   // Manufacturing shop-floor lists and reports (Phase 3b).
   {
@@ -845,7 +878,8 @@ export const appRoutes: RouteObject[] = [
     }),
   },
   {
-    path: '/manufacturing/material-tracking/pull-requests',
+    // The same page under Depo, so its back arrow and trail stay in Depo.
+    path: '/warehouse/pull-requests',
     lazy: async () => ({
       Component: (
         await import('@/pages/manufacturing/material-tracking/pull-requests/PullRequestsPage')
@@ -1254,6 +1288,15 @@ export const publicRoutes: RouteObject[] = [
     path: '/projects/plan-sheet',
     lazy: async () => ({
       Component: (await import('@/pages/projects/plan-sheet/PlanSheetPage')).PlanSheetPage,
+    }),
+  },
+  {
+    // A sales offer's manufacturing plan: a customer's share link without a
+    // session (?share=), or the office's printable preview (?offer=, signed in
+    // through apiFetch).
+    path: '/sales/offer-plan',
+    lazy: async () => ({
+      Component: (await import('@/pages/sales/offer-plan/OfferPlanPage')).OfferPlanPage,
     }),
   },
 ];

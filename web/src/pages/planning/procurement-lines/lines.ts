@@ -3,6 +3,7 @@ import type {
   ProcurementLineInput,
   ProcurementLinePreview,
 } from '@/api/planning/procurementLines';
+import type { StatusFamily } from '@/ui';
 import type { WorkBook } from 'xlsx';
 
 // The line editor's model and the Excel price compare, ported function by
@@ -112,8 +113,7 @@ export function fromPreviewLines(preview: ProcurementLinePreview[]): EditLine[] 
     cut_group: p.cut_group || null,
     cut_count: p.cut_count ?? null,
     fire_estimated: Boolean(p.fire_estimated),
-    unpriced_kg:
-      p.unpriced_kg != null && Number(p.unpriced_kg) > 0 ? String(p.unpriced_kg) : null,
+    unpriced_kg: p.unpriced_kg != null && Number(p.unpriced_kg) > 0 ? String(p.unpriced_kg) : null,
     flags: p.flags ?? [],
   }));
 }
@@ -192,7 +192,7 @@ export function restoreLine(line: EditLine): EditLine {
 
 /**
  * clampDecimals: clean numeric strings are cut to the backend's decimal
- * places (quantity 2, unit_price 6); anything else passes so DRF reports it.
+ * places (quantity 3, unit_price 6); anything else passes so DRF reports it.
  */
 export function clampDecimals(value: string, places: number): string {
   const s = String(value ?? '').trim();
@@ -213,7 +213,7 @@ export function linesForSubmit(lines: EditLine[]): ProcurementLineInput[] {
     payload.push({
       item: item || undefined,
       item_description: itemDesc || undefined,
-      quantity: line.quantity !== '' ? clampDecimals(line.quantity, 2) : '0',
+      quantity: line.quantity !== '' ? clampDecimals(line.quantity, 3) : '0',
       unit_price: line.unit_price !== '' ? clampDecimals(line.unit_price, 6) : '0',
       planning_request_item: planningRequestItem || undefined,
       order: typeof line.order === 'number' ? line.order : idx,
@@ -421,9 +421,9 @@ export function excelDiff(line: EditLine, match: ExcelRow): ExcelDiff {
   const ourAmount = ourQty * ourUnit;
   return {
     amountMismatch: Math.abs(ourAmount - match.amountEur) > EXCEL_PRICE_TOLERANCE,
-    // 0.005: the backend stores quantity at 2 decimals, so an Excel qty with
+    // 0.0005: the backend stores quantity at 3 decimals, so an Excel qty with
     // more decimals rounds on apply and must still count as equal.
-    qtyDiffers: Math.abs(ourQty - match.qty) > 0.005,
+    qtyDiffers: Math.abs(ourQty - match.qty) > 0.0005,
     unitDiffers:
       match.unitPrice != null && Math.abs(ourUnit - match.unitPrice) > EXCEL_PRICE_TOLERANCE,
   };
@@ -437,8 +437,8 @@ export function applyExcelToLine(line: EditLine, match: ExcelRow): EditLine | nu
   const diff = excelDiff(line, match);
   if (!diff.amountMismatch) return null;
   const next = { ...line };
-  // Backend precision: quantity 2 decimals, unit_price 6 decimals.
-  if (diff.qtyDiffers) next.quantity = String(Number.parseFloat(match.qty.toFixed(2)));
+  // Backend precision: quantity 3 decimals, unit_price 6 decimals.
+  if (diff.qtyDiffers) next.quantity = String(Number.parseFloat(match.qty.toFixed(3)));
   if (diff.unitDiffers && match.unitPrice != null) {
     next.unit_price = String(Number.parseFloat(match.unitPrice.toFixed(6)));
   }
@@ -500,6 +500,26 @@ export const PRICE_SOURCE_LABELS: Record<string, string> = {
 export function formatPriceSource(value: string | null | undefined): string {
   if (value == null || value === '') return '–';
   return PRICE_SOURCE_LABELS[value] || value;
+}
+
+/** The lines table's badge text; the full label is its hover text. */
+export const PRICE_SOURCE_SHORT: Record<string, { label: string; color: StatusFamily }> = {
+  po_line: { label: 'PO', color: 'green' },
+  recommended_offer: { label: 'Önerilen', color: 'blue' },
+  any_offer: { label: 'Teklif', color: 'yellow' },
+  historical_po: { label: 'Eski PO', color: 'orange' },
+  cut_lot: { label: 'Parti PO', color: 'green' },
+  cuts_mixed: { label: 'Kesim ort.', color: 'purple' },
+  none: { label: 'Yok', color: 'grey' },
+};
+
+/** Malzeme Adı in the lines table stops here; the full name is on hover. */
+export const NAME_CHAR_LIMIT = 40;
+
+/** Cuts text past `limit` characters, ending in "…". */
+export function clipText(text: string, limit = NAME_CHAR_LIMIT): string {
+  if (text.length <= limit) return text;
+  return `${text.slice(0, limit - 1).trimEnd()}…`;
 }
 
 export function formatPriceDate(value: string | null | undefined): string {

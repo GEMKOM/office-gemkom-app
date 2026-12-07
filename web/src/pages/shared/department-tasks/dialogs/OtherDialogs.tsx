@@ -40,7 +40,7 @@ import {
   type InternalTeamAssignment,
 } from '@/api/welding/internalTeamAssignments';
 import { weldingTeamsQueryOptions } from '@/api/welding/teams';
-import { BAR_METRES_INPUT, barMetres } from '@/lib/format';
+import { BAR_METRES_INPUT, barMetres, round3 } from '@/lib/format';
 import {
   downloadFilesAsZip,
   FaIcon,
@@ -70,7 +70,7 @@ import {
   type QcReviewDraft,
 } from '../logic';
 import { teamAssignmentStatus, tierLabel } from '../tabs/AssignmentTabs';
-import { siblingStatusColor, toAttachment } from '../tabs/ConsultationTab';
+import { Comment, siblingStatusColor, toAttachment } from '../tabs/ConsultationTab';
 
 interface Props {
   onClose: () => void;
@@ -364,7 +364,7 @@ export function DeliveryDialog({ task, onClose }: Props & { task: DepartmentTask
   const unit = task.item_unit || '';
   const planned = Number(task.quantity || 0);
   const onHand = Number(task.delivered_quantity || 0);
-  const remaining = Math.max(Math.round((planned - onHand) * 100) / 100, 0);
+  const remaining = Math.max(round3(planned - onHand), 0);
   const [qty, setQty] = useState<number | string>(remaining);
   const [busy, setBusy] = useState(false);
   // A boy line without a size: the bars that came, for İş Emri stock.
@@ -441,9 +441,10 @@ export function DeliveryDialog({ task, onClose }: Props & { task: DepartmentTask
           <NumberInput
             size="xs"
             label={`Teslim alınan miktar${unit ? ` (${unit})` : ''}`}
-            min={0.01}
+            min={0.001}
             max={remaining}
-            step={0.01}
+            step={0.001}
+            decimalScale={3}
             decimalSeparator=","
             description="Tamamı gelmediyse miktarı düşürün; kalan kısım beklemede kalır."
             value={qty}
@@ -820,6 +821,8 @@ export function SiblingDialog({ taskId, onClose }: Props & { taskId: number }) {
     sibling?.status ||
     '-';
   const files = sibling?.completion_files ?? [];
+  const topic = sibling?.discussion_topic ?? null;
+  const comments = Array.isArray(topic?.comments) ? topic.comments : [];
 
   return (
     <Modal opened onClose={onClose} size={800} withCloseButton={false} classNames={modalClassNames}>
@@ -901,6 +904,21 @@ export function SiblingDialog({ taskId, onClose }: Props & { taskId: number }) {
                 ) : null
               }
             />
+            {topic?.id ? (
+              <Paper withBorder p="md" mt="md">
+                <Text fw={600} size="sm" mb="xs">
+                  <FaIcon icon="fas fa-comments" style={{ marginRight: 8 }} />
+                  Tartışma Yorumları ({comments.length})
+                </Text>
+                {comments.length === 0 ? (
+                  <Text c="dimmed" size="sm">
+                    Henüz yorum yok.
+                  </Text>
+                ) : (
+                  comments.map((c) => <Comment key={c.id} comment={c} />)
+                )}
+              </Paper>
+            ) : null}
           </>
         )}
       </ModalBody>

@@ -8,6 +8,7 @@ import {
   type PlanningRequest,
   type PurchaseRequestInfo,
 } from '@/api/planning/planningRequests';
+import { formatQuantity } from '@/lib/format';
 import {
   DetailModal,
   errorMessage,
@@ -23,7 +24,7 @@ import { NeoAskButton } from '@/neo';
 import { PlanningStatusBadge, PriorityBadge } from './columns';
 import { toAttachmentFiles } from './DepartmentRequestDetailModal';
 import { downloadItemsCsv } from './exportCsv';
-import { formatQuantity, purchaseRequestFamily } from './logic';
+import { purchaseRequestFamily } from './logic';
 
 function PurchaseRequests({ info }: { info: PurchaseRequestInfo[] | null | undefined }) {
   if (!info || info.length === 0) return <>-</>;

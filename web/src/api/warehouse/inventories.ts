@@ -25,6 +25,8 @@ export interface JobHolding {
   /** '' = atanmamış. */
   job_no: string;
   job_title: string;
+  /** The job order's customer, in full ('' for unassigned or no job order). */
+  customer_name?: string;
   /** The job order's status (null: no job order with this number). */
   job_status?: string | null;
   /** The job order is completed or cancelled but still holds stock here. */
@@ -51,6 +53,10 @@ export interface PlaceBalance {
   warehouse_code: string;
   job_no: string;
   quantity: string;
+  /** Hammadde rows only: the shelf the card sits on (/warehouse/locations/). */
+  location?: number | null;
+  location_code?: string | null;
+  location_name?: string | null;
   updated_at: string;
 }
 
@@ -58,6 +64,8 @@ export interface PlaceBalancesParams {
   page?: number;
   page_size?: number;
   search?: string;
+  location?: number;
+  no_location?: 'true';
 }
 
 export interface MoveInput {
@@ -79,7 +87,7 @@ export interface MoveResult {
 
 export const inventoryKeys = {
   all: ['inventories'] as const,
-  jobs: (search: string) => ['inventories', 'jobs', search] as const,
+  jobs: (search: string, closed?: boolean) => ['inventories', 'jobs', search, closed] as const,
   balances: (place: InventoryPlace, params: PlaceBalancesParams) =>
     ['inventories', 'balances', place, params] as const,
 };
@@ -92,12 +100,20 @@ export function placeParams(place: InventoryPlace) {
     : { warehouse: 'IS_EMRI', unassigned: 'true' as const };
 }
 
-export function jobHoldingsQueryOptions(search = '') {
+/**
+ * İş Emri's jobs. `closed`: leave it out for every job; false leaves out the
+ * completed / cancelled jobs (job_closed), true keeps only those. The
+ * unassigned bucket is always listed.
+ */
+export function jobHoldingsQueryOptions(search = '', closed?: boolean) {
   return queryOptions({
-    queryKey: inventoryKeys.jobs(search),
+    queryKey: inventoryKeys.jobs(search, closed),
     queryFn: ({ signal }) =>
       apiFetch<unknown>('/warehouse/inventories/jobs/', {
-        params: search ? { search } : {},
+        params: {
+          ...(search ? { search } : {}),
+          ...(closed === undefined ? {} : { closed: String(closed) }),
+        },
         signal,
       }).then((data) => extractResults<JobHolding>(data)),
   });

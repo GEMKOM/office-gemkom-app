@@ -1,6 +1,13 @@
 import { Text } from '@mantine/core';
 import type { Item, ItemRequest } from '@/api/procurement/items';
-import { formatCurrency, formatDate, formatNumber, toNumber } from '@/lib/format';
+import {
+  formatCurrency,
+  formatDate,
+  formatDateTime,
+  formatNumber,
+  formatQuantity,
+  toNumber,
+} from '@/lib/format';
 import { StatusBadge, type DataTableColumn, type StatusFamily } from '@/ui';
 import uiClasses from '@/ui/ui.module.css';
 
@@ -176,7 +183,36 @@ export const itemColumns: DataTableColumn<Item>[] = [
     sortKey: 'last_price_source',
     render: (row) => <PriceSource value={row.latest_unit_price_source} />,
   },
+  {
+    key: 'created_at',
+    header: 'Açılış',
+    sortable: true,
+    exportValue: (row) =>
+      row.created_at
+        ? [formatDateTime(row.created_at), row.created_by_name].filter(Boolean).join(' · ')
+        : '',
+    render: (row) => <CreatedCell at={row.created_at} by={row.created_by_name} />,
+  },
 ];
+
+/** When and by whom a card was opened; older cards have no record. */
+export function CreatedCell({ at, by }: { at?: string | null; by?: string | null }) {
+  if (!at) {
+    return (
+      <Text span size="xs" c="dimmed" title="Bu kayıt Aralık 2026'dan önce açılan kartlarda yok">
+        Kayıt yok
+      </Text>
+    );
+  }
+  return (
+    <div title={formatDateTime(at)}>
+      <Text size="sm">{formatDate(at)}</Text>
+      <Text size="xs" c="dimmed">
+        {by || 'Sistem / aktarım'}
+      </Text>
+    </div>
+  );
+}
 
 const statusOf = (row: ItemRequest) => row.status_label || row.status || '-';
 const quantityOf = (row: ItemRequest) => row.item_details?.quantity;
@@ -226,7 +262,7 @@ const quantityColumn: DataTableColumn<ItemRequest> = {
   key: 'item_details.quantity',
   header: 'Miktar',
   sortable: false,
-  render: (row) => dash(quantityOf(row)),
+  render: (row) => formatQuantity(quantityOf(row)),
 };
 
 export const purchaseRequestColumns: DataTableColumn<ItemRequest>[] = [

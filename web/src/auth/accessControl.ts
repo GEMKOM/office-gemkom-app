@@ -52,6 +52,8 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
   // Dönemsel iş maliyeti reads the cost table's data; the endpoint needs
   // view_job_costs, so holders of it can open the page.
   '/accounting/job-cost-by-period': ['view_job_costs'],
+  // Stok Kontrolü replaces blue-app's inventory-allocation page: its grant, or the warehouse.
+  '/warehouse/stock-check': ['access_warehouse_inventory_allocation', 'access_warehouse'],
   // Fason: the workshop's outsourced work is followed by manufacturing, the
   // warehouse, planning and procurement (the API checks the same four).
   '/general/fason': [
@@ -60,6 +62,9 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
     'access_planning',
     'access_procurement',
   ],
+  // Their own views of the fason jobs: the warehouse's and procurement's.
+  '/warehouse/fason': ['access_warehouse'],
+  '/procurement/fason': ['access_procurement'],
   // Özel gün önizlemesi: the backend honours a previewed date for manage_hr
   // (and staff/superusers), so the page opens for the same people.
   '/human_resources/special-days': ['manage_hr'],
@@ -86,8 +91,8 @@ const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
   '/warehouse/counts': ['/warehouse'],
   '/warehouse/production-slips': ['/warehouse'],
   '/warehouse/transfers': ['/warehouse'],
-  '/warehouse/hammadde': ['/warehouse'],
-  '/warehouse/is-emri': ['/warehouse'],
+  '/warehouse/raw-materials': ['/warehouse'],
+  '/warehouse/job-stock': ['/warehouse'],
   '/warehouse/goods-receipts': ['/warehouse'],
   // Ana Stok and Ekipman moved here from Planlama › Stok: their old grants
   // still open them (movedRoutes.ts), and the warehouse grant opens them too.
@@ -108,11 +113,22 @@ const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
   '/planning/cnc-cutting/plate-stock': ['/warehouse/plate-stock', '/planning/cnc-cutting/cuts'],
   '/planning/linear-cutting/bar-stock': ['/warehouse/bar-stock', '/planning/linear-cutting/cuts'],
   '/warehouse/mikro-comparison': ['/warehouse'],
-  '/warehouse/piece-counts': ['/warehouse'],
+  // Konumlar: planning and the warehouse keep them (the API checks the same two).
+  '/warehouse/locations': ['/warehouse', '/planning'],
+  '/planning/stock-locations': ['/warehouse/locations'],
   '/warehouse/weight-reduction': ['/warehouse'],
   // İmalata Çıkış Talepleri lists what Malzeme Takibi creates — same audience — and the
   // warehouse hands them out there (Teslim Et), so the warehouse grant opens it too.
-  '/manufacturing/material-tracking/pull-requests': ['/manufacturing/material-tracking', '/warehouse'],
+  '/manufacturing/material-tracking/pull-requests': [
+    '/manufacturing/material-tracking',
+    '/warehouse',
+  ],
+  // The same page under Depo: whoever opens it under İmalat opens it here.
+  '/warehouse/pull-requests': [
+    '/manufacturing/material-tracking/pull-requests',
+    '/manufacturing/material-tracking',
+    '/warehouse',
+  ],
   // Reports merged from one page per department: the grants stay on the old
   // pages, and the merged page shows each user only the views whose old page
   // they can open (useReportView in pages/manufacturing/reports-shared).

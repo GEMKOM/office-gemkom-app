@@ -75,7 +75,7 @@ export interface SheetSlotProps {
   onCollapsedChange: (collapsed: Set<string>) => void;
 }
 
-/** The read-only sheet; its scroller carries data-sheet-scroll for the deck's wheel. */
+/** The read-only sheet; its scroller carries data-grid-scroll for the deck's wheel. */
 export function SheetSlot({ sheet, loading, zoom, onZoomChange, collapsed, onCollapsedChange }: SheetSlotProps) {
   return (
     <div className={s.sheetSlot} data-testid="meeting-sheet" aria-busy={loading || undefined}>

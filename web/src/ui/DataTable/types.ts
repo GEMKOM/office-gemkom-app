@@ -90,6 +90,11 @@ export interface ColumnEditor<T> {
    */
   parse?: (raw: string) => number | null;
   placeholder?: string;
+  /**
+   * Accessible name of the editor (and of the cell), when the column edits a
+   * field other than the one its header names. Default: the header text.
+   */
+  label?: string;
   /** Value the editor opens with. Default: the column value. */
   value?: (row: T) => unknown;
   /**
@@ -165,6 +170,11 @@ export interface DataTableGrouping<T> {
    * the groups first appear in the data; a function compares group values.
    */
   sort?: 'asc' | 'desc' | false | ((a: unknown, b: unknown) => number);
+  /**
+   * A group holding one row shows just that row: no header, toggle or
+   * footer. Default false.
+   */
+  singleAsRow?: boolean;
   /** Text of the default header for empty values. Default '-'. */
   emptyLabel?: string;
 }
@@ -305,7 +315,9 @@ export interface DataTableProps<T extends RowData> {
   onRefresh?: () => void;
   /**
    * Shows the Sütunlar menu (it shows anyway when a column has `hideBelow`)
-   * and remembers its choices in this browser under this key.
+   * with column ordering, and saves each user's choices under this key on the
+   * backend (/users/me/table-preferences/<key>/). Unique per table and never
+   * renamed, or users lose their layout: lowercase, e.g. 'sales-offers'.
    */
   columnsKey?: string;
 

@@ -1,3 +1,4 @@
+import { formatQuantity } from '@/lib/format';
 import { SizeNote, type DataTableColumn } from '@/ui';
 import { truncate } from '../shared/columns';
 import {
@@ -40,7 +41,9 @@ export function itemColumns(): DataTableColumn<PrItem>[] {
       key: 'job_no',
       header: 'İş No',
       render: (row) =>
-        merged(row) ? row.allocations!.map((a) => `${a.job_no} (${a.quantity})`).join(', ') : row.job_no || '-',
+        merged(row)
+          ? row.allocations!.map((a) => `${a.job_no} (${formatQuantity(a.quantity)})`).join(', ')
+          : row.job_no || '-',
       editable: { validate: valid('job_no'), enabled: (row) => !merged(row) },
     },
     {
@@ -49,7 +52,7 @@ export function itemColumns(): DataTableColumn<PrItem>[] {
       editable: {
         type: 'number',
         min: 0,
-        step: 0.01,
+        step: 0.001,
         validate: valid('quantity'),
         enabled: (row) => !merged(row) && !sized(row),
       },

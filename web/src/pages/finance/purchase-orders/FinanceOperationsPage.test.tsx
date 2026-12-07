@@ -23,6 +23,8 @@ const ORDER = {
   id: 11,
   supplier_name: 'Acme Çelik',
   purchase_request_number: 'SAT-5',
+  purchase_request_title: 'Kazan boruları',
+  job_nos: ['094-177-01', '094-177-02', '095-001', '100-5'],
   status: 'awaiting_payment',
   status_label: 'Ödeme Bekliyor',
   total_amount: '1000.00',
@@ -191,6 +193,11 @@ beforeEach(() => {
       if (path === '/procurement/purchase-orders/')
         return json({ count: 1, next: null, previous: null, results: [ORDER] });
       if (path === '/procurement/purchase-orders/11/') return json(ORDER);
+      if (path === '/procurement/purchase-orders/suppliers/')
+        return json([
+          { id: 7, name: 'Acme Çelik', count: 3 },
+          { id: 8, name: 'Boya Kimya', count: 1 },
+        ]);
       if (path === '/procurement/supplier-evaluations/') return json({ results: evaluations });
       if (path === '/procurement/suppliers/') return json({ count: 1, results: [DBS_SUPPLIER] });
       if (path === '/procurement/dbs-payments/') return json({ results: [] });
@@ -338,6 +345,64 @@ describe('Satın Alma Siparişleri', () => {
     const exportCall = gets('/procurement/purchase-orders/').at(-1)!;
     expect(exportCall.url.searchParams.get('status')).toBe('paid');
     expect(exportCall.url.searchParams.get('page_size')).toBe('100');
+  });
+
+  it('sends every filter in the URL to the list and shows them as pills', async () => {
+    renderPage(
+      '/finance/purchase-orders/?q=boru&supplier=7&job_no=094-177&status=' +
+        '&created_start=2026-11-01&created_end=2026-11-30&currency=EUR&amount_min=1.500,50',
+    );
+    await screen.findByText('Kazan boruları');
+    const request = gets('/procurement/purchase-orders/').at(-1)!.url.searchParams;
+    expect(Object.fromEntries(request)).toEqual({
+      q: 'boru',
+      supplier: '7',
+      job_no: '094-177',
+      created_after: '2026-11-01',
+      created_before: '2026-11-30',
+      currency: 'EUR',
+      amount_min: '1500.50',
+      page: '1',
+      page_size: '20',
+    });
+    // the supplier pill names the supplier from /purchase-orders/suppliers/
+    expect(await screen.findByText('Tedarikçi: Acme Çelik (3)')).toBeInTheDocument();
+    expect(screen.getByText('Para Birimi: EUR')).toBeInTheDocument();
+    expect(screen.getByLabelText('Arama')).toHaveValue('boru');
+  });
+
+  it('searches as the user types and starts again from page 1', async () => {
+    renderPage('/finance/purchase-orders/?page=3');
+    await screen.findByText('Kazan boruları');
+    fireEvent.change(screen.getByLabelText('Arama'), { target: { value: 'GS-10413' } });
+    await waitFor(() =>
+      expect(gets('/procurement/purchase-orders/').at(-1)!.url.searchParams.get('q')).toBe(
+        'GS-10413',
+      ),
+    );
+    const request = gets('/procurement/purchase-orders/').at(-1)!.url.searchParams;
+    expect(request.get('page')).toBe('1');
+    expect(request.get('status')).toBe('awaiting_payment');
+    expect(screen.getByTestId('location')).toHaveTextContent('q=GS-10413');
+  });
+
+  it('shows the request and the jobs of each order', async () => {
+    renderPage();
+    const row = (await screen.findByText('Kazan boruları')).closest('tr')!;
+    expect(within(row).getByText(/SAT-5/)).toBeInTheDocument();
+    expect(within(row).getByText('094-177-01, 094-177-02, 095-001 +1')).toBeInTheDocument();
+  });
+
+  it('exports with the same filters as the list', async () => {
+    renderPage('/finance/purchase-orders/?q=boru&supplier=7&currency=USD');
+    await screen.findByText('Kazan boruları');
+    fireEvent.click(screen.getByRole('button', { name: 'Dışa Aktar' }));
+    await waitFor(() => expect(exportToExcel).toHaveBeenCalled());
+    const exportCall = gets('/procurement/purchase-orders/').at(-1)!.url.searchParams;
+    expect(exportCall.get('q')).toBe('boru');
+    expect(exportCall.get('supplier')).toBe('7');
+    expect(exportCall.get('currency')).toBe('USD');
+    expect(exportCall.get('status')).toBe('awaiting_payment');
   });
 
   it('switches tabs through the URL', async () => {

@@ -1,6 +1,7 @@
 import { authedFetch } from '@/auth/authService';
 import { ModalsProvider } from '@mantine/modals';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { useLocation } from 'react-router';
 import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
 import { HammaddePage, IsEmriPage } from './InventoryPages';
@@ -81,6 +82,42 @@ const BARS = {
   total_kg: '661.140',
 };
 
+const LOCATIONS = [
+  {
+    id: 1,
+    code: 'R-01',
+    name: 'Raf 1',
+    description: '',
+    inventories: ['hammadde'],
+    is_active: true,
+  },
+  {
+    id: 2,
+    code: 'ORTAK',
+    name: '',
+    description: '',
+    inventories: ['hammadde', 'plate'],
+    is_active: true,
+  },
+  { id: 3, code: 'BOY-1', name: '', description: '', inventories: ['boy'], is_active: true },
+  {
+    id: 4,
+    code: 'ESKI',
+    name: '',
+    description: '',
+    inventories: ['hammadde', 'plate'],
+    is_active: false,
+  },
+].map((l) => ({
+  ...l,
+  inventory_labels: [],
+  piece_count: 0,
+  balance_count: 0,
+  created_by_username: null,
+  created_at: '',
+  updated_at: '',
+}));
+
 const JOBS = [
   {
     job_no: '',
@@ -95,6 +132,7 @@ const JOBS = [
   {
     job_no: '254-01',
     job_title: 'Pres Hattı',
+    customer_name: 'YEŞİLYURT DEMİR ÇELİK ENDÜSTRİ VE LİMAN İŞLETMELERİ A.Ş.',
     cards: 3,
     negative_cards: 1,
     lots: 1,
@@ -143,7 +181,19 @@ beforeEach(() => {
       });
     }
     if (u.pathname === '/warehouse/pieces/') return json({ count: 2, results: [SHEETS, BARS] });
-    if (u.pathname === '/warehouse/inventories/jobs/') return json(JOBS);
+    if (u.pathname === '/warehouse/locations/')
+      return json({ count: LOCATIONS.length, results: LOCATIONS });
+    if (method === 'POST' && u.pathname === '/warehouse/stock-balances/set-location/') {
+      return json({ changed: body.balances.length, balances: [] });
+    }
+    if (method === 'POST' && u.pathname === '/warehouse/pieces/set-location/') {
+      return json({ changed: body.pieces.length, pieces: [] });
+    }
+    if (u.pathname === '/warehouse/inventories/jobs/') {
+      // closed=false leaves out the finished jobs (never the unassigned bucket).
+      const closed = u.searchParams.get('closed');
+      return json(closed === 'false' ? JOBS.filter((j) => !j.job_no || !j.job_closed) : JOBS);
+    }
     if (u.pathname === '/projects/job-orders/dropdown/') {
       return json([
         { job_no: '254-01', title: 'Pres Hattı' },
@@ -193,7 +243,7 @@ it('Hammadde: ticks a card and a bar lot, sets both aside for a job; plates stay
     <ModalsProvider>
       <HammaddePage />
     </ModalsProvider>,
-    { route: '/warehouse/hammadde' },
+    { route: '/warehouse/raw-materials' },
   );
   expect(await screen.findByText('CİVATA M12x40')).toBeInTheDocument();
   expect(await screen.findByText('10 mm SAC')).toBeInTheDocument();
@@ -206,13 +256,17 @@ it('Hammadde: ticks a card and a bar lot, sets both aside for a job; plates stay
   expect(lots.url.searchParams.get('warehouse')).toBe('HAMMADDE');
 
   expect(screen.getByRole('button', { name: 'İşe Ayır' })).toBeDisabled();
-  // Rows: the card, the plate lot, the bar lot. A plate never goes on a job.
+  // The band carries the figures; the search sits in the first table's card.
+  expect(screen.getByText('Stok kartı').parentElement).toHaveTextContent('1');
+  // Rows: the card, the plate lot, the bar lot. A plate never goes on a job, but it can be
+  // ticked for Konum Ata (a move leaves it out).
   const boxes = screen.getAllByLabelText('Satırı seç');
-  expect(boxes[1]).toBeDisabled();
+  expect(boxes[1]).not.toBeDisabled();
   expect(screen.getByText(/Sac İş Emri deposuna alınmaz/)).toBeInTheDocument();
   fireEvent.click(boxes[0]!);
   fireEvent.click(boxes[2]!);
-  expect(screen.getByText('2 satır seçili')).toBeInTheDocument();
+  // The selection count is a figure on the band, next to the move button.
+  expect(screen.getByText('Seçili').parentElement).toHaveTextContent('2');
   fireEvent.click(screen.getByRole('button', { name: 'İşe Ayır' }));
 
   const dialog = await screen.findByRole('dialog', { name: 'İşe Ayır' });
@@ -247,9 +301,50 @@ it('Hammadde: ticks a card and a bar lot, sets both aside for a job; plates stay
   expect(moves()[1]!.body).toMatchObject({ allow_negative: true });
 });
 
+it('Hammadde: puts a card and a plate on a location for both; filters by Konum', async () => {
+  renderWithProviders(
+    <ModalsProvider>
+      <HammaddePage />
+    </ModalsProvider>,
+    { route: '/warehouse/raw-materials?location=2' },
+  );
+  expect(await screen.findByText('CİVATA M12x40')).toBeInTheDocument();
+  // The Konum filter asks both lists for the location's rows.
+  const balances = calls().find((c) => c.url.pathname === '/warehouse/stock-balances/')!;
+  expect(balances.url.searchParams.get('location')).toBe('2');
+  const lots = calls().find((c) => c.url.pathname === '/warehouse/pieces/')!;
+  expect(lots.url.searchParams.get('location')).toBe('2');
+
+  expect(screen.getByRole('button', { name: 'Konum Ata' })).toBeDisabled();
+  const boxes = screen.getAllByLabelText('Satırı seç');
+  fireEvent.click(boxes[0]!);
+  fireEvent.click(boxes[1]!);
+  fireEvent.click(screen.getByRole('button', { name: 'Konum Ata' }));
+
+  const dialog = await screen.findByRole('dialog', { name: 'Konum Ata' });
+  fireEvent.click(within(dialog).getByLabelText('Konum'));
+  // Only active locations for both Hammadde and Sac Stoğu.
+  expect(await screen.findByRole('option', { name: 'ORTAK', hidden: true })).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: 'R-01 · Raf 1', hidden: true })).toBeNull();
+  expect(screen.queryByRole('option', { name: 'BOY-1', hidden: true })).toBeNull();
+  expect(screen.queryByRole('option', { name: 'ESKI', hidden: true })).toBeNull();
+  fireEvent.click(screen.getByRole('option', { name: 'ORTAK', hidden: true }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+
+  await waitFor(() => expect(notify.success).toHaveBeenCalledWith('2 satır ORTAK konumuna alındı'));
+  const posts = calls().filter((c) => c.method === 'POST');
+  expect(posts.map((c) => [c.url.pathname, c.body])).toEqual([
+    ['/warehouse/stock-balances/set-location/', { balances: [1], location: 2 }],
+    ['/warehouse/pieces/set-location/', { pieces: [31], location: 2, note: '' }],
+  ]);
+});
+
 it('İş Emri: lists jobs with Atanmamış first and opens one', async () => {
-  renderWithProviders(<IsEmriPage />, { route: '/warehouse/is-emri' });
+  renderWithProviders(<IsEmriPage />, { route: '/warehouse/job-stock' });
   expect(await screen.findByText('Atanmamış')).toBeInTheDocument();
+  expect(
+    screen.getByText('YEŞİLYURT DEMİR ÇELİK ENDÜSTRİ VE LİMAN İŞLETMELERİ A.Ş.'),
+  ).toBeInTheDocument();
   expect(screen.getByText('Pres Hattı')).toBeInTheDocument();
   expect(screen.getByText('1 eksi')).toBeInTheDocument();
   expect(screen.getByText('1 lot · 2 adet')).toBeInTheDocument();
@@ -266,8 +361,47 @@ it('İş Emri: lists jobs with Atanmamış first and opens one', async () => {
   expect(screen.getByRole('button', { name: 'Hammaddeye İade' })).toBeInTheDocument();
 });
 
+function LocationProbe() {
+  return <div data-testid="location">{useLocation().search}</div>;
+}
+
+function jobListCalls() {
+  return calls().filter((c) => c.url.pathname === '/warehouse/inventories/jobs/');
+}
+
+it('İş Emri: hides finished jobs until "Bitmiş işleri de göster" is ticked', async () => {
+  renderWithProviders(
+    <>
+      <IsEmriPage />
+      <LocationProbe />
+    </>,
+    { route: '/warehouse/job-stock' },
+  );
+  expect(await screen.findByText('Pres Hattı')).toBeInTheDocument();
+  expect(jobListCalls().at(-1)!.url.searchParams.get('closed')).toBe('false');
+  expect(screen.queryByText('Eski Vinç')).toBeNull();
+  expect(screen.queryByText('Kapanmış işte stok')).toBeNull();
+
+  const box = screen.getByRole('checkbox', { name: 'Bitmiş işleri de göster' });
+  expect(box).toHaveAttribute('aria-checked', 'false');
+  fireEvent.click(box);
+  expect(await screen.findByText('Eski Vinç')).toBeInTheDocument();
+  expect(jobListCalls().at(-1)!.url.searchParams.has('closed')).toBe(false);
+  // Kept in the URL with the page's other filters.
+  expect(screen.getByTestId('location')).toHaveTextContent('show_closed=true');
+  expect(screen.getByText('Kapanmış işte stok').parentElement).toHaveTextContent('1');
+});
+
+it('İş Emri: a link straight to a finished job still opens it with its warning', async () => {
+  renderWithProviders(<IsEmriPage />, { route: '/warehouse/job-stock?job=200-01' });
+  expect(await screen.findByText('İş Emri · 200-01')).toBeInTheDocument();
+  expect(await screen.findByText(/Bu iş emri tamamlandı/)).toBeInTheDocument();
+  expect(screen.getByText('Eski Vinç')).toBeInTheDocument();
+  expect(jobListCalls().at(-1)!.url.searchParams.has('closed')).toBe(false);
+});
+
 it('İş Emri: a completed job that still holds stock is marked, and warns when opened', async () => {
-  renderWithProviders(<IsEmriPage />, { route: '/warehouse/is-emri' });
+  renderWithProviders(<IsEmriPage />, { route: '/warehouse/job-stock?show_closed=true' });
   expect(await screen.findByText('İş tamamlandı')).toBeInTheDocument();
   expect(screen.getAllByText('İş tamamlandı')).toHaveLength(1); // open jobs carry no badge
   fireEvent.click(screen.getByText('Eski Vinç'));
@@ -280,7 +414,7 @@ it('İş Emri · Atanmamış: assigns the unassigned stock to a job, or returns 
     <ModalsProvider>
       <IsEmriPage />
     </ModalsProvider>,
-    { route: '/warehouse/is-emri?job=__unassigned__' },
+    { route: '/warehouse/job-stock?job=__unassigned__' },
   );
   expect(await screen.findByText('İş Emri · Atanmamış')).toBeInTheDocument();
   expect(await screen.findByText('CİVATA M12x40')).toBeInTheDocument();
@@ -309,7 +443,7 @@ it('İş Emri job: a plate already on the job only goes back to Hammadde, never 
     <ModalsProvider>
       <IsEmriPage />
     </ModalsProvider>,
-    { route: '/warehouse/is-emri?job=254-01' },
+    { route: '/warehouse/job-stock?job=254-01' },
   );
   expect(await screen.findByText('10 mm SAC')).toBeInTheDocument();
   const boxes = screen.getAllByLabelText('Satırı seç');

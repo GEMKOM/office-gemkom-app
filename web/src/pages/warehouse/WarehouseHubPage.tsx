@@ -6,18 +6,18 @@ import { BAR_STOCK_ROUTE, PLATE_STOCK_ROUTE } from '@/routes/movedRoutes';
 import { MenuCards, visibleMenuCards, type MenuCard } from '@/ui';
 import { countValue } from '../hubCount';
 
-const HAMMADDE = '/warehouse/hammadde';
-const IS_EMRI = '/warehouse/is-emri';
+const HAMMADDE = '/warehouse/raw-materials';
+const IS_EMRI = '/warehouse/job-stock';
 const STOCK = '/warehouse/stock';
 const EQUIPMENT = '/warehouse/equipment';
 const MIKRO_COMPARISON = '/warehouse/mikro-comparison';
 const RECEIPTS = '/warehouse/goods-receipts';
-const PULLS = '/manufacturing/material-tracking/pull-requests';
+const PULLS = '/warehouse/pull-requests';
 const SLIPS = '/warehouse/production-slips';
 const TRANSFERS = '/warehouse/transfers';
 const COUNTS = '/warehouse/counts';
-const PIECE_COUNTS = '/warehouse/piece-counts';
 const WEIGHT_REDUCTION = '/warehouse/weight-reduction';
+const FASON = '/warehouse/fason';
 
 /**
  * Depo in the menu's four groups: Stoklar, Giriş / Çıkış, Sayım and Raporlar.
@@ -34,7 +34,7 @@ export function WarehouseHubPage() {
     enabled: hasRouteAccess(EQUIPMENT),
   });
   const drafts = useQuery({
-    ...stockCountsQueryOptions({ status: 'draft', page_size: 1 }),
+    ...stockCountsQueryOptions({ status__in: 'draft,review', page_size: 1 }),
     enabled: hasRouteAccess(COUNTS),
   });
 
@@ -57,6 +57,7 @@ export function WarehouseHubPage() {
         { label: 'Boy Stoğu', icon: 'fas fa-ruler-horizontal', link: BAR_STOCK_ROUTE },
         { label: 'Tüm Stok Kartları', icon: 'fas fa-boxes', link: STOCK },
         { label: 'Ekipman', icon: 'fas fa-toolbox', link: EQUIPMENT },
+        { label: 'Konumlar', icon: 'fas fa-map-marker-alt', link: '/warehouse/locations' },
         { label: 'Makineler', icon: 'fas fa-cogs', link: '/warehouse/machines' },
         { label: 'Mikro Karşılaştırması', icon: 'fas fa-balance-scale', link: MIKRO_COMPARISON },
       ],
@@ -68,16 +69,18 @@ export function WarehouseHubPage() {
       icon: 'fas fa-exchange-alt',
       iconColor: 'teal',
       features: [
+        { label: 'Stok Kontrolü', icon: 'fas fa-clipboard-check', link: '/warehouse/stock-check' },
         { label: 'Mal Kabul', icon: 'fas fa-truck-loading', link: RECEIPTS },
         { label: 'İmalata Çıkış Talepleri', icon: 'fas fa-dolly', link: PULLS },
         { label: 'İmalattan İade', icon: 'fas fa-undo', link: SLIPS },
+        { label: 'Fason Sevkiyatı', icon: 'fas fa-people-carry', link: FASON },
         { label: 'Depo Transferi', icon: 'fas fa-exchange-alt', link: TRANSFERS },
       ],
     },
     {
       title: 'Sayım',
       description:
-        'Sayım farkları stoğa düzeltme olarak yansır; sac ve boy parça adediyle sayılır.',
+        'Kartlar ve sac / boy lotları tek sayımda, kör sayılır; onaylanan farklar stoğa düzeltme olarak yansır.',
       icon: 'fas fa-clipboard-check',
       iconColor: 'primary',
       stat: hasRouteAccess(COUNTS)
@@ -86,10 +89,7 @@ export function WarehouseHubPage() {
             label: 'açık sayım',
           }
         : undefined,
-      features: [
-        { label: 'Ana Stok Sayımı', icon: 'fas fa-clipboard-check', link: COUNTS },
-        { label: 'Sac ve Boy Sayımı', icon: 'fas fa-ruler-combined', link: PIECE_COUNTS },
-      ],
+      features: [{ label: 'Stok Sayımı', icon: 'fas fa-clipboard-check', link: COUNTS }],
     },
     {
       title: 'Raporlar',

@@ -31,6 +31,9 @@ export const MOVED_ROUTES: Record<string, string> = {
   '/general/overtime/welding-report': '/human_resources/overtime/welding-report',
   '/general/overtime/cost-report': '/human_resources/overtime/cost-report',
   '/general/overtime/machining-report': '/human_resources/overtime/machining-report',
+  // Depo's URLs are English (2026-11-24); the page names stay Turkish.
+  '/warehouse/hammadde': '/warehouse/raw-materials',
+  '/warehouse/is-emri': '/warehouse/job-stock',
 };
 
 // Retired pages, old route -> the page that does their work now. Forward
@@ -42,6 +45,13 @@ export const RETIRED_ROUTES: Record<string, string> = {
   '/manufacturing/cnc-cutting/remnants': '/warehouse/plate-stock',
   // Planlama › Stok held Stok Kartları and Ekipman, both now in Depo.
   '/planning/inventory': '/warehouse',
+  // İmalata Çıkış Talepleri became part of Malzeme Takibi (2026-11-23): with no
+  // job picked it lists every request (?status= carries over). Depo keeps
+  // its own copy at /warehouse/pull-requests.
+  '/manufacturing/material-tracking/pull-requests': '/manufacturing/material-tracking',
+  // Sac ve Boy Sayımı became the Sac / Boy tab of Sayım (2026-12-04): one count
+  // holds both stock-card and plate / bar lot lines.
+  '/warehouse/piece-counts': '/warehouse/counts',
 };
 
 // Sac ve Boy Stoğu split into Sac Stoğu and Boy Stoğu (the same page, one kind

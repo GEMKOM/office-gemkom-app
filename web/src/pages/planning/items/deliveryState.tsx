@@ -4,6 +4,7 @@
 // backend derives is_delivered / delivered_quantity from the receipt log; the
 // UI only renders them.
 
+import { formatQuantity } from '@/lib/format';
 import type { FilterOption } from '@/ui';
 import { StatusBadge } from '@/ui';
 import { BoolIcon } from './cells';
@@ -18,7 +19,7 @@ export interface DeliveryFields {
 export function fmtQty(value: unknown): string {
   const n = Number(value);
   if (!Number.isFinite(n)) return '-';
-  return n.toLocaleString('tr-TR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  return formatQuantity(n);
 }
 
 export function isPartiallyDelivered(row: DeliveryFields | null | undefined): boolean {
