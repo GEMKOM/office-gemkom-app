@@ -12,10 +12,10 @@
  */
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  EN_GRID_LABELS,
   PlanningGrid,
   type GridBar,
   type GridColumn,
-  type GridLabels,
   type GridTarget,
   type GridTooltip,
 } from '@/features/plan-grid/PlanningGrid';
@@ -66,15 +66,6 @@ export interface SheetGridProps {
   className?: string;
 }
 
-const EN_LABELS: Partial<GridLabels> = {
-  expandAll: 'Expand all',
-  collapseAll: 'Collapse all',
-  widenColumns: 'Drag to widen the columns',
-  today: 'Today',
-  end: 'End',
-  progress: 'Progress',
-  daysShort: 'd',
-};
 
 const editAny = () => true;
 
@@ -270,7 +261,7 @@ export function SheetGrid({
   );
 
   // Module constant per language: the sheet remounts when the language changes.
-  const labels = sheetLang() === 'en' ? EN_LABELS : undefined;
+  const labels = sheetLang() === 'en' ? EN_GRID_LABELS : undefined;
 
   return (
     <PlanningGrid<SheetGridRow>
