@@ -143,6 +143,17 @@ export interface GridLabels {
   daysShort: string;
 }
 
+/** The grid's words on an English page (plan sheet and offer plan links). */
+export const EN_GRID_LABELS: GridLabels = {
+  expandAll: 'Expand all',
+  collapseAll: 'Collapse all',
+  widenColumns: 'Drag to widen the columns',
+  today: 'Today',
+  end: 'End',
+  progress: 'Progress',
+  daysShort: 'd',
+};
+
 const DEFAULT_LABELS: GridLabels = {
   expandAll: 'Tümünü aç',
   collapseAll: 'Tümünü kapat',

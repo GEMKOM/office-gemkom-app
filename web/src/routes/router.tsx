@@ -1290,6 +1290,15 @@ export const publicRoutes: RouteObject[] = [
       Component: (await import('@/pages/projects/plan-sheet/PlanSheetPage')).PlanSheetPage,
     }),
   },
+  {
+    // A sales offer's manufacturing plan: a customer's share link without a
+    // session (?share=), or the office's printable preview (?offer=, signed in
+    // through apiFetch).
+    path: '/sales/offer-plan',
+    lazy: async () => ({
+      Component: (await import('@/pages/sales/offer-plan/OfferPlanPage')).OfferPlanPage,
+    }),
+  },
 ];
 
 // The pathless top route gives the first load something to show while the

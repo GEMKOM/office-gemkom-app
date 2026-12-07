@@ -1,0 +1,124 @@
+/* The offer plan on the shared planning grid (features/plan-grid/grid.css).
+   Grid elements are global pg- classes, reached through .plan so İmalat
+   Planlama and the plan sheet are untouched. */
+
+/* The plan sizes itself to its rows; its host gives it a height when needed. */
+.plan :global(.pg-scroll) {
+  max-height: none;
+  min-height: 0;
+}
+
+.name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.name[data-kind='phase'] {
+  font-weight: 600;
+  color: var(--gk-ink, #1f2933);
+}
+
+.toggleSpace {
+  display: inline-block;
+  width: 14px;
+  margin-right: 4px;
+  flex: 0 0 auto;
+}
+
+.icon {
+  width: 13px;
+  font-size: 0.72rem;
+  color: #8b0000;
+  opacity: 0.7;
+  flex: 0 0 auto;
+}
+
+.name[data-kind='milestone'] .icon {
+  color: #7a52d1;
+}
+
+.muted {
+  color: var(--gk-muted, #6b7480);
+}
+
+.unit {
+  color: var(--gk-muted, #6b7480);
+  font-size: 0.7em;
+}
+
+.date {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A phase's dates come from its lines. */
+.date[data-derived] {
+  color: var(--gk-ink-2, #4a525b);
+  font-style: italic;
+}
+
+.note {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--gk-ink-2, #4a525b);
+  font-size: 0.76rem;
+}
+
+.deleteBtn:hover:not(:disabled) {
+  color: #c92a2a !important;
+}
+
+/* A milestone: a diamond on its day, the date beside it. */
+.plan :global(.op-row-milestone .pg-bar) {
+  width: 13px !important;
+  height: 13px;
+  min-height: 0;
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: var(--tone-solid, #7a52d1);
+  transform: translate(-50%, -50%) rotate(45deg);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.25);
+}
+
+.plan :global(.op-row-milestone .pg-bar-label),
+.plan :global(.op-row-milestone .pg-bar-fill),
+.plan :global(.op-row-milestone .pg-bar-handle) {
+  display: none;
+}
+
+.plan :global(.op-row-milestone .pg-bar-end) {
+  margin-left: 12px;
+  color: #5530a8;
+  font-weight: 600;
+}
+
+@media print {
+  .plan :global(.pg-scroll) {
+    overflow: visible !important;
+  }
+  .plan :global(.pg-header),
+  .plan :global(.pg-header-grid) {
+    position: static !important;
+  }
+  .plan :global(.pg-row-grid) {
+    position: relative !important;
+    box-shadow: none;
+  }
+  .plan :global(.pg-row) {
+    break-inside: avoid;
+    content-visibility: visible !important;
+    contain-intrinsic-size: none !important;
+  }
+  .plan :global(.pg-row-time) {
+    overflow: hidden;
+  }
+  .plan :global(.pg-grip) {
+    display: none;
+  }
+}
