@@ -240,7 +240,7 @@
   flex-direction: column;
 }
 
-.sheetGrid > [data-sheet-scroll] {
+.sheetGrid > [data-grid-scroll] {
   flex: 1 1 auto;
   min-height: 0;
 }
