@@ -13,6 +13,7 @@ import {
   FileDropInput,
   FormModal,
   notify,
+  SizedQuantity,
   SizeNote,
   StatusBadge,
   type CellEdit,
@@ -40,6 +41,7 @@ import {
   isFieldChanged,
   isLineChanged,
   lineAmount,
+  lineSizeParts,
   linesForSubmit,
   NAME_CHAR_LIMIT,
   numberText,
@@ -494,7 +496,8 @@ function NameCell({ line, limit }: { line: EditLine; limit: number }) {
           ) : null}
         </Box>
       </Tooltip>
-      <SizeNote text={line.size_summary} />
+      {/* Pieces first under Miktar while the quantity is the previewed one. */}
+      {lineSizeParts(line) ? null : <SizeNote text={line.size_summary} />}
     </>
   );
 }
@@ -584,6 +587,14 @@ function buildColumns(compare: ExcelCompare | null): DataTableColumn<EditLine>[]
       editable: numberEditor('quantity'),
       render: (line) => {
         const bad = diffOf(line)?.diff.qtyDiffers;
+        const parts = lineSizeParts(line);
+        if (parts) {
+          return (
+            <span style={bad ? danger : undefined}>
+              <SizedQuantity sizeParts={parts} />
+            </span>
+          );
+        }
         return (
           <span style={{ whiteSpace: 'nowrap' }}>
             <span style={bad ? danger : undefined}>

@@ -1,6 +1,6 @@
 import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { apiFetch, isApiError, type QueryParams } from '../client';
-import { extractResults, toPaginated, type Paginated } from '../types';
+import { extractResults, toPaginated, type Paginated, type SizeParts } from '../types';
 import { extractErrorMessage, type Supplier } from './suppliers';
 
 // Port of the purchase-request part of apis/procurement.js (plus the
@@ -103,6 +103,8 @@ export interface RequestItem {
   size_label?: string | null;
   /** This line's share of it as one text ("1500×6000 mm × 2 adet · 1.413 kg"). */
   size_summary?: string | null;
+  /** The same size, pieces first (two lines); null without a size, missing on older backends. */
+  size_parts?: SizeParts | null;
 }
 
 export interface ItemOffer {
@@ -597,6 +599,8 @@ export interface ProcurementPlanningItem {
   item_description?: string | null;
   item_unit?: string | null;
   job_no?: string | null;
+  /** The whole line (size_parts is for it). */
+  quantity?: string | number | null;
   quantity_to_purchase?: string | number | null;
   quantity_remaining_for_purchase?: string | number | null;
   is_converted?: boolean;
@@ -606,6 +610,8 @@ export interface ProcurementPlanningItem {
   specifications?: string | null;
   /** Plate / bar lines: the size as one text, and one piece in the card's unit. */
   size_summary?: string | null;
+  /** The same size, pieces first (two lines); null without a size, missing on older backends. */
+  size_parts?: SizeParts | null;
   piece_width_mm?: string | null;
   piece_length_mm?: string | null;
   piece_count?: number | null;

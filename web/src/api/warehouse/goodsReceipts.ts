@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { apiFetch } from '../client';
-import { extractResults, toPaginated } from '../types';
+import { extractResults, toPaginated, type SizeParts } from '../types';
 
 // Mal kabul (backend /warehouse/goods-receipts/): goods received against one
 // purchase order, with the irsaliye. A PO line with a planning line books the
@@ -108,6 +108,8 @@ export interface OrderLineState {
   weight_missing?: string;
   /** Sized lines: what was ordered as one text ("1500×6000 mm × 2 adet · 1.413 kg"). */
   size_summary?: string;
+  /** The same size, pieces first (two lines); null without a size, missing on older backends. */
+  size_parts?: SizeParts | null;
   /** Sized lines: the pieces still to come, to start the pieces form from. */
   outstanding_pieces?: { width_mm: string | null; length_mm: string; count: number | null } | null;
 }
@@ -154,6 +156,8 @@ export interface PendingLine {
   destination: string;
   piece_kind: 'plate' | 'boy' | null;
   size_summary?: string;
+  /** The same size, pieces first (two lines); null without a size, missing on older backends. */
+  size_parts?: SizeParts | null;
   /** Satırı kapat: when, by whom and why the line was closed by hand (closed lists). */
   closed_at?: string | null;
   closed_by?: string | null;

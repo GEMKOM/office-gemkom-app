@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { apiFetch, type QueryParams } from '../client';
-import { toPaginated } from '../types';
+import { toPaginated, type SizeParts } from '../types';
 
 // Port of apis/planning/planningRequests.js and the release_inventory call of
 // apis/planning/planningRequestItems.js, the parts the planning
@@ -50,8 +50,12 @@ export interface PlanningRequestItem {
   piece_length_mm?: string | null;
   piece_count?: number | null;
   size_label?: string | null;
+  /** One piece in the card's unit, when the line's quantity is its pieces (null otherwise). */
+  piece_quantity?: string | null;
   /** Plate / bar lines: the size as one text ("1500×6000 mm × 2 adet · 1.413 kg"); '' otherwise. */
   size_summary?: string | null;
+  /** The same size, pieces first (two lines); null without a size, missing on older backends. */
+  size_parts?: SizeParts | null;
   files?: PlanningRequestFile[];
   purchase_request_info?: PurchaseRequestInfo[] | null;
   [key: string]: unknown;

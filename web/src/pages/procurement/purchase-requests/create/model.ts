@@ -3,7 +3,9 @@ import type {
   ProcurementPlanningItem,
   PurchaseRequestDraft,
 } from '@/api/procurement/purchaseRequests';
+import type { SizeParts } from '@/api/types';
 import { barMetres, formatQuantity, quantityString, round3 } from '@/lib/format';
+import { piecesParts } from '@/lib/sizeParts';
 import type { ComparisonData, ComparisonOffer } from '../shared/comparison';
 
 // The create page's state and everything computed from it, as pure
@@ -309,6 +311,19 @@ export function pieceShareText(item: Pick<PrItem, 'size_text' | 'piece_quantity'
   return `${item.size_text} × ${piecesOf(item.quantity, item.piece_quantity)} adet`;
 }
 
+/** A sized row pieces first: "2 adet × 1500×6000 mm" over "toplam 1.413 kg"; null for other rows. */
+export function pieceShareParts(
+  item: Pick<PrItem, 'size_text' | 'piece_quantity' | 'quantity' | 'unit'>,
+): SizeParts | null {
+  if (!item.size_text || !item.piece_quantity) return null;
+  return piecesParts(
+    piecesOf(item.quantity, item.piece_quantity),
+    item.size_text,
+    item.quantity,
+    item.unit,
+  );
+}
+
 export function itemFromPlanning(planning: ProcurementPlanningItem, quantity: number): PrItem {
   const code = planning.item_code || '';
   const one = onePiece(planning);
@@ -575,6 +590,7 @@ export function comparisonData(state: PrState): ComparisonData {
       specifications: i.specifications || i.specs || '',
       item_description: i.item_description || '',
       size: pieceShareText(i),
+      sizeParts: pieceShareParts(i),
     })),
     suppliers: state.suppliers.map((s) => ({
       id: s.id,

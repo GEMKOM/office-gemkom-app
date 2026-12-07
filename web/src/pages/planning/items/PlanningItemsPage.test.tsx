@@ -189,3 +189,41 @@ it('is a report: the lines are shown, never marked from here', async () => {
   expect(within(rowOf('PLT-001')).queryByRole('button', { name: 'Kullanıldı' })).toBeNull();
   expect(postCalls()).toHaveLength(0);
 });
+
+it('shows a bar line pieces first under Miktar, without the size under the name', async () => {
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) => {
+    const path = new URL(String(url)).pathname;
+    if ((init?.method ?? 'GET') === 'GET' && path === '/planning/items/') {
+      return json({
+        count: 2,
+        next: null,
+        previous: null,
+        results: [
+          {
+            ...ITEMS[0],
+            id: 3,
+            item_code: 'PIPE-114',
+            item_name: '114,3*15 BORU',
+            item_unit: 'metre',
+            quantity: '0.150',
+            size_summary: '0,05 m × 3 adet · 0,15 m · 2,3 kg',
+            size_parts: { pieces: '3 adet × 0,05 m', total: 'toplam 0,15 m · 2,3 kg' },
+          },
+          // An older backend: no size_parts, the size note stays.
+          { ...ITEMS[1], id: 4, item_code: 'PIPE-OLD', size_summary: '6 m × 2 adet · 12 m' },
+        ],
+      });
+    }
+    return base(url, init);
+  });
+  renderPage();
+  const row = (await screen.findByText('PIPE-114')).closest('tr')!;
+  expect(within(row).getByTestId('sized-quantity')).toHaveTextContent(
+    '3 adet × 0,05 mtoplam 0,15 m · 2,3 kg',
+  );
+  expect(within(row).queryByTestId('size-note')).toBeNull();
+  const old = rowOf('PIPE-OLD');
+  expect(within(old).queryByTestId('sized-quantity')).toBeNull();
+  expect(within(old).getByTestId('size-note')).toHaveTextContent('6 m × 2 adet · 12 m');
+});

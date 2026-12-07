@@ -2,7 +2,14 @@ import { Button, Checkbox, Text } from '@mantine/core';
 import type { MaterialPullRequest } from '@/api/materialTracking/pullRequests';
 import type { PlanningItem } from '@/api/planning/planningItems';
 import { formatDate, formatDateTime, toNumber } from '@/lib/format';
-import { DataTable, FaIcon, SizeNote, StatusBadge, type DataTableColumn } from '@/ui';
+import {
+  DataTable,
+  FaIcon,
+  SizedQuantity,
+  SizeNote,
+  StatusBadge,
+  type DataTableColumn,
+} from '@/ui';
 import uiClasses from '@/ui/ui.module.css';
 import { fmtQty } from './deliveryState';
 import { amountText, arrivalState, canRequest, lotsText, type JobStockRow } from './jobStock';
@@ -205,7 +212,7 @@ export function JobPlanningPanel({
       render: (row) => (
         <>
           {row.item_name || '-'}
-          <SizeNote text={row.size_summary} />
+          {row.size_parts ? null : <SizeNote text={row.size_summary} />}
         </>
       ),
       exportValue: (row) => [row.item_name, row.size_summary].filter(Boolean).join(' · '),
@@ -219,7 +226,13 @@ export function JobPlanningPanel({
       key: 'quantity',
       header: 'Miktar',
       align: 'right',
-      render: (row) => `${fmtQty(row.quantity)} ${row.item_unit || ''}`.trim(),
+      // A plate / boy line: "3 adet × 0,05 m" over "toplam 0,15 m · 2,3 kg".
+      render: (row) =>
+        row.size_parts ? (
+          <SizedQuantity sizeParts={row.size_parts} />
+        ) : (
+          `${fmtQty(row.quantity)} ${row.item_unit || ''}`.trim()
+        ),
       exportValue: (row) => toNumber(row.quantity),
     },
     {

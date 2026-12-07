@@ -24,6 +24,7 @@ import {
   metresToMm,
   quantityString,
 } from '@/lib/format';
+import { shareSizeParts } from '@/lib/sizeParts';
 import { downloadItemsCsv } from '@/pages/planning/department-requests/exportCsv';
 import {
   buildStockCheckSheet,
@@ -41,6 +42,7 @@ import {
   notify,
   PageHeader,
   PaperPrintCopy,
+  SizedQuantity,
   StatusBadge,
   usePaperPrint,
   useUrlFilters,
@@ -310,6 +312,7 @@ export function StockCheckModal({
         name: item.item_name || '',
         jobNo: item.job_no || '',
         requested: num(item.quantity),
+        size: item.size_parts ?? null,
         unit: item.item_unit || '',
         hammadde: piece ? null : hammadde(item),
         found: piece ? num(item.quantity_from_inventory) : num(foundOf(item)),
@@ -456,8 +459,13 @@ export function StockCheckModal({
                                     </Text>
                                   </Table.Td>
                                   <Table.Td>{item.job_no || '-'}</Table.Td>
-                                  <Table.Td ta="right">
-                                    {formatQuantity(num(item.quantity))} {unit}
+                                  <Table.Td ta="right" data-testid={`talep-${index + 1}`}>
+                                    {/* A plate / boy line: "3 adet × 0,05 m" over its total. */}
+                                    <SizedQuantity
+                                      sizeParts={item.size_parts}
+                                      quantity={num(item.quantity)}
+                                      unit={unit}
+                                    />
                                   </Table.Td>
                                   <Table.Td ta="right" data-testid={`hammadde-${index + 1}`}>
                                     {piece
@@ -493,7 +501,18 @@ export function StockCheckModal({
                                         }
                                       />
                                     ) : (
-                                      `${formatQuantity(num(item.quantity_from_inventory))} ${unit}`
+                                      <SizedQuantity
+                                        sizeParts={shareSizeParts(
+                                          item,
+                                          item.quantity_from_inventory,
+                                          {
+                                            lineQuantity: item.quantity,
+                                            unit,
+                                          },
+                                        )}
+                                        quantity={num(item.quantity_from_inventory)}
+                                        unit={unit}
+                                      />
                                     )}
                                   </Table.Td>
                                 </Table.Tr>

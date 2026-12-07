@@ -3,7 +3,7 @@ import { memo, useMemo, useState, type ReactNode } from 'react';
 import type { CurrencyRates } from '@/api/procurement/purchaseRequests';
 import { formatQuantity } from '@/lib/format';
 import { SupplierStatusBadge, StarRating } from '@/pages/procurement/suppliers/list/supplierBadges';
-import { FaIcon, notify } from '@/ui';
+import { FaIcon, notify, SizedQuantity } from '@/ui';
 import {
   comparisonSummary,
   convertCurrency,
@@ -524,7 +524,7 @@ const ItemRow = memo(function ItemRow({
           <strong>{item.name}</strong>
           <br />
           <span className={classes.muted}>{item.code}</span>
-          {item.size ? (
+          {item.size && !item.sizeParts ? (
             <>
               <br />
               <span className={classes.muted} data-testid="size-note">
@@ -536,7 +536,14 @@ const ItemRow = memo(function ItemRow({
         classes.itemCell,
       )}
       {general('job_no', item.job_no || '-')}
-      {general('quantity', formatQuantity(item.quantity))}
+      {general(
+        'quantity',
+        item.sizeParts ? (
+          <SizedQuantity sizeParts={item.sizeParts} />
+        ) : (
+          formatQuantity(item.quantity)
+        ),
+      )}
       {general('unit', item.unit)}
       {general(
         'specifications',

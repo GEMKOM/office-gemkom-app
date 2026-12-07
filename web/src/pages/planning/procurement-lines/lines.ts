@@ -3,6 +3,7 @@ import type {
   ProcurementLineInput,
   ProcurementLinePreview,
 } from '@/api/planning/procurementLines';
+import type { SizeParts } from '@/api/types';
 import type { StatusFamily } from '@/ui';
 import type { WorkBook } from 'xlsx';
 
@@ -28,6 +29,10 @@ export interface EditLine {
   item_description: string;
   /** Preview of a sized bar line: its size ("6000 mm × 3 adet · 18 m · 110 kg"). */
   size_summary?: string | null;
+  /** The same size pieces first ("3 adet × 0,05 m" / "toplam 0,15 m"), for `size_quantity`. */
+  size_parts?: SizeParts | null;
+  /** The preview quantity the size is for; an edited quantity no longer matches it. */
+  size_quantity?: string | null;
   quantity: string;
   unit_price: string;
   planning_request_item: number | null;
@@ -102,6 +107,8 @@ export function fromPreviewLines(preview: ProcurementLinePreview[]): EditLine[] 
     item_unit: str(p.item_unit),
     item_description: str(p.item_description),
     size_summary: p.size_summary || null,
+    size_parts: p.size_parts ?? null,
+    size_quantity: p.size_parts ? str(p.quantity, '0') : null,
     quantity: str(p.quantity, '0'),
     unit_price:
       p.unit_price_eur != null && p.unit_price_eur !== '' ? String(p.unit_price_eur) : '0',
@@ -116,6 +123,14 @@ export function fromPreviewLines(preview: ProcurementLinePreview[]): EditLine[] 
     unpriced_kg: p.unpriced_kg != null && Number(p.unpriced_kg) > 0 ? String(p.unpriced_kg) : null,
     flags: p.flags ?? [],
   }));
+}
+
+/** A sized preview line's parts while its quantity is still the one they describe. */
+export function lineSizeParts(line: EditLine): SizeParts | null {
+  if (!line.size_parts || line.size_quantity == null) return null;
+  return Math.abs(Number(line.quantity) - Number(line.size_quantity)) < 1e-9
+    ? line.size_parts
+    : null;
 }
 
 /**

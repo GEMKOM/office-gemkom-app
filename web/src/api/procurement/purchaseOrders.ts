@@ -1,6 +1,6 @@
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { apiFetch, cleanParams, type QueryParams } from '../client';
-import { extractResults, toPaginated, type Paginated } from '../types';
+import { extractResults, toPaginated, type Paginated, type SizeParts } from '../types';
 import type { Supplier } from './suppliers';
 
 // Port of apis/purchaseOrders.js and the DBS-payment / evaluation calls of
@@ -44,6 +44,8 @@ export interface PurchaseOrderLine {
   quantity?: Decimal;
   /** Plate / bar lines: the size as one text ("1500×6000 mm × 2 adet · 1.413 kg"); '' otherwise. */
   size_summary?: string | null;
+  /** The same size, pieces first (two lines); null without a size, missing on older backends. */
+  size_parts?: SizeParts | null;
   unit_price?: Decimal;
   total_price?: Decimal;
   delivery_days?: number | null;
