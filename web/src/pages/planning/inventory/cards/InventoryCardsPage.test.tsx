@@ -32,6 +32,8 @@ const ITEMS = [
     category_code: '0018',
     category_name: 'Civata',
     category_group: 'Bağlantı elemanı',
+    created_at: '2026-12-07T09:30:00Z',
+    created_by_name: 'Ayşe Yılmaz',
   },
   {
     id: 2,
@@ -210,6 +212,10 @@ it('renders the header and the item rows with the legacy request', async () => {
   expect(screen.getByText('PO')).toBeInTheDocument();
   expect(screen.getByText('YOK')).toBeInTheDocument();
   expect(within(document.getElementById('total-items-count')!).getByText('45')).toBeInTheDocument();
+  // Açılış: who opened the card and when; older cards have no record.
+  expect(screen.getByText('Ayşe Yılmaz')).toBeInTheDocument();
+  expect(screen.getByText('07.12.2026')).toBeInTheDocument();
+  expect(screen.getByText('Kayıt yok')).toBeInTheDocument();
 
   // Active cards by default.
   expect(lastListParams()).toEqual({
