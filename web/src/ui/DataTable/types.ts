@@ -90,6 +90,11 @@ export interface ColumnEditor<T> {
    */
   parse?: (raw: string) => number | null;
   placeholder?: string;
+  /**
+   * Accessible name of the editor (and of the cell), when the column edits a
+   * field other than the one its header names. Default: the header text.
+   */
+  label?: string;
   /** Value the editor opens with. Default: the column value. */
   value?: (row: T) => unknown;
   /**
