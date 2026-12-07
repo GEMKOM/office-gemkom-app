@@ -116,6 +116,16 @@ const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
   // Konumlar: planning and the warehouse keep them (the API checks the same two).
   '/warehouse/locations': ['/warehouse', '/planning'],
   '/planning/stock-locations': ['/warehouse/locations'],
+  // İş Emri Reçetesi joins planning, purchasing and warehouse documents of a
+  // job (read-only, no prices): whoever opens one of those lists opens it.
+  '/planning/job-recipe': [
+    '/planning/department-requests',
+    '/planning/items',
+    '/procurement/planning-items',
+    '/procurement/purchase-requests/registry',
+    '/warehouse',
+    '/manufacturing/material-tracking',
+  ],
   '/warehouse/weight-reduction': ['/warehouse'],
   // İmalata Çıkış Talepleri lists what Malzeme Takibi creates — same audience — and the
   // warehouse hands them out there (Teslim Et), so the warehouse grant opens it too.
