@@ -122,3 +122,14 @@
     display: none;
   }
 }
+
+/* The table alone: the timeline takes no room and draws nothing. */
+.tableOnly {
+  --pg-time-w: 0px !important;
+}
+.tableOnly :global(.pg-header-time),
+.tableOnly :global(.pg-row-time),
+.tableOnly :global(.pg-bg),
+.tableOnly :global(.pg-grip) {
+  display: none !important;
+}

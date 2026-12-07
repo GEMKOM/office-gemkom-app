@@ -22,7 +22,6 @@ import {
   type GridTooltip,
 } from '@/features/plan-grid/PlanningGrid';
 import { EN_PICKER_LABELS, GridColumnPicker } from '@/features/plan-grid/GridColumnPicker';
-import { formatDMY } from '@/features/plan-sheet/dateEntry';
 import type { ZoomUnit } from '@/features/plan-sheet/timeline';
 import type { SheetHoliday } from '@/features/plan-sheet/types';
 import { createWorkdayCalendar } from '@/features/plan-sheet/workdays';
@@ -40,13 +39,20 @@ import {
   updateTask,
   type PlanRow,
 } from './planRows';
-import type { OfferPlanKind, OfferPlanLang, OfferPlanTask } from './types';
+import { formatPlanDate, weeksSpanned } from './planDates';
+import type { OfferPlanDateMode, OfferPlanKind, OfferPlanLang, OfferPlanTask } from './types';
 import classes from './OfferPlanGrid.module.css';
 
 export interface OfferPlanGridProps {
   tasks: readonly OfferPlanTask[];
   holidays?: readonly SheetHoliday[];
   lang?: OfferPlanLang;
+  /** 'week': dates are written as calendar weeks and lengths in weeks. */
+  dateMode?: OfferPlanDateMode;
+  /** Columns a share link keeps from the customer: not shown, not offered. */
+  excludeFields?: readonly string[];
+  /** The table alone: no timeline, no bars. */
+  tableOnly?: boolean;
   zoom: ZoomUnit;
   onZoomChange?: (zoom: ZoomUnit) => void;
   collapsed: ReadonlySet<string>;
@@ -103,13 +109,17 @@ interface EditRow extends PlanRow {
 }
 
 /** The frozen columns (some only when a line uses them, on the customer's copy). */
-export function planColumnFields(tasks: readonly OfferPlanTask[], editable: boolean): string[] {
+export function planColumnFields(
+  tasks: readonly OfferPlanTask[],
+  editable: boolean,
+  exclude: readonly string[] = [],
+): string[] {
   const fields = ['name'];
   if (editable) fields.push('kind');
   if (editable || tasks.some((t) => t.responsible.trim())) fields.push('responsible');
   fields.push('start', 'end', 'wd');
   if (editable || tasks.some((t) => t.note.trim())) fields.push('note');
-  return fields;
+  return fields.filter((f) => f === 'name' || !exclude.includes(f));
 }
 
 const WIDTHS: Record<string, number> = {
@@ -170,6 +180,9 @@ export function OfferPlanGrid({
   tasks,
   holidays = [],
   lang = 'tr',
+  dateMode = 'day',
+  excludeFields = [],
+  tableOnly = false,
   zoom,
   onZoomChange,
   collapsed,
@@ -188,6 +201,11 @@ export function OfferPlanGrid({
 }: OfferPlanGridProps) {
   const editable = typeof onChange === 'function';
   const t = useCallback((tr: string, en: string) => (lang === 'en' ? en : tr), [lang]);
+  const weeks = dateMode === 'week';
+  const fmt = useCallback(
+    (iso: string | null | undefined, long = false) => formatPlanDate(iso, dateMode, lang, long),
+    [dateMode, lang],
+  );
   const calendar = useMemo(() => createWorkdayCalendar(holidays), [holidays]);
 
   const rows = useMemo<EditRow[]>(() => {
@@ -208,7 +226,11 @@ export function OfferPlanGrid({
     });
   }, [tasks, collapsed, calendar, editable]);
 
-  const available = useMemo(() => planColumnFields(tasks, editable), [tasks, editable]);
+  const excludeKey = excludeFields.join(',');
+  const available = useMemo(
+    () => planColumnFields(tasks, editable, excludeKey ? excludeKey.split(',') : []),
+    [tasks, editable, excludeKey],
+  );
   const fields = useMemo(() => visiblePlanFields(available, columnPrefs), [available, columnPrefs]);
   const widths = useMemo(
     () => planColumnWidths(compact, columnPrefs.widths),
@@ -228,10 +250,10 @@ export function OfferPlanGrid({
         responsible: t('Sorumlu', 'Owner'),
         start: t('Başlangıç', 'Start'),
         end: t('Bitiş', 'End'),
-        wd: t('Süre', 'Days'),
+        wd: weeks ? t('Hafta', 'Weeks') : t('Süre', 'Days'),
         note: t('Açıklama', 'Notes'),
       })[field] ?? field,
-    [t],
+    [t, weeks],
   );
 
   const columns = useMemo<GridColumn<EditRow>[]>(() => {
@@ -282,7 +304,7 @@ export function OfferPlanGrid({
         value: (row) => row.start,
         render: (row) => (
           <span className={classes.date} data-derived={row.derived || undefined}>
-            {row.start ? formatDMY(row.start) : '—'}
+            {fmt(row.start)}
           </span>
         ),
       },
@@ -295,14 +317,14 @@ export function OfferPlanGrid({
         value: (row) => row.end,
         render: (row) => (
           <span className={classes.date} data-derived={row.derived || undefined}>
-            {row.end ? formatDMY(row.end) : '—'}
+            {fmt(row.end)}
           </span>
         ),
       },
       wd: {
         field: 'wd',
         label: columnLabel('wd'),
-        title: t('İş günü', 'Working days'),
+        title: weeks ? t('Takvim haftası', 'Calendar weeks') : t('İş günü', 'Working days'),
         width: `${widths.wd}px`,
         type: 'number',
         min: 1,
@@ -312,6 +334,11 @@ export function OfferPlanGrid({
         render: (row) =>
           row.kind === 'milestone' ? (
             <span className={classes.muted}>—</span>
+          ) : weeks && row.start && row.end ? (
+            <span>
+              {weeksSpanned(row.start, row.end)}
+              <span className={classes.unit}>{t(' hf', ' wk')}</span>
+            </span>
           ) : row.wd != null ? (
             <span>
               {row.wd}
@@ -335,7 +362,7 @@ export function OfferPlanGrid({
       },
     };
     return fields.map((f) => all[f]!);
-  }, [fields, t, widths, columnLabel]);
+  }, [fields, t, widths, columnLabel, fmt, weeks]);
 
   const isCellEditable = useCallback(
     (row: EditRow, field: string) => {
@@ -402,22 +429,26 @@ export function OfferPlanGrid({
     }
   };
 
-  const bar = useCallback((row: EditRow): GridBar | null => {
-    if (!row.start || !row.end) return null;
-    return {
-      start: row.start,
-      end: row.end,
-      // A phase's bracket is drawn solid (its "progress" fill), a process
-      // as the soft bar: a quoted plan has no progress yet.
-      progress: row.kind === 'phase' ? 100 : 0,
-      state: 'on-time',
-      tone: row.kind === 'phase' ? 'brand' : row.kind === 'milestone' ? 'purple' : 'blue',
-      label: row.task.name,
-      title: `${row.task.name} · ${formatDMY(row.start)} – ${formatDMY(row.end)}`,
-      // Every bar says where it ends, phase brackets included.
-      endDate: row.end,
-    };
-  }, []);
+  const bar = useCallback(
+    (row: EditRow): GridBar | null => {
+      if (!row.start || !row.end) return null;
+      return {
+        start: row.start,
+        end: row.end,
+        // A phase's bracket is drawn solid (its "progress" fill), a process
+        // as the soft bar: a quoted plan has no progress yet.
+        progress: row.kind === 'phase' ? 100 : 0,
+        state: 'on-time',
+        tone: row.kind === 'phase' ? 'brand' : row.kind === 'milestone' ? 'purple' : 'blue',
+        label: row.task.name,
+        title: `${row.task.name} · ${fmt(row.start)} – ${fmt(row.end)}`,
+        // Every bar says where it ends, phase brackets included.
+        endDate: row.end,
+        ...(weeks ? { endText: fmt(row.end), endTitle: fmt(row.end, true) } : {}),
+      };
+    },
+    [fmt, weeks],
+  );
 
   const barEditing = useCallback(
     (row: EditRow): GridBarEditing | null => {
@@ -446,12 +477,12 @@ export function OfferPlanGrid({
             date: deliveryDate,
             tag: row.key === firstKey,
             title: t(
-              `İstenen teslim: ${formatDMY(deliveryDate)}`,
-              `Requested delivery: ${formatDMY(deliveryDate)}`,
+              `İstenen teslim: ${fmt(deliveryDate, true)}`,
+              `Requested delivery: ${fmt(deliveryDate, true)}`,
             ),
           }
         : null,
-    [deliveryDate, firstKey, t],
+    [deliveryDate, firstKey, t, fmt],
   );
 
   // Arrows between lines of one phase that follow each other.
@@ -472,14 +503,16 @@ export function OfferPlanGrid({
       if (!row.start) return null;
       const lines: string[] = [
         row.kind === 'milestone'
-          ? formatDMY(row.start)
-          : `${formatDMY(row.start)} – ${formatDMY(row.end)}${row.wd != null ? ` · ${row.wd} ${t('iş günü', 'working days')}` : ''}`,
+          ? fmt(row.start, true)
+          : weeks && row.end
+            ? `${fmt(row.start)} – ${fmt(row.end)} · ${weeksSpanned(row.start, row.end)} ${t('hafta', 'weeks')}`
+            : `${fmt(row.start)} – ${fmt(row.end)}${row.wd != null ? ` · ${row.wd} ${t('iş günü', 'working days')}` : ''}`,
       ];
       if (row.task.responsible) lines.push(`${t('Sorumlu', 'Owner')}: ${row.task.responsible}`);
       if (row.task.note) lines.push(row.task.note);
       return { title: row.task.name, lines };
     },
-    [t],
+    [t, fmt, weeks],
   );
 
   const rowClassName = useCallback(
@@ -642,7 +675,9 @@ export function OfferPlanGrid({
       }
       interactive={interactive}
       labels={lang === 'en' ? EN_GRID_LABELS : undefined}
-      className={[classes.plan, className].filter(Boolean).join(' ')}
+      className={[classes.plan, tableOnly ? classes.tableOnly : '', className]
+        .filter(Boolean)
+        .join(' ')}
     />
   );
 }

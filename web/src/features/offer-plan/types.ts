@@ -4,6 +4,20 @@ import type { SheetHoliday } from '@/features/plan-sheet/types';
 
 export type OfferPlanKind = 'phase' | 'task' | 'milestone';
 export type OfferPlanLang = 'tr' | 'en';
+/** How a share link writes dates: days, or only calendar weeks. */
+export type OfferPlanDateMode = 'day' | 'week';
+/** What the customer's page opens with: table + Gantt, or the table alone. */
+export type OfferPlanView = 'gantt' | 'table';
+/** What a share link can keep from the customer (backend LINK_FIELDS). */
+export type OfferPlanLinkField = 'responsible' | 'start' | 'end' | 'duration' | 'note' | 'notes';
+
+/** What the office picks when it makes a link. */
+export interface OfferPlanLinkOptions {
+  language?: OfferPlanLang;
+  hidden?: OfferPlanLinkField[];
+  dates?: OfferPlanDateMode;
+  view?: OfferPlanView;
+}
 
 /** One line. `key` is the server id as a string, or a new line's own key
  *  until it is saved; `parent_key` points at a phase written above it. */
@@ -60,7 +74,7 @@ export interface OfferPlanInput {
 export interface OfferPlanLink {
   token: string;
   offer_id: number;
-  options: { language?: OfferPlanLang };
+  options: OfferPlanLinkOptions;
   created_at: string;
   expires_at: string;
   revoked_at: string | null;
@@ -71,7 +85,15 @@ export interface OfferPlanLink {
 
 /** GET /sales/offer-plan/shared/{token}/ (no login). */
 export interface SharedOfferPlan {
-  link: { token: string; expires_at: string; language: OfferPlanLang };
+  link: {
+    token: string;
+    expires_at: string;
+    language: OfferPlanLang;
+    /** Left out by the server (older links: none). */
+    hidden?: OfferPlanLinkField[];
+    dates?: OfferPlanDateMode;
+    view?: OfferPlanView;
+  };
   offer: OfferPlanFace;
   plan: OfferPlanBody;
   holidays: SheetHoliday[];
