@@ -71,6 +71,7 @@ import {
   isClearProtected,
   itemRow,
   lockReason,
+  nextRow,
   pieceKindOf,
   startSizeMode,
   newAttachment,
@@ -236,7 +237,8 @@ export function PlanningRequestFormModal({
     if (dirty) setAttachmentsDirty(true);
   };
 
-  const addRow = () => form.insertListItem('items', itemRow());
+  // A new row takes the İş Emri of the row above it (planning's ask); still editable.
+  const addRow = () => form.insertListItem('items', nextRow(form.getValues().items));
 
   /** A stock card picked (or opened) for a row: its code, name and unit fill the row. */
   const pickCard = (index: number, code: string | null, card?: Item) => {
@@ -823,6 +825,19 @@ export function PlanningRequestFormModal({
                 </Grid>
               );
             })}
+            {rows.length > 0 ? (
+              // Long requests: add a row here without going back up to Ürün Ekle.
+              <Group justify="flex-end">
+                <Button
+                  size="xs"
+                  variant="light"
+                  leftSection={<FaIcon icon="fas fa-plus" />}
+                  onClick={addRow}
+                >
+                  Satır Ekle
+                </Button>
+              </Group>
+            ) : null}
           </Stack>
         </ModalSection>
 

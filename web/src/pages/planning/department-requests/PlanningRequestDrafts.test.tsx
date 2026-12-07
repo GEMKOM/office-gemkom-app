@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import type { PlanningRequestDraft } from '@/api/planning/planningRequestDrafts';
 import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
-import { draftRows, itemRow, rowsFromDraft } from './logic';
+import { draftRows, itemRow, nextRow, rowsFromDraft } from './logic';
 import { PlanningRequestFormModal } from './PlanningRequestFormModal';
 
 vi.mock('@/auth/authService', () => ({
@@ -203,4 +203,26 @@ it('draft rows drop line-only state and come back with fresh keys', () => {
   expect(back).toMatchObject({ item_code: 'K-1', job_no: '254-01', sourceIndex: 2 });
   expect(back!.id).toBeUndefined();
   expect(typeof back!.key).toBe('number');
+});
+
+it('Satır Ekle at the bottom adds a row that takes the job order of the row above', async () => {
+  const onClose = vi.fn();
+  renderWithProviders(
+    <PlanningRequestFormModal mode={{ kind: 'create', draft: DRAFT }} onClose={onClose} />,
+  );
+  expect(await screen.findByText('Taslak Planlama Talebi')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Satır Ekle' }));
+  expect(screen.getAllByTestId('item-row')).toHaveLength(2);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Taslak olarak kaydet' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  const rows = JSON.parse(String((draftSaves()[0]!.body as FormData).get('items')));
+  expect(rows[1]).toMatchObject({ job_no: '254-01', item_code: '' });
+});
+
+it('a new row copies only the job order, and only when the row above has one', () => {
+  const above = itemRow({ item_code: 'K-1', job_no: '254-01', quantity: 4 });
+  expect(nextRow([above])).toMatchObject({ job_no: '254-01', item_code: '', quantity: 1 });
+  expect(nextRow([above, itemRow({ job_no: null })]).job_no).toBeNull();
+  expect(nextRow([]).job_no).toBeNull();
 });

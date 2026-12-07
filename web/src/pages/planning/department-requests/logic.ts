@@ -189,6 +189,12 @@ export function itemRow(fill: Partial<ItemRow> = {}): ItemRow {
 
 const str = (value: unknown) => (value === null || value === undefined ? '' : String(value));
 
+/** A new row at the end: it takes the İş Emri of the row above it, when that has one. */
+export function nextRow(rows: readonly ItemRow[]): ItemRow {
+  const jobNo = rows[rows.length - 1]?.job_no;
+  return itemRow(jobNo ? { job_no: jobNo } : {});
+}
+
 /** Legacy prefillItemsFromDepartmentRequest: department items come in several shapes. */
 export function rowsFromDepartmentRequest(request: DepartmentRequest): ItemRow[] {
   return (request.items ?? []).map((item, index) => {
