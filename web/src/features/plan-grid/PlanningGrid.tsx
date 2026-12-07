@@ -1,5 +1,7 @@
 // Planning grid: an Excel-style sheet whose rows ARE its Gantt rows (React port
-// of planning/project-planning/grid.js).
+// of planning/project-planning/grid.js). İmalat Planlama draws its plan with
+// it, and so does the plan sheet ("Plan ve Sapmalar": the project-tracking
+// meeting slide and the share links) through features/plan-sheet/SheetGrid.
 //
 // The left columns and the timeline live in the same .pg-row, so a row and its
 // bar cannot drift apart. One scroll container holds everything, with the
@@ -109,10 +111,65 @@ export interface GridBar {
   title?: string;
   /** Printed just past the bar's right edge (dd.mm). */
   endDate?: string | null;
+  /** Written instead of dd.mm (e.g. a calendar week), with its hover text. */
+  endText?: string;
+  endTitle?: string;
   hideEndLabel?: boolean;
   /** Bar colour; by default from `state` (see STATE_TONES). */
   tone?: GanttTone;
+  /** A projected overrun: a hatched tail from the bar's end to this date. */
+  overrun?: GridOverrun | null;
 }
+
+/** The forecast running past the plan: drawn after the bar, hatched. */
+export interface GridOverrun {
+  /** Inclusive, like the bar's end. */
+  end: string;
+  /** Printed inside the tail when it is wide enough ("+23"). */
+  label?: string;
+  title?: string;
+  /** Grey instead of red: the overrun is inherited, not the row's own. */
+  muted?: boolean;
+}
+
+/** The grid's own words; the plan sheet passes English ones on an English link. */
+export interface GridLabels {
+  expandAll: string;
+  collapseAll: string;
+  widenColumns: string;
+  today: string;
+  /** Before the date in the end label's title ("Bitiş: 12.03.2026"). */
+  end: string;
+  /** The default hover card's progress line. */
+  progress: string;
+  /** Working days, after the number on the termin tag ("+15g"). */
+  daysShort: string;
+  /** The hover text of a column's resize edge. */
+  resizeColumn: string;
+}
+
+/** The grid's words on an English page (plan sheet and offer plan links). */
+export const EN_GRID_LABELS: GridLabels = {
+  expandAll: 'Expand all',
+  collapseAll: 'Collapse all',
+  widenColumns: 'Drag to widen the columns',
+  today: 'Today',
+  end: 'End',
+  progress: 'Progress',
+  daysShort: 'd',
+  resizeColumn: 'Drag to resize · double-click to reset',
+};
+
+const DEFAULT_LABELS: GridLabels = {
+  expandAll: 'Tümünü aç',
+  collapseAll: 'Tümünü kapat',
+  widenColumns: 'Sürükleyerek sütun alanını genişletin',
+  today: 'Bugün',
+  end: 'Bitiş',
+  progress: 'İlerleme',
+  daysShort: 'g',
+  resizeColumn: 'Genişletmek için sürükleyin · sıfırlamak için çift tıklayın',
+};
 
 /** What a row's bar may be dragged for; null or both false = fixed. */
 export interface GridBarEditing {
@@ -160,6 +217,8 @@ export interface GridTarget {
   tag: boolean;
   /** Working days the plan ends after (+) or before (−) the termin. */
   deltaWd?: number | null;
+  /** The tag's hover text; by default the termin and the plan's distance. */
+  title?: string;
 }
 
 export interface GridAction<R> {
@@ -222,11 +281,19 @@ export interface PlanningGridProps<R extends GridRowBase> {
   links?: (rows: readonly R[]) => readonly GridLink[];
   /** Rendered at the right end of the frozen header (the column picker). */
   headerActions?: ReactNode;
+  /** Columns take a drag on their header's right edge: the new width in px,
+   *  or null after a double-click (back to the column's own width). */
+  onColumnResize?: (field: string, width: number | null) => void;
+  /** The narrowest a dragged column gets; default 48. */
+  minColumnWidth?: number;
   /** No rows yet because they are still loading: placeholder rows. */
   loading?: boolean;
   emptyText?: ReactNode;
   /** false: no grip, no toggles, no editing (the export copy). */
   interactive?: boolean;
+  /** The grid's own words (header toggles, tooltips, tags); Turkish by
+   *  default. Keep the object stable: every row redraws when it changes. */
+  labels?: Partial<GridLabels>;
   className?: string;
   ref?: Ref<PlanningGridHandle>;
 }
@@ -305,8 +372,15 @@ function sameTimeline(a: Timeline | null, b: Timeline): boolean {
   );
 }
 
-function colStyle(col: { width: string; grow?: boolean }): CSSProperties {
-  return col.grow ? { width: col.width, flex: `1 0 ${col.width}` } : { width: col.width };
+/** The CSS variable a column's width can be overridden with while its edge
+ *  is dragged (every cell of the column reads it). */
+function colVar(field: string): string {
+  return `--pgc-${field.replace(/[^\w-]/g, '_')}`;
+}
+
+function colStyle(col: { field: string; width: string; grow?: boolean }): CSSProperties {
+  const width = `var(${colVar(col.field)}, ${col.width})`;
+  return col.grow ? { width, flex: `1 0 ${width}` } : { width };
 }
 
 function fieldValue<R>(row: R, col: GridColumn<R>): unknown {
@@ -436,6 +510,7 @@ function BarLane({
   timeline,
   editing,
   interactive,
+  labels,
 }: {
   rowKey: string;
   bar: GridBar | null;
@@ -443,6 +518,7 @@ function BarLane({
   timeline: Timeline;
   editing: GridBarEditing | null;
   interactive: boolean;
+  labels: GridLabels;
 }) {
   const oneUnit = dayWidth(timeline);
   const startX = bar ? timeline.xOf(bar.start || bar.end) : null;
@@ -464,7 +540,7 @@ function BarLane({
         const delta = Number(target.deltaWd || 0);
         const late = delta > 0;
         const tone = delta ? (late ? ' is-late' : ' is-early') : '';
-        const gap = delta ? ` ${late ? '+' : '−'}${Math.abs(delta)}g` : '';
+        const gap = delta ? ` ${late ? '+' : '−'}${Math.abs(delta)}${labels.daysShort}` : '';
         const why = delta
           ? ` — planlanan bitiş ${Math.abs(delta)} iş günü ${late ? 'sonra' : 'önce'}`
           : '';
@@ -475,7 +551,7 @@ function BarLane({
           <div
             className={`pg-target-tag${tone}${flip ? ' flip' : ''}`}
             style={{ left: x }}
-            title={`Termin ${formatDMY(target.date)}${why}`}
+            title={target.title ?? `Termin ${formatDMY(target.date)}${why}`}
           >
             <i className="fas fa-flag-checkered" />
             {formatDMY(target.date)}
@@ -498,7 +574,26 @@ function BarLane({
   // runs to the END of that unit.
   const width = Math.max(6, drawn.endX - drawn.startX + oneUnit);
   const pct = Math.max(0, Math.min(100, Number(bar.progress || 0)));
-  const barEnd = drawn.startX + width;
+  let barEnd = drawn.startX + width;
+  // The forecast past the plan: hatched, from the plan's end to the
+  // projected one, and the end label moves past it.
+  let overrun: ReactNode = null;
+  const ov = bar.overrun;
+  const ovX = ov && bar.end && ov.end > bar.end ? timeline.xOf(ov.end) : null;
+  if (ov && ovX !== null) {
+    const ovWidth = Math.max(4, ovX + oneUnit - barEnd);
+    overrun = (
+      <div
+        className="pg-bar-overrun"
+        data-muted={ov.muted || undefined}
+        style={{ left: barEnd, width: ovWidth }}
+        title={ov.title}
+      >
+        {ov.label && ovWidth > 34 ? <span>{ov.label}</span> : null}
+      </div>
+    );
+    barEnd += ovWidth;
+  }
   const state = bar.state || 'on-time';
   const move = interactive && !!editing?.move;
   const resize = interactive && !!editing?.resize;
@@ -521,13 +616,14 @@ function BarLane({
         {width > 130 && pct > 0 ? <span className="pg-bar-pct">%{Math.round(pct)}</span> : null}
         {resize ? <span className="pg-bar-handle" data-handle="end" /> : null}
       </div>
+      {overrun}
       {bar.endDate && !bar.hideEndLabel ? (
         <div
           className="pg-bar-end"
           style={{ left: barEnd }}
-          title={`Bitiş: ${formatDMY(bar.endDate)}`}
+          title={`${labels.end}: ${bar.endTitle ?? formatDMY(bar.endDate)}`}
         >
-          {shortDMY(bar.endDate)}
+          {bar.endText ?? shortDMY(bar.endDate)}
         </div>
       ) : null}
     </div>
@@ -548,6 +644,7 @@ interface GridRowProps<R extends GridRowBase> {
   barEditing?: (row: R) => GridBarEditing | null;
   ctx: GridCtx<R>;
   interactive: boolean;
+  labels: GridLabels;
 }
 
 function GridRowInner<R extends GridRowBase>({
@@ -562,6 +659,7 @@ function GridRowInner<R extends GridRowBase>({
   barEditing,
   ctx,
   interactive,
+  labels,
 }: GridRowProps<R>) {
   const [editing, setEditing] = useState<string | null>(null);
 
@@ -674,6 +772,7 @@ function GridRowInner<R extends GridRowBase>({
         timeline={timeline}
         editing={barEditing ? barEditing(row) : null}
         interactive={interactive}
+        labels={labels}
       />
     </div>
   );
@@ -698,9 +797,13 @@ interface HeaderProps {
   todayX: number | null;
   allCollapsed: boolean;
   interactive: boolean;
+  labels: GridLabels;
   headerActions?: ReactNode;
   onToggleAll?: () => void;
   onGripDown?: (e: ReactPointerEvent<HTMLDivElement>) => void;
+  /** Present when columns can be resized. */
+  onColumnResizeDown?: (e: ReactPointerEvent<HTMLSpanElement>, field: string) => void;
+  onColumnResizeReset?: (field: string) => void;
 }
 
 const GridHeader = memo(function GridHeader({
@@ -709,14 +812,17 @@ const GridHeader = memo(function GridHeader({
   todayX,
   allCollapsed,
   interactive,
+  labels,
   headerActions,
   onToggleAll,
   onGripDown,
+  onColumnResizeDown,
+  onColumnResizeReset,
 }: HeaderProps) {
   const tiers = timelineTiers(timeline);
   // Today's column is marked on the scale itself, so its label stays legible.
   const todayCol = todayX === null ? -1 : Math.floor(todayX / timeline.colWidth);
-  const toggleTitle = allCollapsed ? 'Tümünü aç' : 'Tümünü kapat';
+  const toggleTitle = allCollapsed ? labels.expandAll : labels.collapseAll;
   return (
     <div className="pg-header">
       <div className="pg-header-grid">
@@ -743,15 +849,20 @@ const GridHeader = memo(function GridHeader({
               />
             ) : null}
             {c.label}
+            {interactive && onColumnResizeDown ? (
+              <span
+                className="pg-col-resize"
+                title={labels.resizeColumn}
+                aria-hidden
+                onPointerDown={(e) => onColumnResizeDown(e, c.field)}
+                onDoubleClick={() => onColumnResizeReset?.(c.field)}
+              />
+            ) : null}
           </div>
         ))}
         <div className="pg-hcell pg-hcell-actions">{interactive ? headerActions : null}</div>
         {interactive ? (
-          <div
-            className="pg-grip"
-            title="Sürükleyerek sütun alanını genişletin"
-            onPointerDown={onGripDown}
-          />
+          <div className="pg-grip" title={labels.widenColumns} onPointerDown={onGripDown} />
         ) : null}
       </div>
       <div className="pg-header-time" style={{ width: timeline.width }}>
@@ -784,7 +895,12 @@ const GridHeader = memo(function GridHeader({
           ))}
         </div>
         {todayX === null ? null : (
-          <span className="pg-today-tag" style={{ left: todayX }} title="Bugün" aria-hidden />
+          <span
+            className="pg-today-tag"
+            style={{ left: todayX }}
+            title={labels.today}
+            aria-hidden
+          />
         )}
       </div>
     </div>
@@ -857,12 +973,14 @@ function HoverCard<R extends GridRowBase>({
   rowsByKey,
   bar,
   tooltip,
+  progressLabel,
 }: {
   hover: Store<HoverState | null>;
   drag: Store<DragTip | null>;
   rowsByKey: ReadonlyMap<string, R>;
   bar: (row: R) => GridBar | null;
   tooltip?: (row: R) => GridTooltip | null;
+  progressLabel: string;
 }) {
   const h = useStore(hover, (v) => v);
   const d = useStore(drag, (v) => v);
@@ -887,7 +1005,11 @@ function HoverCard<R extends GridRowBase>({
       <div>
         {formatDMY(b.start)} – {formatDMY(b.end)}
       </div>
-      {b.progress != null ? <div>İlerleme: %{Math.round(b.progress)}</div> : null}
+      {b.progress != null ? (
+        <div>
+          {progressLabel}: %{Math.round(b.progress)}
+        </div>
+      ) : null}
     </GanttTooltip>
   );
 }
@@ -924,9 +1046,12 @@ export function PlanningGrid<R extends GridRowBase>(props: PlanningGridProps<R>)
     loading = false,
     emptyText = 'Bu kaynağa atanmış iş yok. "İş Ekle" ile başlayın.',
     interactive = true,
+    labels: labelOverrides,
     className,
     ref,
   } = props;
+  // Pass a stable `labels` object: the memoized rows redraw when it changes.
+  const labels = useMemo(() => ({ ...DEFAULT_LABELS, ...labelOverrides }), [labelOverrides]);
 
   const hostRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -958,9 +1083,17 @@ export function PlanningGrid<R extends GridRowBase>(props: PlanningGridProps<R>)
   );
   const rowsByKey = useMemo(() => new Map(visible.map((r) => [r.key, r])), [visible]);
 
+  // The domain runs to the end of an overrun too, so a tail never leaves the lane.
+  const domainBar = useCallback(
+    (row: R) => {
+      const b = bar(row);
+      return b?.overrun && b.end && b.overrun.end > b.end ? { ...b, end: b.overrun.end } : b;
+    },
+    [bar],
+  );
   const rawTimeline = useMemo(
-    () => buildTimeline(visible, zoom, effectiveToday, bar, lane, colWidth),
-    [visible, zoom, effectiveToday, bar, lane, colWidth],
+    () => buildTimeline(visible, zoom, effectiveToday, domainBar, lane, colWidth),
+    [visible, zoom, effectiveToday, domainBar, lane, colWidth],
   );
   const timeline = useStable(rawTimeline, sameTimeline);
   const timelineRef = useRef<Timeline | null>(null);
@@ -1287,6 +1420,43 @@ export function PlanningGrid<R extends GridRowBase>(props: PlanningGridProps<R>)
     window.addEventListener('pointerup', up);
   }, []);
 
+  // Dragging a column's edge: the column's variable and the frozen pane's
+  // width move under the pointer; the page hears the final width.
+  const onColumnResizeDown = useCallback(
+    (e: ReactPointerEvent<HTMLSpanElement>, field: string) => {
+      const host = hostRef.current;
+      const cell = (e.currentTarget as HTMLElement).parentElement;
+      if (!host || !cell) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const startX = e.clientX;
+      const startW = cell.getBoundingClientRect().width;
+      const startGrid = latest.current.gridWidth ?? 560;
+      const min = latest.current.minColumnWidth ?? 48;
+      const name = colVar(field);
+      let width = startW;
+      document.body.classList.add('pg-resizing');
+      const move = (ev: PointerEvent) => {
+        width = Math.max(min, Math.round(startW + (ev.clientX - startX)));
+        host.style.setProperty(name, `${width}px`);
+        host.style.setProperty('--pg-grid-w', `${startGrid + (width - startW)}px`);
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        document.body.classList.remove('pg-resizing');
+        host.style.removeProperty(name);
+        host.style.removeProperty('--pg-grid-w');
+        if (Math.round(width) !== Math.round(startW)) latest.current.onColumnResize?.(field, width);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    },
+    [],
+  );
+  const onColumnResizeReset = useCallback((field: string) => latest.current.onColumnResize?.(field, null), []);
+  const resizable = !!props.onColumnResize;
+
   const todayX = timeline.xOf(toKey(effectiveToday));
   const style = {
     '--pg-grid-w': `${gridWidth}px`,
@@ -1300,7 +1470,12 @@ export function PlanningGrid<R extends GridRowBase>(props: PlanningGridProps<R>)
   let body: ReactNode;
   if (visible.length) {
     body = (
-      <div ref={scrollRef} className="pg-scroll" onScroll={interactive ? onScroll : undefined}>
+      <div
+        ref={scrollRef}
+        className="pg-scroll"
+        data-grid-scroll
+        onScroll={interactive ? onScroll : undefined}
+      >
         <div className="pg-canvas">
           <GridHeader
             columns={columns}
@@ -1308,9 +1483,12 @@ export function PlanningGrid<R extends GridRowBase>(props: PlanningGridProps<R>)
             todayX={todayX}
             allCollapsed={allCollapsed}
             interactive={interactive}
+            labels={labels}
             headerActions={headerActions}
             onToggleAll={toggleAll}
             onGripDown={onGripDown}
+            onColumnResizeDown={resizable ? onColumnResizeDown : undefined}
+            onColumnResizeReset={resizable ? onColumnResizeReset : undefined}
           />
           <div
             className="pg-rows"
@@ -1347,6 +1525,7 @@ export function PlanningGrid<R extends GridRowBase>(props: PlanningGridProps<R>)
                 barEditing={barEditing}
                 ctx={ctx}
                 interactive={interactive}
+                labels={labels}
               />
             ))}
           </div>
@@ -1388,6 +1567,7 @@ export function PlanningGrid<R extends GridRowBase>(props: PlanningGridProps<R>)
           rowsByKey={rowsByKey}
           bar={bar}
           tooltip={tooltip}
+          progressLabel={labels.progress}
         />
       ) : null}
     </div>

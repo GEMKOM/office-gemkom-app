@@ -1,6 +1,6 @@
 import { Checkbox, Group, Stack, Text } from '@mantine/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { mikroComparisonQueryOptions, type MikroComparisonRow } from '@/api/warehouse/pieceCounts';
+import { mikroComparisonQueryOptions, type MikroComparisonRow } from '@/api/warehouse/pieces';
 import { formatNumber } from '@/lib/format';
 import { Weight } from '@/pages/warehouse/pieces/PiecesPage';
 import {

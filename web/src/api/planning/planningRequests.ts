@@ -142,6 +142,8 @@ export interface PlanningRequestInput {
   check_inventory?: boolean;
   items?: PlanningRequestItemInput[];
   files?: PlanningRequestFileInput[];
+  /** Sending a draft (Taslak): the backend deletes it with the create. */
+  draft_id?: number;
 }
 
 const keys = {
@@ -206,7 +208,7 @@ export function planningRequestQueryOptions(id: number | string) {
 }
 
 /** `files[i].file` / `files[i].asset_id` / `.description` / `.attach_to` (JSON), as legacy sends them. */
-function appendFiles(form: FormData, files: PlanningRequestFileInput[]) {
+export function appendFiles(form: FormData, files: PlanningRequestFileInput[]) {
   files.forEach((file, index) => {
     if (!file.file && !file.asset_id) {
       throw new Error(`File at index ${index} must have either 'file' or 'asset_id'`);
@@ -241,6 +243,7 @@ export function createPlanningRequest(input: PlanningRequestInput): Promise<Plan
     form.append('request_number', input.request_number);
   }
   append('check_inventory', input.check_inventory);
+  append('draft_id', input.draft_id);
   if (input.items && input.items.length > 0) form.append('items', JSON.stringify(input.items));
   if (input.files && input.files.length > 0) appendFiles(form, input.files);
   return apiFetch<PlanningRequest>(BASE, { method: 'POST', body: form });

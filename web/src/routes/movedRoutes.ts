@@ -49,6 +49,9 @@ export const RETIRED_ROUTES: Record<string, string> = {
   // job picked it lists every request (?status= carries over). Depo keeps
   // its own copy at /warehouse/pull-requests.
   '/manufacturing/material-tracking/pull-requests': '/manufacturing/material-tracking',
+  // Sac ve Boy Sayımı became the Sac / Boy tab of Sayım (2026-12-04): one count
+  // holds both stock-card and plate / bar lot lines.
+  '/warehouse/piece-counts': '/warehouse/counts',
 };
 
 // Sac ve Boy Stoğu split into Sac Stoğu and Boy Stoğu (the same page, one kind

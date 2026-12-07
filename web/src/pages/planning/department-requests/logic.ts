@@ -7,6 +7,7 @@ import type {
   PlanningRequestItemInput,
   SizeMode,
 } from '@/api/planning/planningRequests';
+import type { PlanningRequestDraft } from '@/api/planning/planningRequestDrafts';
 import type { Item } from '@/api/procurement/items';
 import type { StatusFamily } from '@/ui';
 import { UNIT_CHOICES } from '../../general/department-requests/list/constants';
@@ -187,6 +188,12 @@ export function itemRow(fill: Partial<ItemRow> = {}): ItemRow {
 }
 
 const str = (value: unknown) => (value === null || value === undefined ? '' : String(value));
+
+/** A new row at the end: it takes the İş Emri of the row above it, when that has one. */
+export function nextRow(rows: readonly ItemRow[]): ItemRow {
+  const jobNo = rows[rows.length - 1]?.job_no;
+  return itemRow(jobNo ? { job_no: jobNo } : {});
+}
 
 /** Legacy prefillItemsFromDepartmentRequest: department items come in several shapes. */
 export function rowsFromDepartmentRequest(request: DepartmentRequest): ItemRow[] {
@@ -387,6 +394,45 @@ export function attachmentsFromPlanningRequest(request: PlanningRequest): Attach
     for (const file of item.files ?? []) upsert(file, index);
   });
   return [...byAsset.values()];
+}
+
+// ---- drafts (Taslak) ----
+
+/** Row state that belongs to a planning request's saved lines, never to a draft's rows. */
+const LINE_ONLY_FIELDS = ['key', 'id', 'converted', 'deletable', 'inventoryLocked', 'prLocked'];
+
+/** The form's rows as a draft keeps them: as typed, half-filled rows included. */
+export function draftRows(rows: readonly ItemRow[]): Record<string, unknown>[] {
+  return rows.map((row) => {
+    const saved: Record<string, unknown> = { ...row };
+    for (const field of LINE_ONLY_FIELDS) delete saved[field];
+    return saved;
+  });
+}
+
+/** A saved draft's rows back in the form (fresh row keys). */
+export function rowsFromDraft(draft: Pick<PlanningRequestDraft, 'items'>): ItemRow[] {
+  return (draft.items ?? []).map((saved) => {
+    const fill = { ...saved } as Partial<ItemRow> & Record<string, unknown>;
+    for (const field of LINE_ONLY_FIELDS) delete fill[field];
+    return itemRow(fill);
+  });
+}
+
+/** A draft's files: assets on the draft, with the targets they were saved with. */
+export function attachmentsFromDraft(draft: Pick<PlanningRequestDraft, 'files'>): Attachment[] {
+  return (draft.files ?? [])
+    .filter((file) => file.asset_id)
+    .map((file) => ({
+      key: nextAttachmentKey++,
+      name: baseName(file.file_name),
+      size: 0,
+      isExisting: true,
+      assetId: file.asset_id ?? undefined,
+      url: file.file_url ?? undefined,
+      description: str(file.description),
+      attachTo: file.attach_to && file.attach_to.length > 0 ? [...file.attach_to] : ['request'],
+    }));
 }
 
 /** Numbers first (ascending), then strings. */
