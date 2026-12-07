@@ -118,6 +118,11 @@ export function sendBackSubmission(id: number, reason = ''): Promise<unknown> {
   return apiFetch<unknown>(`${BASE}/submissions/${id}/send-back/`, { method: 'POST', body: { reason } });
 }
 
+/** Takes an approval back: the day's time entries are removed and it returns to review. */
+export function reopenSubmission(id: number): Promise<{ submission: Submission }> {
+  return apiFetch<{ submission: Submission }>(`${BASE}/submissions/${id}/reopen/`, { method: 'POST', body: {} });
+}
+
 export function approveCleanSubmissions(payload: { date?: string; submission_ids?: number[] }): Promise<ApproveCleanResult> {
   return apiFetch<ApproveCleanResult>(`${BASE}/submissions/approve-clean/`, { method: 'POST', body: payload });
 }
