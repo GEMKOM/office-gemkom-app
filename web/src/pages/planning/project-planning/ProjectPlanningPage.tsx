@@ -60,7 +60,7 @@ import {
   PlanningGrid,
   type GridBarChange,
   type PlanningGridHandle,
-} from './grid/PlanningGrid';
+} from '@/features/plan-grid/PlanningGrid';
 import { readStored, STORAGE_KEYS, writeStored } from './model/constants';
 import { fmtKg, round2 } from './model/format';
 import type { SheetRow } from './model/rowTypes';

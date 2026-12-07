@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { theme } from '@/theme';
 import { SHEET } from './fixtures.test-data';
+import { setSheetLang } from './sheetLang';
 import { SheetGrid, type SheetGridProps } from './SheetGrid';
 
 type Props = Partial<SheetGridProps>;
@@ -29,26 +30,45 @@ function renderGrid(props: Props = {}) {
     </MantineProvider>,
   );
   const row = (key: string) => view.container.querySelector<HTMLElement>(`[data-row="${key}"]`);
-  const cell = (key: string, field: string) => row(key)!.querySelector<HTMLElement>(`[data-field="${field}"]`)!;
+  const cell = (key: string, field: string) =>
+    row(key)!.querySelector<HTMLElement>(`[data-field="${field}"]`)!;
   return { ...view, row, cell };
 }
 
 describe('SheetGrid', () => {
   it('draws the jobs, their tasks and every column', () => {
     const { row, cell } = renderGrid();
-    expect(screen.getAllByText(/^(Görev|Plan başl\.|Plan bitiş|Süre|İlerleme|Durum|Sapma|Öngörülen|Neden)$/)).toHaveLength(9);
-    expect(row('job-009-37')).toHaveAttribute('data-kind', 'group');
+    expect(
+      screen.getAllByText(
+        /^(Görev|Plan başl\.|Plan bitiş|Süre|İlerleme|Durum|Sapma|Öngörülen|Neden)$/,
+      ),
+    ).toHaveLength(9);
+    expect(row('job-009-37')).toHaveClass('pg-row-group');
     expect(cell('task:1', 'title')).toHaveTextContent('Dizayn · KAZAN');
     expect(cell('task:1', 'deviation')).toHaveTextContent('+5');
     expect(cell('task:2', 'deviation')).toHaveTextContent('+13 zincir');
     expect(cell('task:1', 'progress')).toHaveTextContent('%20 / %60');
     expect(cell('task:1', 'status')).toHaveTextContent('Devam Ediyor');
     expect(cell('task:2', 'title')).toHaveTextContent('varsayılan süre');
-    expect(row('task:2')).toHaveAttribute('data-chain', 'true');
-    expect(row('task:4')).toHaveAttribute('data-dead', 'true');
+    expect(row('task:2')).toHaveClass('ps-row-chain');
+    expect(row('task:4')).toHaveClass('pg-row-cancelled');
     expect(cell('task:4', 'progress')).toHaveTextContent('—');
-    // The termin pill after the job's projected end.
-    expect(row('job-009-37')).toHaveTextContent('+25g');
+    // The termin tag on the job row: the date and the projected end's distance.
+    expect(row('job-009-37')!.querySelector('.pg-target-tag')).toHaveTextContent('+25g');
+    // A projected overrun is a hatched tail after the plan bar, grey when only chained.
+    expect(row('task:1')!.querySelector('.pg-bar-overrun')).toHaveTextContent('+5');
+    expect(row('task:2')!.querySelector('.pg-bar-overrun')).toHaveAttribute('data-muted', 'true');
+  });
+
+  it('speaks English on an English link', () => {
+    setSheetLang('en');
+    try {
+      const { row } = renderGrid();
+      expect(screen.getByRole('button', { name: 'Collapse all' })).toBeInTheDocument();
+      expect(row('job-009-37')!.querySelector('.pg-target-tag')).toHaveTextContent('+25d');
+    } finally {
+      setSheetLang('tr');
+    }
   });
 
   it('shows only the chosen columns, Görev always', () => {
@@ -81,7 +101,11 @@ describe('SheetGrid', () => {
     expect(input).toHaveValue(20);
     fireEvent.change(input, { target: { value: '55' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ key: 'task:1' }), 'progress', '55');
+    expect(onEdit).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'task:1' }),
+      'progress',
+      '55',
+    );
 
     // A job row's Görev cell edits the job's name, not its number.
     fireEvent.click(cell('job-009-37', 'title'));
@@ -89,7 +113,11 @@ describe('SheetGrid', () => {
     expect(name).toHaveValue('Kazan Gövdesi');
     fireEvent.change(name, { target: { value: 'Yeni ad' } });
     fireEvent.blur(name);
-    expect(onEdit).toHaveBeenLastCalledWith(expect.objectContaining({ key: 'job-009-37' }), 'job_title', 'Yeni ad');
+    expect(onEdit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ key: 'job-009-37' }),
+      'job_title',
+      'Yeni ad',
+    );
   });
 
   it('cancels on Escape and refuses a date that does not exist', () => {
@@ -119,8 +147,12 @@ describe('SheetGrid', () => {
   it('marks an edited cell and shows the edited value', () => {
     const { cell } = renderGrid({ onEdit: vi.fn(), overrides: { 'task:1': { deviation: -2 } } });
     expect(cell('task:1', 'deviation')).toHaveTextContent('−2');
-    expect(cell('task:1', 'deviation').querySelector('[title="Bu bağlantıda değiştirildi"]')).not.toBeNull();
-    expect(cell('task:1', 'progress').querySelector('[title="Bu bağlantıda değiştirildi"]')).toBeNull();
+    expect(
+      cell('task:1', 'deviation').querySelector('[title="Bu bağlantıda değiştirildi"]'),
+    ).not.toBeNull();
+    expect(
+      cell('task:1', 'progress').querySelector('[title="Bu bağlantıda değiştirildi"]'),
+    ).toBeNull();
   });
 
   it('picks a status from the list and keeps an unlisted current one', () => {

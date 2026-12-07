@@ -596,6 +596,56 @@ path.pg-link-broken {
   );
 }
 
+/* The forecast past the plan (GridBar.overrun): a hatched tail from the bar's
+   end to the projected end. Red = the row's own loss; muted (grey) = only
+   inherited from the step before it. Thinner than the bar, so the plan still
+   reads as the commitment and the tail as the risk. */
+.pg-bar-overrun {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  height: calc(var(--pg-row-h) - 16px);
+  min-height: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 4px;
+  overflow: hidden;
+  border: 1px solid #f1bdbd;
+  border-left: 0;
+  border-radius: 0 4px 4px 0;
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(201, 42, 42, 0.26) 0 4px,
+    rgba(201, 42, 42, 0.08) 4px 8px
+  );
+  color: #a31d1d;
+  font-family: var(--gk-font-mono, 'IBM Plex Mono', monospace);
+  font-size: 0.62rem;
+  font-weight: 600;
+  white-space: nowrap;
+  z-index: 1;
+}
+
+.pg-bar-overrun[data-muted] {
+  border-color: #d3d7dc;
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(138, 146, 155, 0.3) 0 4px,
+    rgba(138, 146, 155, 0.1) 4px 8px
+  );
+  color: #4a525b;
+}
+
+.pg-row-group .pg-bar-overrun {
+  height: 8px;
+  min-height: 0;
+}
+
+.pg-row-group .pg-bar-overrun span {
+  display: none;
+}
+
 /* Progress: a deeper shade of the bar's own colour, so state and progress
    stay on separate channels and an overdue bar never reads as 0%. */
 .pg-bar-fill {
