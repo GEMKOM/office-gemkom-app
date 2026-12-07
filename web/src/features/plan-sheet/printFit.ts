@@ -49,6 +49,8 @@ export interface PrintLayout {
   hostWidth: number;
   /** CSS zoom for the whole page; 1 = none. */
   scale: number;
+  /** One page as wide as the chart (the offer plan's full-page PDF), not A4. */
+  full?: boolean;
 }
 
 /** The print geometry for these visible rows and this frozen-table width. */

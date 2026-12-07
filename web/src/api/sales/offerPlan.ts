@@ -2,8 +2,11 @@ import { queryOptions } from '@tanstack/react-query';
 import type {
   OfferPlanData,
   OfferPlanInput,
+  OfferPlanLinkField,
+  OfferPlanDateMode,
   OfferPlanLang,
   OfferPlanLink,
+  OfferPlanView,
   SharedOfferPlan,
 } from '@/features/offer-plan/types';
 import { backendBase } from '@/lib/backend';
@@ -37,11 +40,23 @@ export const offerPlanLinksQueryOptions = (offerId: number) =>
 
 export function issueOfferPlanLink(
   offerId: number,
-  { days, language }: { days: number; language: OfferPlanLang },
+  {
+    days,
+    language,
+    hidden = [],
+    dates = 'day',
+    view = 'gantt',
+  }: {
+    days: number;
+    language: OfferPlanLang;
+    hidden?: OfferPlanLinkField[];
+    dates?: OfferPlanDateMode;
+    view?: OfferPlanView;
+  },
 ): Promise<OfferPlanLink> {
   return apiFetch<OfferPlanLink>(`${planPath(offerId)}share/`, {
     method: 'POST',
-    body: { expires_in_days: days, language },
+    body: { expires_in_days: days, language, hidden, dates, view },
   });
 }
 

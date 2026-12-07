@@ -193,3 +193,30 @@ describe('OfferPlanGrid', () => {
     });
   });
 });
+
+describe('OfferPlanGrid on a week-only link', () => {
+  it('writes dates as calendar weeks, lengths in weeks, and drops excluded columns', () => {
+    const { container } = render(
+      <MantineProvider theme={theme}>
+        <OfferPlanGrid
+          tasks={PLAN}
+          zoom="week"
+          collapsed={new Set()}
+          onCollapsedChange={() => {}}
+          lang="en"
+          dateMode="week"
+          excludeFields={['responsible', 'end']}
+          hostWidth={1800}
+        />
+      </MantineProvider>,
+    );
+    const text = container.textContent ?? '';
+    expect(text).toContain("W1 '27");
+    expect(text).toContain("W2 '27");
+    expect(text).toContain('Weeks');
+    expect(text).not.toContain('04.01.2027');
+    expect(text).not.toContain('Owner');
+    expect(text).not.toContain('GEMKOM');
+    expect(screen.queryByText('End')).toBeNull();
+  });
+});

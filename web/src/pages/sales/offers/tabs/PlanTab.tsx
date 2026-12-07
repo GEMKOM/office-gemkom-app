@@ -1,7 +1,9 @@
 import {
   Button,
   Center,
+  Checkbox,
   Loader,
+  Popover,
   SegmentedControl,
   Select,
   Textarea,
@@ -24,8 +26,12 @@ import { addTask, planProblem } from '@/features/offer-plan/planRows';
 import type {
   OfferPlanData,
   OfferPlanInput,
+  OfferPlanDateMode,
   OfferPlanKind,
   OfferPlanLang,
+  OfferPlanLink,
+  OfferPlanLinkField,
+  OfferPlanView,
 } from '@/features/offer-plan/types';
 import { ZOOM_UNITS, ZOOMS, type ZoomUnit } from '@/features/plan-sheet/timeline';
 import { createWorkdayCalendar } from '@/features/plan-sheet/workdays';
@@ -34,6 +40,70 @@ import { TabFooter, type TabProps } from '../OfferModal';
 import css from './PlanTab.module.css';
 
 const LINK_DAYS = ['7', '14', '30', '60', '90'];
+
+/** What a customer link can show; unticked fields never leave the server. */
+const LINK_FIELDS: { field: OfferPlanLinkField; label: string }[] = [
+  { field: 'start', label: 'Başlangıç' },
+  { field: 'end', label: 'Bitiş' },
+  { field: 'duration', label: 'Süre' },
+  { field: 'responsible', label: 'Sorumlu' },
+  { field: 'note', label: 'Satır açıklamaları' },
+  { field: 'notes', label: 'Müşteriye not' },
+];
+
+interface LinkChoice {
+  days: string;
+  hidden: OfferPlanLinkField[];
+  dates: OfferPlanDateMode;
+  view: OfferPlanView;
+}
+
+const LINK_CHOICE_KEY = 'gk.offerPlan.linkOptions';
+const DEFAULT_CHOICE: LinkChoice = { days: '14', hidden: [], dates: 'day', view: 'gantt' };
+
+/** The last link's options, so the next one starts from them. */
+function readLinkChoice(): LinkChoice {
+  try {
+    const raw = JSON.parse(
+      localStorage.getItem(LINK_CHOICE_KEY) ?? 'null',
+    ) as Partial<LinkChoice> | null;
+    if (!raw || typeof raw !== 'object') return DEFAULT_CHOICE;
+    return {
+      days: LINK_DAYS.includes(String(raw.days)) ? String(raw.days) : DEFAULT_CHOICE.days,
+      hidden: Array.isArray(raw.hidden)
+        ? LINK_FIELDS.map((f) => f.field).filter((f) => raw.hidden!.includes(f))
+        : [],
+      dates: raw.dates === 'week' ? 'week' : 'day',
+      view: raw.view === 'table' ? 'table' : 'gantt',
+    };
+  } catch {
+    return DEFAULT_CHOICE;
+  }
+}
+
+function writeLinkChoice(choice: LinkChoice) {
+  try {
+    localStorage.setItem(LINK_CHOICE_KEY, JSON.stringify(choice));
+  } catch {
+    // Private mode or full storage: the choice is just not remembered.
+  }
+}
+
+/** One line on what a link shows: "Hafta · gizli: Sorumlu, Not". */
+function linkSummary(link: OfferPlanLink): string {
+  const parts = [link.options.language === 'en' ? 'EN' : 'TR'];
+  if (link.options.view === 'table') parts.push('yalnız tablo');
+  if (link.options.dates === 'week') parts.push('yalnız hafta');
+  const hidden = link.options.hidden ?? [];
+  if (hidden.length) {
+    parts.push(
+      `gizli: ${LINK_FIELDS.filter((f) => hidden.includes(f.field))
+        .map((f) => f.label)
+        .join(', ')}`,
+    );
+  }
+  return parts.join(' · ');
+}
 
 function inputOf(data: OfferPlanData): OfferPlanInput {
   return { title: data.title, notes: data.notes, language: data.language, tasks: data.tasks };
@@ -271,7 +341,7 @@ function PlanEditor({ offerId, data }: { offerId: number; data: OfferPlanData })
   );
 }
 
-function LinksPanel({
+export function LinksPanel({
   offerId,
   planSaved,
   dirty,
@@ -284,13 +354,29 @@ function LinksPanel({
 }) {
   const queryClient = useQueryClient();
   const links = useQuery(offerPlanLinksQueryOptions(offerId));
-  const [days, setDays] = useState('14');
+  const [choice, setChoice] = useState<LinkChoice>(readLinkChoice);
+  const [open, setOpen] = useState(false);
+  const shown = (field: OfferPlanLinkField) => !choice.hidden.includes(field);
+  const toggle = (field: OfferPlanLinkField, on: boolean) =>
+    setChoice((c) => ({
+      ...c,
+      hidden: on ? c.hidden.filter((f) => f !== field) : [...c.hidden, field],
+    }));
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: offerPlanLinksQueryOptions(offerId).queryKey });
 
   const issue = useMutation({
-    mutationFn: () => issueOfferPlanLink(offerId, { days: Number(days), language }),
+    mutationFn: () =>
+      issueOfferPlanLink(offerId, {
+        days: Number(choice.days),
+        language,
+        hidden: choice.hidden,
+        dates: choice.dates,
+        view: choice.view,
+      }),
     onSuccess: async (link) => {
+      writeLinkChoice(choice);
+      setOpen(false);
       void refresh();
       try {
         await navigator.clipboard.writeText(offerPlanShareUrl(link.token));
@@ -326,25 +412,96 @@ function LinksPanel({
         <span className={css.fieldLabel}>
           <FaIcon icon="fas fa-link" /> Müşteri bağlantısı
         </span>
-        <Select
-          size="xs"
-          className={css.daysSelect}
-          aria-label="Geçerlilik"
-          value={days}
-          onChange={(value) => value && setDays(value)}
-          data={LINK_DAYS.map((d) => ({ value: d, label: `${d} gün geçerli` }))}
-          allowDeselect={false}
-        />
-        <Button
-          size="xs"
-          leftSection={<FaIcon icon="fas fa-share-nodes" />}
-          disabled={!planSaved || dirty}
-          title={dirty || !planSaved ? 'Önce planı kaydedin' : undefined}
-          loading={issue.isPending}
-          onClick={() => issue.mutate()}
+        <Popover
+          opened={open}
+          onChange={setOpen}
+          position="bottom-end"
+          shadow="md"
+          width={300}
+          withinPortal
+          trapFocus
         >
-          Bağlantı oluştur
-        </Button>
+          <Popover.Target>
+            <Button
+              size="xs"
+              leftSection={<FaIcon icon="fas fa-share-nodes" />}
+              disabled={!planSaved || dirty}
+              title={dirty || !planSaved ? 'Önce planı kaydedin' : undefined}
+              onClick={() => setOpen((o) => !o)}
+            >
+              Bağlantı oluştur
+            </Button>
+          </Popover.Target>
+          <Popover.Dropdown>
+            <div className={css.linkForm}>
+              <div>
+                <span className={css.fieldLabel}>Görünüm</span>
+                <SegmentedControl
+                  size="xs"
+                  fullWidth
+                  value={choice.view}
+                  onChange={(value) => setChoice((c) => ({ ...c, view: value as OfferPlanView }))}
+                  data={[
+                    { value: 'gantt', label: 'Tablo + Gantt' },
+                    { value: 'table', label: 'Yalnız tablo' },
+                  ]}
+                />
+              </div>
+              <div>
+                <span className={css.fieldLabel}>Müşterinin göreceği alanlar</span>
+                <div className={css.linkFields}>
+                  {LINK_FIELDS.map((f) => (
+                    <Checkbox
+                      key={f.field}
+                      size="xs"
+                      label={f.label}
+                      checked={shown(f.field)}
+                      onChange={(e) => toggle(f.field, e.currentTarget.checked)}
+                    />
+                  ))}
+                </div>
+              </div>
+              <div>
+                <span className={css.fieldLabel}>Tarihler</span>
+                <SegmentedControl
+                  size="xs"
+                  fullWidth
+                  value={choice.dates}
+                  onChange={(value) =>
+                    setChoice((c) => ({ ...c, dates: value as OfferPlanDateMode }))
+                  }
+                  data={[
+                    { value: 'day', label: 'Gün (12.05.2027)' },
+                    { value: 'week', label: "Hafta (H20 '27)" },
+                  ]}
+                />
+                <p className={css.linkFormHint}>
+                  {choice.dates === 'week'
+                    ? 'Müşteri yalnız takvim haftasını görür; gün bilgisi bağlantıya hiç gönderilmez.'
+                    : 'Müşteri başlangıç ve bitişi gün olarak görür.'}
+                </p>
+              </div>
+              <Select
+                size="xs"
+                label="Geçerlilik"
+                value={choice.days}
+                onChange={(value) => value && setChoice((c) => ({ ...c, days: value }))}
+                data={LINK_DAYS.map((d) => ({ value: d, label: `${d} gün` }))}
+                allowDeselect={false}
+                comboboxProps={{ withinPortal: false }}
+              />
+              <Button
+                size="xs"
+                fullWidth
+                leftSection={<FaIcon icon="fas fa-link" />}
+                loading={issue.isPending}
+                onClick={() => issue.mutate()}
+              >
+                Oluştur ve kopyala
+              </Button>
+            </div>
+          </Popover.Dropdown>
+        </Popover>
       </div>
       <p className={css.linksHint}>
         Müşteri girişsiz açar; fiyat görmez, planı görüntüler ve PDF alır. Bağlantı her zaman
@@ -355,7 +512,7 @@ function LinksPanel({
           {links.data.map((link) => (
             <li key={link.token}>
               <span className={css.linkMeta}>
-                {link.options.language === 'en' ? 'EN' : 'TR'} · {fmtDateTime(link.created_at)} ·{' '}
+                {linkSummary(link)} · {fmtDateTime(link.created_at)} ·{' '}
                 {new Date(link.expires_at).toLocaleDateString('tr-TR')} tarihine kadar ·{' '}
                 {link.view_count} görüntülenme
               </span>

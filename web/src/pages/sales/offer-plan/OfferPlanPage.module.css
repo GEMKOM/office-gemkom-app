@@ -298,6 +298,22 @@
   .printHide {
     display: none !important;
   }
+  /* The full-page PDF: the page is sized to the plan (see setPageSize). */
+  .page[data-paper='full'] .inner {
+    max-width: none;
+    padding: 24px;
+  }
+  .page[data-paper='full'] .sheet {
+    break-inside: auto;
+  }
+  /* The chart runs wide; the text around it stays at reading width. */
+  .page[data-paper='full'] .brand,
+  .page[data-paper='full'] .hero,
+  .page[data-paper='full'] .tools,
+  .page[data-paper='full'] .note,
+  .page[data-paper='full'] .foot {
+    max-width: 1600px;
+  }
   .hero,
   .sheet,
   .note {

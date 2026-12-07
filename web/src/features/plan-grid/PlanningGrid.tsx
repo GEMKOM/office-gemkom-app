@@ -111,6 +111,9 @@ export interface GridBar {
   title?: string;
   /** Printed just past the bar's right edge (dd.mm). */
   endDate?: string | null;
+  /** Written instead of dd.mm (e.g. a calendar week), with its hover text. */
+  endText?: string;
+  endTitle?: string;
   hideEndLabel?: boolean;
   /** Bar colour; by default from `state` (see STATE_TONES). */
   tone?: GanttTone;
@@ -618,9 +621,9 @@ function BarLane({
         <div
           className="pg-bar-end"
           style={{ left: barEnd }}
-          title={`${labels.end}: ${formatDMY(bar.endDate)}`}
+          title={`${labels.end}: ${bar.endTitle ?? formatDMY(bar.endDate)}`}
         >
-          {shortDMY(bar.endDate)}
+          {bar.endText ?? shortDMY(bar.endDate)}
         </div>
       ) : null}
     </div>
