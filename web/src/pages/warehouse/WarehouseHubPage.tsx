@@ -18,6 +18,7 @@ const TRANSFERS = '/warehouse/transfers';
 const COUNTS = '/warehouse/counts';
 const WEIGHT_REDUCTION = '/warehouse/weight-reduction';
 const FASON = '/warehouse/fason';
+const ACCOUNTING_EXPORT = '/warehouse/accounting-export';
 
 /**
  * Depo in the menu's four groups: Stoklar, Giriş / Çıkış, Sayım and Raporlar.
@@ -93,11 +94,13 @@ export function WarehouseHubPage() {
     },
     {
       title: 'Raporlar',
-      description: 'Biten CNC kesimleri: kullanılan sac, dönen fire saclar ve fire; Mikro dosyası.',
+      description:
+        'Biten CNC kesimleri: kullanılan sac, dönen fire saclar ve fire; hakediş ve boya düşüşleri. Mikro dosyaları.',
       icon: 'fas fa-chart-bar',
       iconColor: 'orange',
       features: [
         { label: 'Ağırlık Düşüşü', icon: 'fas fa-weight-hanging', link: WEIGHT_REDUCTION },
+        { label: 'Hakediş ve Boya Düşüşleri', icon: 'fas fa-file-excel', link: ACCOUNTING_EXPORT },
       ],
     },
   ];
