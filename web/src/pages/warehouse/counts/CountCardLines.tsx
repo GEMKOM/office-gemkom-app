@@ -2,6 +2,7 @@ import {
   ActionIcon,
   Button,
   Group,
+  NumberInput,
   Paper,
   SimpleGrid,
   Stack,
@@ -10,7 +11,7 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { cardFromSearch, itemKeys, searchCountCards } from '@/api/procurement/items';
 import {
   countErrorMessage,
@@ -44,7 +45,82 @@ const EMPTY: StockCountLine[] = [];
 const countedText = (line: StockCountLine) =>
   line.counted_quantity === null ? '' : String(toNumber(line.counted_quantity));
 
-/** "Kart ekle": a stock card the prefill did not bring (and its job in İş Emri). */
+/**
+ * A shelf's counter: the stock code found there and how many, added on Ekle or
+ * Enter (the code search keeps focus for the next card). Blind: no system
+ * quantity anywhere.
+ */
+function ShelfEntryPanel({
+  locationLabel,
+  submitting,
+  onAdd,
+}: {
+  locationLabel: string;
+  submitting: boolean;
+  onAdd: (item: number, code: string, counted: string) => Promise<boolean>;
+}) {
+  const [code, setCode] = useState<string | null>(null);
+  const [quantity, setQuantity] = useState<string | number>('');
+  const quantityRef = useRef<HTMLInputElement>(null);
+  const add = async () => {
+    const card = code ? cardFromSearch(code) : undefined;
+    if (!card) return notify.warning('Stok kodu seçin');
+    if (quantity === '' || Number(quantity) < 0) return notify.warning('Sayılan miktarı girin');
+    if (await onAdd(card.id, card.code, String(quantity))) {
+      setCode(null);
+      setQuantity('');
+    }
+  };
+  return (
+    <Paper withBorder p="sm">
+      <Text size="sm" fw={600} mb={6}>
+        {locationLabel} rafında bulunanlar
+      </Text>
+      <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
+        <SelectRemote
+          label="Stok kodu"
+          placeholder="Kod veya ad ile ara…"
+          minSearchLength={2}
+          queryKey={itemKeys.search}
+          search={searchCountCards}
+          value={code}
+          onChange={(value) => {
+            setCode(value);
+            // Straight on to the quantity once a card is picked.
+            if (value) setTimeout(() => quantityRef.current?.focus(), 0);
+          }}
+        />
+        <NumberInput
+          ref={quantityRef}
+          label="Sayılan"
+          min={0}
+          decimalScale={3}
+          hideControls
+          value={quantity}
+          onChange={setQuantity}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void add();
+            }
+          }}
+        />
+        <Group gap="xs" align="flex-end">
+          <Button
+            leftSection={<FaIcon icon="fas fa-plus" />}
+            disabled={!code}
+            loading={submitting}
+            onClick={() => void add()}
+          >
+            Ekle
+          </Button>
+        </Group>
+      </SimpleGrid>
+    </Paper>
+  );
+}
+
+/** "Kart ekle" (İş Emri): a stock card the prefill did not bring, and its job. */
 function AddCardPanel({
   perJob,
   submitting,
@@ -97,22 +173,26 @@ function AddCardPanel({
   );
 }
 
-/** Stok Kartları tab: the card lines of one count. */
+/**
+ * The card lines of one count: of one shelf (Hammadde, `location`), or all of
+ * them by job (İş Emri).
+ */
 export function CountCardLines({
   countId,
-  family,
+  location,
+  locationLabel,
   mode,
-  selectedIds,
-  onSelect,
 }: {
   countId: number;
-  /** One family's lines (that family's computer); none = every family. */
-  family?: string;
+  /** Hammadde: one shelf's lines (its counter adds what is there); 'none' = the lines on no shelf. */
+  location?: number | 'none';
+  /** The shelf's name, for the entry panel. */
+  locationLabel?: string;
   mode: CountMode;
-  /** Review: the lines picked for a recount. */
-  selectedIds: string[];
-  onSelect: (ids: string[]) => void;
 }) {
+  const byShelf = location !== undefined;
+  // On a shelf the system side is the card's whole balance, not the shelf's: see Kontrol.
+  const view: CountMode = byShelf ? { ...mode, showsSystem: false } : mode;
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [filters, setFilters] = useState<LineFilters>(NO_FILTERS);
@@ -120,8 +200,8 @@ export function CountCardLines({
     ...stockCountLinesQueryOptions(countId, {
       page,
       page_size: pageSize,
-      ...(family ? { family } : {}),
-      ...filterParams(filters, mode),
+      ...(byShelf ? { location } : {}),
+      ...filterParams(filters, view),
     }),
     placeholderData: keepPreviousData,
   });
@@ -132,8 +212,9 @@ export function CountCardLines({
 
   const saveCounted = async (line: StockCountLine, value: string | null) => {
     try {
+      // The line is (item, job, shelf): its shelf goes along, or another line would be made.
       await setLines.mutateAsync([
-        { item: line.item, job_no: line.job_no, counted_quantity: value },
+        { item: line.item, job_no: line.job_no, location: line.location, counted_quantity: value },
       ]);
     } catch (error) {
       notify.error(countErrorMessage(error, 'Sayılan miktar kaydedilemedi'));
@@ -153,22 +234,38 @@ export function CountCardLines({
     }
   };
 
+  const addOnShelf = async (item: number, code: string, counted: string) => {
+    if (typeof location !== 'number') return false;
+    try {
+      await setLines.mutateAsync([{ item, location, counted_quantity: counted }]);
+      notify.success(`${code} eklendi`);
+      return true;
+    } catch (error) {
+      notify.error(countErrorMessage(error, 'Kart eklenemedi'));
+      return false;
+    }
+  };
+
   const lineLabel = (row: StockCountLine) =>
     `${row.item_code}${row.job_no ? ` ${row.job_no}` : ''}`;
 
   const columns: DataTableColumn<StockCountLine>[] = [
-    {
-      key: 'location_code',
-      header: 'Konum',
-      render: (row) => <span style={mono}>{row.location_code || '–'}</span>,
-    },
+    ...(byShelf
+      ? []
+      : [
+          {
+            key: 'location_code',
+            header: 'Konum',
+            render: (row: StockCountLine) => <span style={mono}>{row.location_code || '–'}</span>,
+          } satisfies DataTableColumn<StockCountLine>,
+        ]),
     {
       key: 'item_code',
       header: 'Kod',
       render: (row) => (
         <Group gap={6} wrap="nowrap">
           <span style={mono}>{row.item_code}</span>
-          {row.recount && !mode.showsSystem ? <RecountBadge /> : null}
+          {row.recount && !view.showsSystem ? <RecountBadge /> : null}
         </Group>
       ),
     },
@@ -188,7 +285,7 @@ export function CountCardLines({
         ]
       : []),
     { key: 'item_unit', header: 'Birim' },
-    ...(mode.showsSystem
+    ...(view.showsSystem
       ? [
           {
             key: 'system_quantity',
@@ -216,7 +313,7 @@ export function CountCardLines({
           formatQuantity(row.counted_quantity)
         ),
     },
-    ...(mode.showsSystem
+    ...(view.showsSystem
       ? [
           {
             key: 'difference',
@@ -231,7 +328,7 @@ export function CountCardLines({
           } satisfies DataTableColumn<StockCountLine>,
         ]
       : []),
-    ...(mode.posted
+    ...(mode.posted && view.showsSystem
       ? [
           {
             key: 'result',
@@ -273,16 +370,23 @@ export function CountCardLines({
 
   return (
     <Stack gap="md">
-      {mode.counting ? (
+      {mode.counting && typeof location === 'number' ? (
+        <ShelfEntryPanel
+          locationLabel={locationLabel ?? ''}
+          submitting={setLines.isPending}
+          onAdd={addOnShelf}
+        />
+      ) : null}
+      {mode.counting && !byShelf ? (
         <AddCardPanel perJob={mode.perJob} submitting={setLines.isPending} onAdd={addCard} />
       ) : null}
       <DataTable
-        columnsKey="stock-count-lines"
-        title="Stok Kartları"
+        columnsKey={byShelf ? 'stock-count-shelf-lines' : 'stock-count-lines'}
+        title={byShelf ? `${locationLabel ?? ''} satırları` : 'Stok Kartları'}
         icon="fas fa-list"
         filters={
           <LineFilterBar
-            mode={mode}
+            mode={view}
             value={filters}
             placeholder="Kod, ad veya iş no ara…"
             onChange={(next) => {
@@ -295,7 +399,6 @@ export function CountCardLines({
         columns={columns}
         getRowId={(row) => String(row.id)}
         loading={lines.isFetching}
-        selection={mode.reviewing ? { selectedIds, onChange: onSelect } : undefined}
         pagination={{
           page,
           pageSize,
@@ -304,9 +407,13 @@ export function CountCardLines({
           onPageSizeChange: setPageSize,
         }}
         emptyMessage={
-          mode.counting
-            ? 'Satır yok: kart ekleyin ya da bakiyelerden doldurun'
-            : 'Bu sayımda kart satırı yok'
+          byShelf
+            ? mode.counting && location !== 'none'
+              ? 'Bu rafta henüz satır yok: bulduğunuz stok kodlarını ekleyin'
+              : 'Satır yok'
+            : mode.counting
+              ? 'Satır yok: kart ekleyin ya da bakiyelerden doldurun'
+              : 'Bu sayımda kart satırı yok'
         }
       />
     </Stack>

@@ -1,6 +1,6 @@
-import { Button, MultiSelect, Select, Stack, Text, TextInput, Textarea } from '@mantine/core';
+import { Button, Checkbox, Select, Stack, Text, TextInput, Textarea } from '@mantine/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { WAREHOUSE_LABELS, type WarehouseCode } from '@/api/procurement/stock';
 import {
   countErrorMessage,
@@ -9,11 +9,6 @@ import {
   useCountMutation,
   type StockCount,
 } from '@/api/warehouse/counts';
-import {
-  locationOptionsQueryOptions,
-  type LocationInventory,
-  type StockLocation,
-} from '@/api/warehouse/locations';
 import { formatDate, formatDateTime } from '@/lib/format';
 import {
   DataTable,
@@ -27,7 +22,14 @@ import {
   type DataTableColumn,
   type FilterConfig,
 } from '@/ui';
-import { canWriteCounts, locationsText, STATUS_COLOR, STATUS_OPTIONS } from './countShared';
+import {
+  canWriteCounts,
+  PARTIAL_TEXT,
+  scopeText,
+  STATUS_COLOR,
+  STATUS_OPTIONS,
+  ZERO_UNCOUNTED_TEXT,
+} from './countShared';
 import { StockCountDetail } from './StockCountDetail';
 
 const PAGE_SIZE = 20;
@@ -73,7 +75,7 @@ const columns: DataTableColumn<StockCount>[] = [
     ),
   },
   { key: 'warehouse_name', header: 'Depo' },
-  { key: 'locations', header: 'Konumlar', render: (row) => locationsText(row) },
+  { key: 'zero_uncounted', header: 'Kapsam', render: (row) => scopeText(row) },
   { key: 'counted_on', header: 'Sayım Tarihi', render: (row) => formatDate(row.counted_on) },
   {
     key: 'status',
@@ -115,17 +117,6 @@ const columns: DataTableColumn<StockCount>[] = [
 
 const EMPTY: StockCount[] = [];
 
-/**
- * The shelves a warehouse's stock sits on: Hammadde holds cards and lots,
- * İş Emri only lots carry a location (its card balances have none).
- */
-function locationsFor(all: StockLocation[], warehouse: WarehouseCode | null): StockLocation[] {
-  const inventories: LocationInventory[] | null = warehouse === 'IS_EMRI' ? ['plate', 'boy'] : null;
-  return all.filter(
-    (l) => l.is_active && (!inventories || l.inventories.some((i) => inventories.includes(i))),
-  );
-}
-
 function NewCountModal({
   onClose,
   onCreated,
@@ -136,16 +127,7 @@ function NewCountModal({
   const [warehouse, setWarehouse] = useState<WarehouseCode | null>('HAMMADDE');
   const [countedOn, setCountedOn] = useState(() => new Date().toISOString().slice(0, 10));
   const [note, setNote] = useState('');
-  const [locationIds, setLocationIds] = useState<string[]>([]);
-  const locations = useQuery(locationOptionsQueryOptions('all'));
-  const locationOptions = useMemo(
-    () =>
-      locationsFor(locations.data ?? [], warehouse).map((l) => ({
-        value: String(l.id),
-        label: l.name ? `${l.code} · ${l.name}` : l.code,
-      })),
-    [locations.data, warehouse],
-  );
+  const [zeroUncounted, setZeroUncounted] = useState(true);
   const create = useCountMutation(createStockCount);
 
   const save = async () => {
@@ -155,7 +137,7 @@ function NewCountModal({
         warehouse_code: warehouse,
         counted_on: countedOn,
         note,
-        location_ids: locationIds.map(Number),
+        zero_uncounted: zeroUncounted,
       });
       notify.success(`${count.number} oluşturuldu`);
       onCreated(count);
@@ -184,27 +166,18 @@ function NewCountModal({
           allowDeselect={false}
           data={WAREHOUSE_OPTIONS}
           value={warehouse}
-          onChange={(value) => {
-            setWarehouse(value as WarehouseCode | null);
-            // A shelf of the other warehouse's inventories does not carry over.
-            const next = new Set(
-              locationsFor(locations.data ?? [], value as WarehouseCode | null).map((l) =>
-                String(l.id),
-              ),
-            );
-            setLocationIds((ids) => ids.filter((id) => next.has(id)));
-          }}
-          description="İş Emri sayımında her satır kendi iş numarasıyla sayılır"
+          onChange={(value) => setWarehouse(value as WarehouseCode | null)}
+          description={
+            warehouse === 'IS_EMRI'
+              ? 'İş Emri sayımında her satır kendi iş numarasıyla sayılır'
+              : 'Kartlar raf raf, saclar Sac föyüyle, boylar Boy föyüyle sayılır'
+          }
         />
-        <MultiSelect
-          label="Konumlar"
-          placeholder={locationIds.length ? undefined : 'Boş: tüm depo'}
-          searchable
-          clearable
-          data={locationOptions}
-          value={locationIds}
-          onChange={setLocationIds}
-          description="Sayılacak raflar; Bakiyelerden Doldur bu konumlardaki stoğu getirir"
+        <Checkbox
+          label="Tam sayım"
+          description={zeroUncounted ? ZERO_UNCOUNTED_TEXT : PARTIAL_TEXT}
+          checked={zeroUncounted}
+          onChange={(e) => setZeroUncounted(e.currentTarget.checked)}
         />
         <TextInput
           type="date"
@@ -247,7 +220,7 @@ export function StockCountsPage() {
     <>
       <PageHeader
         title="Sayım"
-        subtitle="Kartlar ve sac / boy lotları kör sayılır, onaylanınca farklar stoğa düzeltme olarak yansır"
+        subtitle="Kartlar raf raf, saclar ve boylar föyle kör sayılır; onaylanınca farklar stoğa düzeltme olarak yansır"
         icon="clipboard-check"
         backTo="/warehouse"
         actions={

@@ -14,7 +14,7 @@ import { hasPerm, isAdmin } from '@/auth/authService';
 import { formatDateTime, formatQuantity, toNumber } from '@/lib/format';
 import { confirm, notify, StatusBadge, type StatusFamily } from '@/ui';
 
-// What the count detail's two tabs (Stok Kartları, Sac / Boy) share.
+// What the count detail's tabs (Kartlar, Sac, Boy, Kontrol) share.
 
 export const STATUS_COLOR: Record<string, StatusFamily> = {
   draft: 'yellow',
@@ -32,7 +32,33 @@ export const STATUS_OPTIONS = [
 
 export const mono = { fontFamily: 'var(--gk-font-mono)' };
 
-/** Who may count (the backend checks the same: access_warehouse, staff, superuser). */
+/** Kontrol: a row's status against the system. */
+export const REVIEW_STATUS_LABELS: Record<string, string> = {
+  ok: 'Uygun',
+  differs: 'Farklı',
+  missing: 'Sayılmadı',
+  new: 'Yeni',
+  changed: 'Düzeltilecek',
+  uncounted: 'Sayılmadı (boş)',
+};
+
+const REVIEW_STATUS_COLOR: Record<string, StatusFamily> = {
+  ok: 'green',
+  differs: 'red',
+  missing: 'orange',
+  new: 'blue',
+  changed: 'purple',
+  uncounted: 'grey',
+};
+
+export function ReviewStatusBadge({ status }: { status: string }) {
+  return (
+    <StatusBadge color={REVIEW_STATUS_COLOR[status] ?? 'grey'}>
+      {REVIEW_STATUS_LABELS[status] ?? status}
+    </StatusBadge>
+  );
+}
+
 /**
  * Satırı kaldır, after a confirm: a line removed by mistake loses what was
  * counted on it (and who counted it). Returns whether it was removed.
@@ -64,6 +90,7 @@ export async function confirmRemoveLine(
   }
 }
 
+/** Who may count (the backend checks the same: access_warehouse, staff, superuser). */
 export function canWriteCounts(): boolean {
   return isAdmin() || hasPerm('access_warehouse');
 }
@@ -90,9 +117,22 @@ export function countMode(count: StockCount | undefined): CountMode {
   };
 }
 
-/** "R-01, R-02" or "Tüm depo". */
-export function locationsText(count: Pick<StockCount, 'locations'>): string {
-  return count.locations.length ? count.locations.map((l) => l.code).join(', ') : 'Tüm depo';
+/** "Tam sayım" (stock nobody counted is booked to 0) or "Kısmi sayım". */
+export function scopeText(count: Pick<StockCount, 'zero_uncounted'>): string {
+  return count.zero_uncounted ? 'Tam sayım' : 'Kısmi sayım';
+}
+
+export const ZERO_UNCOUNTED_TEXT =
+  'Tam sayım: sayılmayan stok işlendiğinde sıfırlanır (kesime / talebe ayrılan parçalar hariç).';
+
+export const PARTIAL_TEXT =
+  'Kısmi sayım: yalnız sayılan stok düzeltilir, sayılmayan olduğu gibi kalır.';
+
+/** The location's code, "Konumsuz" for the lines on no location. */
+export function progressLabel(p: { id: number | null; code: string | null; name: string }) {
+  if (p.id === null) return 'Konumsuz';
+  const code = p.code ?? `#${p.id}`;
+  return p.name ? `${code} · ${p.name}` : code;
 }
 
 /** A signed difference, red below zero and green above. */

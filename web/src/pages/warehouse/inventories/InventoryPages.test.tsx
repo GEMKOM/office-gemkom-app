@@ -26,6 +26,11 @@ const BOLT = {
   warehouse_code: 'HAMMADDE',
   job_no: '',
   quantity: '20.000',
+  // Counted on two shelves: the main one and an extra one.
+  location: 4,
+  location_code: 'R-01',
+  location_name: 'Raf 1',
+  extra_location_codes: ['R-02'],
   updated_at: '',
 };
 
@@ -309,6 +314,8 @@ it('Hammadde: puts a card and a plate on a location for both; filters by Konum',
     { route: '/warehouse/raw-materials?location=2' },
   );
   expect(await screen.findByText('CİVATA M12x40')).toBeInTheDocument();
+  // A card on two shelves shows both.
+  expect(screen.getByText('CİVATA M12x40').closest('tr')!).toHaveTextContent('R-01, R-02');
   // The Konum filter asks both lists for the location's rows.
   const balances = calls().find((c) => c.url.pathname === '/warehouse/stock-balances/')!;
   expect(balances.url.searchParams.get('location')).toBe('2');

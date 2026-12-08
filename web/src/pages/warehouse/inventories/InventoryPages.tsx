@@ -118,13 +118,23 @@ function placeFilters(
   ];
 }
 
-/** A row's location code (its name on hover), or a dimmed dash. */
-function LocationCell({
-  row,
-}: {
-  row: { location_code?: string | null; location_name?: string | null };
-}) {
-  if (!row.location_code) {
+type LocatedRow = {
+  location_code?: string | null;
+  location_name?: string | null;
+  /** Hammadde balances: the other shelves the card is on. */
+  extra_location_codes?: string[];
+};
+
+/** "R-01", or "R-01, R-02" for a card on more than one shelf. */
+function locationCodes(row: LocatedRow): string {
+  const extra = row.extra_location_codes ?? [];
+  return [row.location_code, ...extra].filter(Boolean).join(', ');
+}
+
+/** A row's location code(s) (its name on hover), or a dimmed dash. */
+function LocationCell({ row }: { row: LocatedRow }) {
+  const codes = locationCodes(row);
+  if (!codes) {
     return (
       <Text span size="sm" c="dimmed">
         –
@@ -133,17 +143,16 @@ function LocationCell({
   }
   return (
     <Text span size="sm" fw={600} style={mono} title={row.location_name || undefined}>
-      {row.location_code}
+      {codes}
     </Text>
   );
 }
 
-const locationColumn = <
-  T extends { location_code?: string | null; location_name?: string | null },
->(): DataTableColumn<T> => ({
+const locationColumn = <T extends LocatedRow>(): DataTableColumn<T> => ({
   key: 'location',
   header: 'Konum',
-  exportValue: (row) => locationLabel(row),
+  exportValue: (row) =>
+    row.extra_location_codes?.length ? locationCodes(row) : locationLabel(row),
   render: (row) => <LocationCell row={row} />,
 });
 
