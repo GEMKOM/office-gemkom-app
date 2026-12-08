@@ -127,6 +127,9 @@ const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
     '/manufacturing/material-tracking',
   ],
   '/warehouse/weight-reduction': ['/warehouse'],
+  // Hakediş ve Boya Düşüşleri (temporary, for Mikro): the saha Depo page it
+  // replaces was shown to access_warehouse; the API admits the same grant.
+  '/warehouse/accounting-export': ['/warehouse'],
   // İmalata Çıkış Talepleri lists what Malzeme Takibi creates — same audience — and the
   // warehouse hands them out there (Teslim Et), so the warehouse grant opens it too.
   '/manufacturing/material-tracking/pull-requests': [

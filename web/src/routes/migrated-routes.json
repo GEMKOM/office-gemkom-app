@@ -209,6 +209,7 @@
   "/warehouse/mikro-comparison",
   "/warehouse/piece-counts",
   "/warehouse/weight-reduction",
+  "/warehouse/accounting-export",
   "/warehouse/stock",
   "/warehouse/equipment",
   "/warehouse/plate-stock",

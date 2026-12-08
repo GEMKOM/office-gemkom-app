@@ -625,6 +625,11 @@ export const NAVIGATION_STRUCTURE: NavTree = {
             icon: 'fas fa-weight-hanging',
             children: {},
           },
+          '/warehouse/accounting-export': {
+            label: 'Hakediş ve Boya Düşüşleri',
+            icon: 'fas fa-file-excel',
+            children: {},
+          },
         },
       },
     },

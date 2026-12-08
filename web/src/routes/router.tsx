@@ -326,6 +326,13 @@ export const appRoutes: RouteObject[] = [
     }),
   },
   {
+    path: '/warehouse/accounting-export',
+    lazy: async () => ({
+      Component: (await import('@/pages/warehouse/accounting-export/AccountingExportPage'))
+        .AccountingExportPage,
+    }),
+  },
+  {
     path: '/warehouse/stock-check',
     lazy: async () => ({
       Component: (await import('@/pages/warehouse/stock-check/StockCheckPage')).StockCheckPage,
