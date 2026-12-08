@@ -78,6 +78,41 @@ const PROGRESS = () => [
   },
 ];
 
+const tally = (lines = 0) => ({ lines, counted: 0, recount: 0 });
+// İş Emri's boxes: the unassigned stock and job 24-118 (a föy once printed for it).
+const JOBS = () => [
+  {
+    job_no: '',
+    job_title: '',
+    customer_name: '',
+    job_closed: false,
+    held_cards: 1,
+    held_bars: 0,
+    lines: 0,
+    counted: 0,
+    recount: 0,
+    cards: tally(),
+    boy: tally(),
+    counted_by: [],
+    sheet: null,
+  },
+  {
+    job_no: '24-118',
+    job_title: 'Vinç',
+    customer_name: 'Müşteri A.Ş.',
+    job_closed: false,
+    held_cards: 2,
+    held_bars: 1,
+    lines: 0,
+    counted: 0,
+    recount: 0,
+    cards: tally(),
+    boy: tally(),
+    counted_by: [],
+    sheet: sheets.some((s) => s.kind === 'job') ? 2 : null,
+  },
+];
+
 const REVIEW = { rows: 2, differs: 1, over_limit: 1, missing: 1, new: 0 };
 
 const COUNT = () => ({
@@ -107,6 +142,7 @@ const COUNT = () => ({
   over_limit_count: showsSystem() ? 1 : null,
   piece_totals: { pieces: 0, kg: '0.000', pieces_without_weight: 0 },
   locations_progress: PROGRESS(),
+  jobs_progress: warehouse === 'IS_EMRI' ? JOBS() : null,
   sheets,
   review: showsSystem() ? { cards: REVIEW, plate: REVIEW, boy: REVIEW } : null,
   shows_system: showsSystem(),
@@ -361,8 +397,31 @@ beforeEach(() => {
       return json(COUNT());
     }
     if (method === 'POST' && path === `${base}sheets/`) {
-      sheets = [...sheets, sheet({})];
+      const body = JSON.parse(String(init?.body ?? '{}')) as { kind?: string; job_no?: string };
+      sheets = [
+        ...sheets,
+        body.kind === 'job'
+          ? sheet({
+              id: 22,
+              number: 2,
+              kind: 'job',
+              kind_label: 'İş Emri föyü',
+              location: null,
+              location_code: null,
+              location_name: null,
+              job_no: body.job_no,
+              code_year: null,
+              code_first: null,
+              code_last: null,
+              codes: [],
+              rows: 6,
+            })
+          : sheet({}),
+      ];
       return json(COUNT(), 201);
+    }
+    if (method === 'POST' && path === `${base}job-box/`) {
+      return json({ added: { cards: 2, bars: 1 } });
     }
     if (method === 'POST' && path === `${base}remove-lines/`) return json({ removed: 1 });
     if (method === 'POST' && path === `${base}prefill/`) {
@@ -684,27 +743,51 @@ it('an approver posts the count from Kontrol after the confirm', async () => {
   expect(screen.queryByRole('checkbox', { name: 'Satırı seç' })).toBeNull();
 });
 
-it('İş Emri still counts its lines by job, fills from balances and prints its sheet', async () => {
+it('İş Emri is counted box by box: a job is opened, filled, its föy printed', async () => {
   warehouse = 'IS_EMRI';
   const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
   renderPage('/warehouse/counts?sayim=5');
+  const boxes = await screen.findByRole('table', { name: 'İş kutuları' });
+  expect(screen.getByRole('tab', { name: /İş Kutuları/ })).toHaveAttribute('aria-selected', 'true');
+  // No plates in İş Emri, and no shelves.
+  expect(screen.queryByRole('tab', { name: /Sac/ })).toBeNull();
+  expect(screen.queryByRole('table', { name: 'Konum ilerlemesi' })).toBeNull();
+  expect(within(boxes).getByText('Atanmamış')).toBeInTheDocument();
+  const job = within(boxes).getByText('24-118').closest('tr')!;
+  expect(job).toHaveTextContent('Vinç');
+  expect(job).toHaveTextContent('2 kart · 1 boy');
+  expect(job).toHaveTextContent('açılmadı');
+
+  fireEvent.click(job);
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('is=24-118'));
+  await screen.findByText('CİVATA M12x40 DIN 933 8.8');
+  expect(gets('/5/lines/').at(-1)!.url.searchParams.get('job_no')).toBe('24-118');
+  expect(gets('/5/piece-lines/').at(-1)!.url.searchParams.get('job_no')).toBe('24-118');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Kutunun Listesini Getir' }));
+  await waitFor(() => expect(notify.success).toHaveBeenCalledWith('2 kart, 1 boy satırı eklendi'));
+  expect(posts('/5/job-box/')[0]!.body).toEqual({ job_no: '24-118' });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Föy Yazdır' }));
+  await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
+  expect(posts('/5/sheets/')[0]!.body).toEqual({ kind: 'job', job_no: '24-118', rows: 6 });
+  const paper = screen.getByTestId('job-sheet');
+  expect(paper).toHaveTextContent('İş Emri Sayım Föyü');
+  expect(paper).toHaveTextContent('24-118 · Vinç');
+  expect(paper).toHaveTextContent('CİVATA M12x40 DIN 933 8.8');
+  // Blind: no system quantity (only the "Sisteme giren" signature).
+  expect(paper).not.toHaveTextContent(/Sistem(?!e giren)/);
+  expect(within(paper).getAllByTestId('job-sheet-extra')).toHaveLength(6);
+
+  // The unassigned stock is a box too: ?is=none asks for job_no=none.
+  fireEvent.click(within(boxes).getByText('Atanmamış'));
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('is=none'));
+  await waitFor(() =>
+    expect(gets('/5/lines/').at(-1)!.url.searchParams.get('job_no')).toBe('none'),
+  );
+
+  // Kartlar still lists every line, by job.
+  fireEvent.click(screen.getByRole('tab', { name: /Kartlar/ }));
   const row = (await screen.findByText('CİVATA M12x40 DIN 933 8.8')).closest('tr')!;
   expect(within(row).getByText('24-118')).toBeInTheDocument();
-  expect(screen.queryByRole('table', { name: 'Konum ilerlemesi' })).toBeNull();
-  expect(gets('/5/lines/').every((c) => !c.url.searchParams.has('location'))).toBe(true);
-
-  fireEvent.click(screen.getByRole('button', { name: 'Bakiyelerden Doldur' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Bakiyelerden Doldur' });
-  fireEvent.change(within(dialog).getByRole('textbox', { name: 'İş No' }), {
-    target: { value: '24-118' },
-  });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Doldur' }));
-  await waitFor(() => expect(posts('/5/prefill/')).toHaveLength(1));
-  expect(posts('/5/prefill/')[0]!.body).toMatchObject({ job_no: '24-118', cards: true });
-
-  fireEvent.click(screen.getByRole('button', { name: 'Sayım Föyü' }));
-  await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
-  const paper = screen.getByTestId('count-sheet');
-  expect(paper).toHaveTextContent('CİVATA M12x40 DIN 933 8.8');
-  expect(paper).not.toHaveTextContent('Sistem');
 });

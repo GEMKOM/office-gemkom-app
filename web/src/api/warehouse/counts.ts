@@ -52,6 +52,29 @@ export interface StockCountProgressTally {
   recount: number;
 }
 
+/**
+ * İş Emri: one job's box. held_cards / held_bars are how many cards and bar
+ * lengths the system has in it (how many lines, never how much: blind).
+ */
+export interface StockCountJobProgress {
+  /** '' is the stock on no job (Atanmamış). */
+  job_no: string;
+  job_title: string;
+  customer_name: string;
+  job_closed: boolean;
+  held_cards: number;
+  held_bars: number;
+  /** Card and bar lines of the job on the count. */
+  lines: number;
+  counted: number;
+  recount: number;
+  cards: StockCountProgressTally;
+  boy: StockCountProgressTally;
+  counted_by: string[];
+  /** Number of its printed föy, if one was made. */
+  sheet: number | null;
+}
+
 export type CountSheetKind = 'plate' | 'boy' | 'job';
 
 /** A printed föy: Sac (reserves sheet codes), Boy (blank rows) or İş Emri. */
@@ -127,7 +150,9 @@ export interface StockCount {
   piece_totals: { pieces: number; kg: string; pieces_without_weight: number } | null;
   /** Progress per location, the lines on no location last (id null) — detail only. */
   locations_progress: StockCountLocationProgress[] | null;
-  /** Sac / Boy föyleri — detail only. */
+  /** İş Emri: progress per job box, the unassigned stock first — detail only (null on Hammadde). */
+  jobs_progress: StockCountJobProgress[] | null;
+  /** Sac / Boy / iş emri föyleri — detail only. */
   sheets: CountSheet[] | null;
   /** Review totals per kind — detail only, while the system side is visible. */
   review: Record<ReviewKind, ReviewKindSummary> | null;
@@ -220,6 +245,8 @@ export interface StockCountLinesParams {
   sheet?: number;
   /** Lot lines only: Sac (plate) or Boy (boy), each its own tab. */
   kind?: 'plate' | 'boy';
+  /** İş Emri: one job box's lines ('' = the unassigned stock). */
+  job_no?: string;
   search?: string;
   uncounted?: 'true';
   recount?: 'true';
@@ -272,13 +299,15 @@ export interface UpdateStockCountInput {
 }
 
 export interface CountSheetInput {
-  kind: 'plate' | 'boy';
+  kind: CountSheetKind;
   location?: number | null;
+  /** İş emri föyü: the job whose box it lists ('' = the unassigned stock). */
+  job_no?: string;
   /** Sac föyü: how many sheet codes to reserve (1–500). */
   code_count?: number;
   /** Sac föyü: the year of the codes (the count date's year by default). */
   code_year?: number;
-  /** Boy föyü: blank rows to print. */
+  /** Boy föyü (and the extras on an iş emri föyü): blank rows to print. */
   rows?: number;
   note?: string;
 }
@@ -498,11 +527,18 @@ async function fetchAll<T>(url: string, signal?: AbortSignal, params: Params = {
   }
 }
 
-/** All card and lot lines of a count, in the backend's order (location, then code). */
-export async function fetchAllCountLines(id: number, signal?: AbortSignal) {
+/** The `job_no` filter of one job box: the unassigned stock ('') is sent as 'none'. */
+export const jobParam = (jobNo: string) => jobNo || 'none';
+
+/**
+ * All card and lot lines of a count (or of one job box, `jobNo`), in the
+ * backend's order (location, then code).
+ */
+export async function fetchAllCountLines(id: number, signal?: AbortSignal, jobNo?: string) {
+  const params: Params = jobNo === undefined ? {} : { job_no: jobParam(jobNo) };
   const [cards, pieces] = await Promise.all([
-    fetchAll<StockCountLine>(`${detail(id)}lines/`, signal),
-    fetchAll<PieceCountLine>(`${detail(id)}piece-lines/`, signal),
+    fetchAll<StockCountLine>(`${detail(id)}lines/`, signal, params),
+    fetchAll<PieceCountLine>(`${detail(id)}piece-lines/`, signal, params),
   ]);
   return { cards, pieces };
 }
@@ -548,7 +584,10 @@ export function removeStockCountPieceLines(id: number, ids: number[]) {
   });
 }
 
-/** A Sac / Boy föyü; returns the count with it in `sheets` (201). */
+/**
+ * A Sac / Boy / iş emri föyü; returns the count with it in `sheets` (201). An
+ * iş emri föyü also brings the job's box onto the count, and is one per job.
+ */
 export function createCountSheet(id: number, data: CountSheetInput) {
   return apiFetch<StockCount>(`${detail(id)}sheets/`, { method: 'POST', body: data });
 }
@@ -563,6 +602,14 @@ export function removeCountSheet(id: number, sheetId: number) {
 
 export function prefillStockCount(id: number, data: PrefillInput) {
   return apiFetch<PrefillResult>(`${detail(id)}prefill/`, { method: 'POST', body: data });
+}
+
+/** İş Emri: an empty line for each card and bar length the job's box holds (lines there stay). */
+export function fillJobBox(id: number, jobNo: string) {
+  return apiFetch<{ added: { cards: number; bars: number } }>(`${detail(id)}job-box/`, {
+    method: 'POST',
+    body: { job_no: jobNo },
+  });
 }
 
 /** Sayımda → Kontrolde; 400 with a `detail` while a line is uncounted. */
