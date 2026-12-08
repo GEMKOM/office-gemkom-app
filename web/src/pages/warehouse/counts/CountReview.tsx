@@ -138,7 +138,7 @@ function Changed({ on, children }: { on: boolean; children: ReactNode }) {
   );
 }
 
-function cardColumns(perJob: boolean): DataTableColumn<CardReviewRow>[] {
+export function cardColumns(perJob: boolean): DataTableColumn<CardReviewRow>[] {
   return [
     {
       key: 'card',
@@ -180,7 +180,7 @@ function cardColumns(perJob: boolean): DataTableColumn<CardReviewRow>[] {
   ];
 }
 
-const plateColumns: DataTableColumn<PlateReviewRow>[] = [
+export const plateColumns: DataTableColumn<PlateReviewRow>[] = [
   {
     key: 'code',
     header: 'Kod',
@@ -253,7 +253,7 @@ const plateColumns: DataTableColumn<PlateReviewRow>[] = [
   { key: 'status', header: 'Durum', render: (row) => <StatusCell row={row} /> },
 ];
 
-function barColumns(perJob: boolean): DataTableColumn<BarReviewRow>[] {
+export function barColumns(perJob: boolean): DataTableColumn<BarReviewRow>[] {
   return [
     {
       key: 'card',

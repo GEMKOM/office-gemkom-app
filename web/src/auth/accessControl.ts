@@ -52,6 +52,8 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
   // Dönemsel iş maliyeti reads the cost table's data; the endpoint needs
   // view_job_costs, so holders of it can open the page.
   '/accounting/job-cost-by-period': ['view_job_costs'],
+  // Sayım Onayları: whoever approves counts (approve_stock_count), besides the warehouse.
+  '/warehouse/count-approvals': ['approve_stock_count'],
   // Stok Kontrolü replaces blue-app's inventory-allocation page: its grant, or the warehouse.
   '/warehouse/stock-check': ['access_warehouse_inventory_allocation', 'access_warehouse'],
   // Fason: the workshop's outsourced work is followed by manufacturing, the
@@ -89,6 +91,7 @@ const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
   // The Depo section's pages follow the warehouse grant ("Page: /warehouse/",
   // codename access_warehouse).
   '/warehouse/counts': ['/warehouse'],
+  '/warehouse/count-approvals': ['/warehouse', '/warehouse/counts'],
   '/warehouse/production-slips': ['/warehouse'],
   '/warehouse/transfers': ['/warehouse'],
   '/warehouse/raw-materials': ['/warehouse'],

@@ -15,6 +15,7 @@ import {
   countErrorMessage,
   createCountSheet,
   removeCountSheet,
+  sheetKey,
   useCountMutation,
   type CountSheet,
   type CountSheetInput,
@@ -36,6 +37,7 @@ import { BarSheetEntry } from './BarSheetEntry';
 import { type CountMode, mono } from './countShared';
 import { PlateSheetEntry } from './PlateSheetEntry';
 import { BarSheetReport, PlateSheetReport } from './SheetPrint';
+import { CountPartBar, partMode, partStatus, PartStatusBadge } from './CountPartBar';
 
 type SheetKind = 'plate' | 'boy';
 
@@ -302,6 +304,12 @@ export function CountSheets({
         ]),
     { key: 'line_count', header: 'Girilen Satır', align: 'right' },
     {
+      key: 'part',
+      header: 'Onay',
+      render: (row) =>
+        row.line_count ? <PartStatusBadge status={partStatus(count, sheetKey(row.id))} /> : null,
+    },
+    {
       key: 'created_by_name',
       header: 'Oluşturan',
       render: (row) => `${row.created_by_name || '-'} · ${formatDateTime(row.created_at)}`,
@@ -394,11 +402,31 @@ export function CountSheets({
       />
 
       {chosen ? (
-        kind === 'plate' ? (
-          <PlateSheetEntry key={chosen.id} count={count} sheet={chosen} mode={mode} />
-        ) : (
-          <BarSheetEntry key={chosen.id} count={count} sheet={chosen} mode={mode} />
-        )
+        <>
+          <CountPartBar
+            count={count}
+            partKey={sheetKey(chosen.id)}
+            label={`${KIND_TEXT[kind].one} ${chosen.number}`}
+            lines={chosen.line_count}
+            counted={chosen.counted_count}
+            mode={mode}
+          />
+          {kind === 'plate' ? (
+            <PlateSheetEntry
+              key={chosen.id}
+              count={count}
+              sheet={chosen}
+              mode={partMode(mode, partStatus(count, sheetKey(chosen.id)))}
+            />
+          ) : (
+            <BarSheetEntry
+              key={chosen.id}
+              count={count}
+              sheet={chosen}
+              mode={partMode(mode, partStatus(count, sheetKey(chosen.id)))}
+            />
+          )}
+        </>
       ) : null}
 
       {creating ? (
