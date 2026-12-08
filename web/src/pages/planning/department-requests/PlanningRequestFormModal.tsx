@@ -207,7 +207,9 @@ export function PlanningRequestFormModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromDepartment]);
 
-  const jobOrders = useJobOrderOptions();
+  // Only open job orders: no Tamamlandı / Beklemede / İptal, no engineering job
+  // split into phases (its lines belong on a phase, e.g. 270-06-17/P1).
+  const jobOrders = useJobOrderOptions({ openOnly: true });
   useEffect(() => {
     if (jobOrders.isError) notify.error('İş emirleri yüklenirken hata oluştu');
   }, [jobOrders.isError]);
@@ -217,7 +219,11 @@ export function PlanningRequestFormModal({
       (jobOrders.data ?? []).map((j) => ({ value: j.job_no, label: `${j.job_no} - ${j.title}` })),
     [jobOrders.data],
   );
-  // A row's job order may be one the dropdown no longer lists (closed): keep it selectable.
+  /** True when the list is loaded and does not offer this job order (closed). */
+  const isClosedJob = (jobNo: string | null | undefined) =>
+    Boolean(jobNo) && jobOrders.isSuccess && !jobOrderOptions.some((o) => o.value === jobNo);
+  // A row's job order may be one the list no longer offers (closed): an existing
+  // line still shows it, but it cannot be picked again.
   const missingJobNos = rows
     .map((row) => row.job_no)
     .filter((jobNo): jobNo is string => Boolean(jobNo))
@@ -227,7 +233,12 @@ export function PlanningRequestFormModal({
   const jobOrderData = useMemo(
     () =>
       missingJobNos
-        ? [...jobOrderOptions, ...missingJobNos.split('\n').map((v) => ({ value: v, label: v }))]
+        ? [
+            ...jobOrderOptions,
+            ...missingJobNos
+              .split('\n')
+              .map((v) => ({ value: v, label: `${v} (kapalı iş emri)`, disabled: true })),
+          ]
         : jobOrderOptions,
     [jobOrderOptions, missingJobNos],
   );
@@ -238,7 +249,11 @@ export function PlanningRequestFormModal({
   };
 
   // A new row takes the İş Emri of the row above it (planning's ask); still editable.
-  const addRow = () => form.insertListItem('items', nextRow(form.getValues().items));
+  // A closed job order is never carried into a new row.
+  const addRow = () => {
+    const row = nextRow(form.getValues().items);
+    form.insertListItem('items', isClosedJob(row.job_no) ? { ...row, job_no: null } : row);
+  };
 
   /** A stock card picked (or opened) for a row: its code, name and unit fill the row. */
   const pickCard = (index: number, code: string | null, card?: Item) => {
@@ -362,6 +377,16 @@ export function PlanningRequestFormModal({
     updateAttachments((prev) => prev.filter((a) => a.key !== key));
 
   const save = async (values: FormValues) => {
+    // New lines (no id yet) must go on an open job order; existing lines keep theirs.
+    const closedJobs = [
+      ...new Set(values.items.filter((r) => !r.id && isClosedJob(r.job_no)).map((r) => r.job_no)),
+    ];
+    if (closedJobs.length > 0) {
+      notify.error(
+        `Kapalı iş emrine (tamamlanmış, beklemede veya fazlara bölünmüş) yeni kalem açılamaz: ${closedJobs.join(', ')}. Lütfen faz iş emrini seçin.`,
+      );
+      return;
+    }
     const items = buildItems(values.items, {
       fromDepartmentRequest: viaDepartment,
       editing: Boolean(editing),
