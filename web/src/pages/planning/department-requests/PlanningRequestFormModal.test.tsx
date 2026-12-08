@@ -433,3 +433,36 @@ it('resolves the cards of department request rows so a plate line asks for sizes
   }
   expect(screen.queryByRole('combobox', { name: 'Ölçü 2' })).not.toBeInTheDocument();
 });
+
+it('a closed job order from the department request is shown, not carried on, and not sent', async () => {
+  // 270-06-17 is completed (its work moved to 270-06-17/P1): the open-only list leaves it out.
+  const departmentRequest = {
+    id: 10,
+    title: 'Cıvata',
+    needed_date: '2026-12-10',
+    items: [{ item_code: 'K-1', item_name: 'Rulman', item_unit: 'adet', job_no: '270-06-17', quantity: 2 }],
+  };
+  const onCreateReady = vi.fn();
+  renderWithProviders(
+    <PlanningRequestFormModal
+      mode={{ kind: 'create', departmentRequest }}
+      onClose={() => {}}
+      onCreateReady={onCreateReady}
+    />,
+  );
+
+  expect(await screen.findByDisplayValue('270-06-17 (kapalı iş emri)')).toBeInTheDocument();
+  const dropdown = calls().find((c) => c.url.pathname === '/projects/job-orders/dropdown/');
+  expect(dropdown!.url.searchParams.get('open_only')).toBe('true');
+
+  // A new row does not inherit the closed job order.
+  fireEvent.click(screen.getByRole('button', { name: /Ürün Ekle/ }));
+  await waitFor(() => expect(screen.getAllByTestId('item-row')).toHaveLength(2));
+  expect(screen.getByRole('combobox', { name: 'İş no 2' })).toHaveValue('');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Oluştur' }));
+  await waitFor(() =>
+    expect(notify.error).toHaveBeenCalledWith(expect.stringContaining('270-06-17')),
+  );
+  expect(onCreateReady).not.toHaveBeenCalled();
+});
