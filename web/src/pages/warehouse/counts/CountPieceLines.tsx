@@ -14,6 +14,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
   countErrorMessage,
+  jobParam,
   removeStockCountPieceLines,
   setStockCountPieceLines,
   stockCountPieceLinesQueryOptions,
@@ -60,12 +61,15 @@ const EMPTY: PieceCountLine[] = [];
 function AddLotPanel({
   kind,
   perJob,
+  jobNo,
   submitting,
   onAdd,
 }: {
   /** The tab: its card search finds only Sac or only Boy cards. */
   kind: 'plate' | 'boy';
   perJob: boolean;
+  /** A job box's panel: the job is that box's, not typed. */
+  jobNo?: string;
   submitting: boolean;
   onAdd: (line: PieceCountLineInput, code: string) => Promise<boolean>;
 }) {
@@ -75,7 +79,8 @@ function AddLotPanel({
   // A bar's length in metres (bars read in metres, never mm; sent in mm).
   const [length, setLength] = useState<string | number>('');
   const [quantity, setQuantity] = useState<string | number>('');
-  const [jobNo, setJobNo] = useState('');
+  const fixedJob = jobNo;
+  const [typedJob, setTypedJob] = useState('');
   const [heat, setHeat] = useState('');
   const card = cardId ? pieceCardFromSearch(cardId) : undefined;
   const bar = card?.kind === 'boy';
@@ -95,7 +100,11 @@ function AddLotPanel({
       {
         item: card.id,
         ...(bar ? { width_mm: null, length_mm: String(lengthMm) } : plateSizeInput(plateSize)),
-        ...(perJob ? { job_no: jobNo.trim() } : {}),
+        ...(fixedJob !== undefined
+          ? { job_no: fixedJob }
+          : perJob
+            ? { job_no: typedJob.trim() }
+            : {}),
         counted_quantity: quantity === '' ? null : Number(quantity),
         heat_number: heat,
       },
@@ -113,7 +122,11 @@ function AddLotPanel({
   return (
     <Paper withBorder p="sm">
       <Text size="sm" fw={600} mb={6}>
-        {kind === 'plate' ? 'Sistemde olmayan sac ekle' : 'Sistemde olmayan boy ekle'}
+        {kind === 'plate'
+          ? 'Sistemde olmayan sac ekle'
+          : fixedJob !== undefined
+            ? 'Kutuda bulunan, listede olmayan boy'
+            : 'Sistemde olmayan boy ekle'}
       </Text>
       <SimpleGrid cols={{ base: 1, sm: 3, md: 5 }} spacing="sm">
         <SelectRemote
@@ -137,12 +150,12 @@ function AddLotPanel({
           value={quantity}
           onChange={setQuantity}
         />
-        {perJob ? (
+        {perJob && fixedJob === undefined ? (
           <TextInput
             label="İş No"
             placeholder="Boş: atanmamış"
-            value={jobNo}
-            onChange={(e) => setJobNo(e.currentTarget.value)}
+            value={typedJob}
+            onChange={(e) => setTypedJob(e.currentTarget.value)}
           />
         ) : null}
         <TextInput label="Döküm no" value={heat} onChange={(e) => setHeat(e.currentTarget.value)} />
@@ -168,19 +181,23 @@ function AddLotPanel({
 }
 
 /**
- * İş Emri's Sac / Boy tab: the plate and bar lot lines of one count, by job.
- * (Hammadde types its plates and bars in from the printed föyler instead.)
+ * İş Emri's Boy tab: the bar lot lines of one count by job, or of one job box
+ * (`jobNo`). (Hammadde types its plates and bars in from the printed föyler.)
  */
 export function CountPieceLines({
   countId,
   kind,
+  jobNo,
   mode,
 }: {
   countId: number;
   /** Sac (plate) or Boy (boy): each is its own tab. */
   kind: 'plate' | 'boy';
+  /** İş Emri: one job box's lines ('' = the unassigned stock). */
+  jobNo?: string;
   mode: CountMode;
 }) {
+  const byJob = jobNo !== undefined;
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [filters, setFilters] = useState<LineFilters>(NO_FILTERS);
@@ -189,6 +206,7 @@ export function CountPieceLines({
       page,
       page_size: pageSize,
       kind,
+      ...(byJob ? { job_no: jobParam(jobNo) } : {}),
       ...filterParams(filters, mode),
     }),
     placeholderData: keepPreviousData,
@@ -222,11 +240,15 @@ export function CountPieceLines({
   const lineLabel = (row: PieceCountLine) => `${row.item_code} ${sizeLabel(row)}`;
 
   const columns: DataTableColumn<PieceCountLine>[] = [
-    {
-      key: 'location_code',
-      header: 'Konum',
-      render: (row) => <span style={mono}>{row.location_code || '–'}</span>,
-    },
+    ...(mode.perJob
+      ? []
+      : [
+          {
+            key: 'location_code',
+            header: 'Konum',
+            render: (row: PieceCountLine) => <span style={mono}>{row.location_code || '–'}</span>,
+          } satisfies DataTableColumn<PieceCountLine>,
+        ]),
     {
       key: 'card',
       header: 'Stok Kartı',
@@ -244,22 +266,27 @@ export function CountPieceLines({
         </Stack>
       ),
     },
-    {
-      key: 'piece_code',
-      header: 'Parça Kodu',
-      render: (row) =>
-        row.piece === null ? (
-          <StatusBadge color="blue">Yeni</StatusBadge>
-        ) : (
-          <span style={mono}>{row.piece_code || '–'}</span>
-        ),
-    },
+    // Bars have no codes, and a job box counts a length as a whole.
+    ...(kind === 'boy' && byJob
+      ? []
+      : [
+          {
+            key: 'piece_code',
+            header: 'Parça Kodu',
+            render: (row: PieceCountLine) =>
+              row.piece === null ? (
+                <StatusBadge color="blue">Yeni</StatusBadge>
+              ) : (
+                <span style={mono}>{row.piece_code || '–'}</span>
+              ),
+          } satisfies DataTableColumn<PieceCountLine>,
+        ]),
     {
       key: 'size',
       header: 'Ölçü',
       render: (row) => <span style={mono}>{sizeLabel(row)}</span>,
     },
-    ...(mode.perJob
+    ...(mode.perJob && !byJob
       ? [
           {
             key: 'job_no',
@@ -381,12 +408,13 @@ export function CountPieceLines({
         <AddLotPanel
           kind={kind}
           perJob={mode.perJob}
+          jobNo={jobNo}
           submitting={setLines.isPending}
           onAdd={addLot}
         />
       ) : null}
       <DataTable
-        columnsKey="stock-count-piece-lines"
+        columnsKey={byJob ? 'stock-count-job-piece-lines' : 'stock-count-piece-lines'}
         title={kind === 'plate' ? 'Sac' : 'Boy'}
         icon={kind === 'plate' ? 'fas fa-layer-group' : 'fas fa-ruler-horizontal'}
         filters={
@@ -412,9 +440,11 @@ export function CountPieceLines({
           onPageSizeChange: setPageSize,
         }}
         emptyMessage={
-          mode.counting
-            ? 'Satır yok: bakiyelerden doldurun ya da sistemde olmayan parça ekleyin'
-            : 'Bu sayımda sac / boy satırı yok'
+          byJob
+            ? 'Bu kutuda boy satırı yok'
+            : mode.counting
+              ? 'Satır yok: İş Kutuları sekmesinden bir kutu açın ya da boy ekleyin'
+              : 'Bu sayımda sac / boy satırı yok'
         }
       />
     </Stack>

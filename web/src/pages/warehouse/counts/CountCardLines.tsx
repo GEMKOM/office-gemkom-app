@@ -15,6 +15,7 @@ import { useRef, useState } from 'react';
 import { cardFromSearch, itemKeys, searchCountCards } from '@/api/procurement/items';
 import {
   countErrorMessage,
+  jobParam,
   removeStockCountLines,
   setStockCountLines,
   stockCountLinesQueryOptions,
@@ -46,16 +47,16 @@ const countedText = (line: StockCountLine) =>
   line.counted_quantity === null ? '' : String(toNumber(line.counted_quantity));
 
 /**
- * A shelf's counter: the stock code found there and how many, added on Ekle or
- * Enter (the code search keeps focus for the next card). Blind: no system
- * quantity anywhere.
+ * A shelf's (or job box's) counter: the stock code found there and how many,
+ * added on Ekle or Enter (the code search keeps focus for the next card).
+ * Blind: no system quantity anywhere.
  */
-function ShelfEntryPanel({
-  locationLabel,
+function FoundEntryPanel({
+  title,
   submitting,
   onAdd,
 }: {
-  locationLabel: string;
+  title: string;
   submitting: boolean;
   onAdd: (item: number, code: string, counted: string) => Promise<boolean>;
 }) {
@@ -74,7 +75,7 @@ function ShelfEntryPanel({
   return (
     <Paper withBorder p="sm">
       <Text size="sm" fw={600} mb={6}>
-        {locationLabel} rafında bulunanlar
+        {title}
       </Text>
       <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
         <SelectRemote
@@ -174,13 +175,15 @@ function AddCardPanel({
 }
 
 /**
- * The card lines of one count: of one shelf (Hammadde, `location`), or all of
- * them by job (İş Emri).
+ * The card lines of one count: of one shelf (Hammadde, `location`), of one job
+ * box (İş Emri, `jobNo`), or all of them by job (İş Emri).
  */
 export function CountCardLines({
   countId,
   location,
   locationLabel,
+  jobNo,
+  jobLabel,
   mode,
 }: {
   countId: number;
@@ -188,9 +191,14 @@ export function CountCardLines({
   location?: number | 'none';
   /** The shelf's name, for the entry panel. */
   locationLabel?: string;
+  /** İş Emri: one job box's lines ('' = the unassigned stock); its counter adds what is in the box. */
+  jobNo?: string;
+  /** The box's name, for the entry panel. */
+  jobLabel?: string;
   mode: CountMode;
 }) {
   const byShelf = location !== undefined;
+  const byJob = jobNo !== undefined;
   // On a shelf the system side is the card's whole balance, not the shelf's: see Kontrol.
   const view: CountMode = byShelf ? { ...mode, showsSystem: false } : mode;
   const [page, setPage] = useState(1);
@@ -201,6 +209,7 @@ export function CountCardLines({
       page,
       page_size: pageSize,
       ...(byShelf ? { location } : {}),
+      ...(byJob ? { job_no: jobParam(jobNo) } : {}),
       ...filterParams(filters, view),
     }),
     placeholderData: keepPreviousData,
@@ -246,11 +255,23 @@ export function CountCardLines({
     }
   };
 
+  const addInBox = async (item: number, code: string, counted: string) => {
+    if (jobNo === undefined) return false;
+    try {
+      await setLines.mutateAsync([{ item, job_no: jobNo, counted_quantity: counted }]);
+      notify.success(`${code} eklendi`);
+      return true;
+    } catch (error) {
+      notify.error(countErrorMessage(error, 'Kart eklenemedi'));
+      return false;
+    }
+  };
+
   const lineLabel = (row: StockCountLine) =>
     `${row.item_code}${row.job_no ? ` ${row.job_no}` : ''}`;
 
   const columns: DataTableColumn<StockCountLine>[] = [
-    ...(byShelf
+    ...(byShelf || mode.perJob
       ? []
       : [
           {
@@ -270,7 +291,7 @@ export function CountCardLines({
       ),
     },
     { key: 'item_name', header: 'Ürün Adı' },
-    ...(mode.perJob
+    ...(mode.perJob && !byJob
       ? [
           {
             key: 'job_no',
@@ -371,17 +392,30 @@ export function CountCardLines({
   return (
     <Stack gap="md">
       {mode.counting && typeof location === 'number' ? (
-        <ShelfEntryPanel
-          locationLabel={locationLabel ?? ''}
+        <FoundEntryPanel
+          title={`${locationLabel ?? ''} rafında bulunanlar`}
           submitting={setLines.isPending}
           onAdd={addOnShelf}
         />
       ) : null}
-      {mode.counting && !byShelf ? (
+      {mode.counting && byJob ? (
+        <FoundEntryPanel
+          title={`${jobLabel ?? ''} kutusunda bulunan, listede olmayan kart`}
+          submitting={setLines.isPending}
+          onAdd={addInBox}
+        />
+      ) : null}
+      {mode.counting && !byShelf && !byJob ? (
         <AddCardPanel perJob={mode.perJob} submitting={setLines.isPending} onAdd={addCard} />
       ) : null}
       <DataTable
-        columnsKey={byShelf ? 'stock-count-shelf-lines' : 'stock-count-lines'}
+        columnsKey={
+          byShelf
+            ? 'stock-count-shelf-lines'
+            : byJob
+              ? 'stock-count-job-lines'
+              : 'stock-count-lines'
+        }
         title={byShelf ? `${locationLabel ?? ''} satırları` : 'Stok Kartları'}
         icon="fas fa-list"
         filters={
@@ -407,13 +441,15 @@ export function CountCardLines({
           onPageSizeChange: setPageSize,
         }}
         emptyMessage={
-          byShelf
-            ? mode.counting && location !== 'none'
-              ? 'Bu rafta henüz satır yok: bulduğunuz stok kodlarını ekleyin'
-              : 'Satır yok'
-            : mode.counting
-              ? 'Satır yok: kart ekleyin ya da bakiyelerden doldurun'
-              : 'Bu sayımda kart satırı yok'
+          byJob
+            ? 'Bu kutuda kart satırı yok'
+            : byShelf
+              ? mode.counting && location !== 'none'
+                ? 'Bu rafta henüz satır yok: bulduğunuz stok kodlarını ekleyin'
+                : 'Satır yok'
+              : mode.counting
+                ? 'Satır yok: İş Kutuları sekmesinden bir kutu açın ya da kart ekleyin'
+                : 'Bu sayımda kart satırı yok'
         }
       />
     </Stack>

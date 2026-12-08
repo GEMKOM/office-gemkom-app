@@ -2,40 +2,31 @@ import {
   Alert,
   Badge,
   Button,
-  Checkbox,
   Group,
-  MultiSelect,
   Paper,
   Progress,
-  Select,
   Stack,
   Tabs,
   Text,
-  TextInput,
   Tooltip,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { itemCategoriesQueryOptions } from '@/api/procurement/items';
 import {
   cancelStockCount,
   countErrorMessage,
   fetchAllCountLines,
   postStockCount,
-  prefillStockCount,
   stockCountQueryOptions,
   submitStockCount,
   useCountMutation,
-  type PrefillInput,
   type StockCount,
 } from '@/api/warehouse/counts';
-import { locationOptionsQueryOptions } from '@/api/warehouse/locations';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import {
   confirm,
   FaIcon,
-  FormModal,
   notify,
   PageHeader,
   PaperPrintCopy,
@@ -43,6 +34,7 @@ import {
   usePaperPrint,
 } from '@/ui';
 import { CountCardLines } from './CountCardLines';
+import { CountJobs } from './CountJobs';
 import { CountLocations } from './CountLocations';
 import { CountPieceLines } from './CountPieceLines';
 import { CountReview } from './CountReview';
@@ -57,130 +49,6 @@ import {
   STATUS_COLOR,
   ZERO_UNCOUNTED_TEXT,
 } from './countShared';
-
-// Item families (categories) İş Emri's Bakiyelerden Doldur can narrow to: stocked cards and plate / bar.
-const COUNTED_CLASSES = new Set(['normal', 'review', 'plate', 'boy']);
-
-function PrefillModal({
-  count,
-  onClose,
-  onSubmit,
-  submitting,
-}: {
-  count: StockCount;
-  onClose: () => void;
-  onSubmit: (data: PrefillInput) => void;
-  submitting: boolean;
-}) {
-  const perJob = count.warehouse_code === 'IS_EMRI';
-  const categories = useQuery(itemCategoriesQueryOptions());
-  const locations = useQuery(locationOptionsQueryOptions('all'));
-  const [locationIds, setLocationIds] = useState<string[]>(() =>
-    count.locations.map((l) => String(l.id)),
-  );
-  const [category, setCategory] = useState<string | null>(null);
-  const [prefix, setPrefix] = useState('');
-  const [jobNo, setJobNo] = useState('');
-  const [cards, setCards] = useState(true);
-  const [pieces, setPieces] = useState(true);
-  const categoryOptions = useMemo(
-    () =>
-      (categories.data ?? [])
-        .filter((c) => COUNTED_CLASSES.has(String(c.material_class)))
-        .map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` })),
-    [categories.data],
-  );
-  const locationOptions = useMemo(() => {
-    const options = (locations.data ?? [])
-      .filter((l) => l.is_active)
-      .map((l) => ({ value: String(l.id), label: l.name ? `${l.code} · ${l.name}` : l.code }));
-    // The count's own locations stay pickable even before the list loads.
-    for (const l of count.locations) {
-      if (!options.some((o) => o.value === String(l.id))) {
-        options.push({ value: String(l.id), label: l.name ? `${l.code} · ${l.name}` : l.code });
-      }
-    }
-    return options;
-  }, [locations.data, count.locations]);
-
-  return (
-    <FormModal
-      opened
-      onClose={onClose}
-      title="Bakiyelerden Doldur"
-      icon="fas fa-fill-drip"
-      submitLabel="Doldur"
-      submitting={submitting}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!cards && !pieces) {
-          notify.warning('Stok kartları ya da Sac / Boy seçin');
-          return;
-        }
-        onSubmit({
-          location_ids: locationIds.map(Number),
-          ...(category ? { category_code: category } : {}),
-          ...(prefix.trim() ? { code_prefix: prefix.trim() } : {}),
-          ...(perJob && jobNo.trim() ? { job_no: jobNo.trim() } : {}),
-          cards,
-          pieces,
-        });
-      }}
-    >
-      <Stack gap="sm">
-        <Text size="sm" c="dimmed">
-          Seçilen konumlarda bakiyesi olan her kart ve her sac / boy lotu için sayılan miktarı boş
-          bir satır eklenir. Sayımda olan satırlar yerinde kalır.
-        </Text>
-        <MultiSelect
-          label="Konumlar"
-          placeholder={locationIds.length ? undefined : 'Boş: tüm depo'}
-          searchable
-          clearable
-          data={locationOptions}
-          value={locationIds}
-          onChange={setLocationIds}
-        />
-        <Select
-          label="Aile"
-          placeholder="Tümü"
-          searchable
-          clearable
-          limit={50}
-          data={categoryOptions}
-          value={category}
-          onChange={setCategory}
-        />
-        <TextInput
-          label="Kod öneki"
-          placeholder="Örn. 0018 0012"
-          value={prefix}
-          onChange={(e) => setPrefix(e.currentTarget.value)}
-        />
-        {perJob ? (
-          <TextInput
-            label="İş No"
-            placeholder="Boş: tüm işler"
-            value={jobNo}
-            onChange={(e) => setJobNo(e.currentTarget.value)}
-          />
-        ) : null}
-        <Group gap="lg">
-          <Checkbox
-            label="Stok kartları"
-            checked={cards}
-            onChange={(e) => setCards(e.currentTarget.checked)}
-          />
-          <Checkbox
-            label="Sac / Boy"
-            checked={pieces}
-            onChange={(e) => setPieces(e.currentTarget.checked)}
-          />
-        </Group>
-      </Stack>
-    </FormModal>
-  );
-}
 
 /** Who did what so far: created, handed in, posted. */
 function CountTrail({ count }: { count: StockCount }) {
@@ -204,23 +72,23 @@ export interface StockCountDetailProps {
   countId: number;
 }
 
-type DetailTab = 'cards' | 'plate' | 'boy' | 'review';
+type DetailTab = 'jobs' | 'cards' | 'plate' | 'boy' | 'review';
 const TAB_PARAM = 'sekme';
-const TABS: DetailTab[] = ['cards', 'plate', 'boy', 'review'];
+// Hammadde: Kartlar / Sac / Boy. İş Emri: İş Kutuları, then all its lines (no plates there).
+const HAMMADDE_TABS: DetailTab[] = ['cards', 'plate', 'boy', 'review'];
+const JOB_TABS: DetailTab[] = ['jobs', 'cards', 'boy', 'review'];
 
 /**
- * One count: header, the Kartlar / Sac / Boy tabs and Kontrol, and the step its
- * status allows. Hammadde counts cards shelf by shelf and plates / bars on
- * printed föyler; İş Emri counts its lines by job.
+ * One count: header, its tabs and Kontrol, and the step its status allows.
+ * Hammadde counts cards shelf by shelf and plates / bars on printed föyler;
+ * İş Emri counts job box by job box, each on its own föy.
  */
 export function StockCountDetail({ countId }: StockCountDetailProps) {
   const count = useQuery(stockCountQueryOptions(countId));
   const [searchParams, setSearchParams] = useSearchParams();
-  const [prefilling, setPrefilling] = useState(false);
   const [sheet, setSheet] = useState<CountSheetRow[] | null>(null);
   const [loadingLines, setLoadingLines] = useState<'print' | 'excel' | null>(null);
 
-  const prefill = useCountMutation((data: PrefillInput) => prefillStockCount(countId, data));
   const submit = useCountMutation(() => submitStockCount(countId));
   const post = useCountMutation(() => postStockCount(countId), { movesStock: true });
   const cancel = useCountMutation(() => cancelStockCount(countId));
@@ -238,11 +106,14 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
   const fallback: DetailTab =
     c?.status === 'review' && c.shows_system
       ? 'review'
-      : sheetKind === 'plate' || sheetKind === 'boy'
-        ? sheetKind
-        : 'cards';
+      : mode.perJob
+        ? 'jobs'
+        : sheetKind === 'plate' || sheetKind === 'boy'
+          ? sheetKind
+          : 'cards';
+  const tabs = mode.perJob ? JOB_TABS : HAMMADDE_TABS;
   const tab: DetailTab =
-    asked && TABS.includes(asked) && (asked !== 'review' || c?.shows_system) ? asked : fallback;
+    asked && tabs.includes(asked) && (asked !== 'review' || c?.shows_system) ? asked : fallback;
   const setTab = (value: string | null) =>
     setSearchParams(
       (prev) => {
@@ -281,16 +152,6 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
       notify.error(countErrorMessage(error, 'Excel dosyası oluşturulamadı'));
     } finally {
       setLoadingLines(null);
-    }
-  };
-
-  const doPrefill = async (data: PrefillInput) => {
-    try {
-      const { added } = await prefill.mutateAsync(data);
-      notify.success(`${added.cards} kart, ${added.pieces} sac / boy satırı eklendi`);
-      setPrefilling(false);
-    } catch (error) {
-      notify.error(countErrorMessage(error, 'Doldurulamadı'));
     }
   };
 
@@ -353,7 +214,7 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
   const total = c ? c.line_count + c.piece_line_count : 0;
   const counted = c ? c.counted_count + c.piece_counted_count : 0;
   const progress = total ? Math.round((counted / total) * 100) : 0;
-  const sheetCount = (kind: 'plate' | 'boy') =>
+  const sheetCount = (kind: 'plate' | 'boy' | 'job') =>
     (c?.sheets ?? []).filter((s) => s.kind === kind).length;
 
   return (
@@ -495,33 +356,28 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
           <Alert color="grape" icon={<FaIcon icon="fas fa-redo" />}>
             {c.recount_count} satır tekrar sayılacak: "Tekrar say" işaretli satırlar
             {mode.perJob
-              ? ' ("Tekrar sayılacak" süzgeciyle bulun)'
+              ? " (İş Kutuları'nda Tekrar sütunu dolu kutularda)"
               : " (raflarda, Konumsuz'da ve föylerde)"}
             .
           </Alert>
         ) : null}
 
-        {mode.counting && mode.perJob ? (
-          <Group>
-            <Button
-              variant="default"
-              leftSection={<FaIcon icon="fas fa-fill-drip" />}
-              onClick={() => setPrefilling(true)}
-            >
-              Bakiyelerden Doldur
-            </Button>
-          </Group>
-        ) : null}
-
         {c ? (
           <Tabs value={tab} onChange={setTab} keepMounted={false}>
             <Tabs.List mb="md">
+              {mode.perJob ? (
+                <Tabs.Tab value="jobs" leftSection={<FaIcon icon="fas fa-box-open" />}>
+                  İş Kutuları ({sheetCount('job')} föy)
+                </Tabs.Tab>
+              ) : null}
               <Tabs.Tab value="cards" leftSection={<FaIcon icon="fas fa-cubes" />}>
                 Kartlar ({c.counted_count}/{c.line_count})
               </Tabs.Tab>
-              <Tabs.Tab value="plate" leftSection={<FaIcon icon="fas fa-layer-group" />}>
-                {mode.perJob ? 'Sac' : `Sac (${sheetCount('plate')} föy)`}
-              </Tabs.Tab>
+              {mode.perJob ? null : (
+                <Tabs.Tab value="plate" leftSection={<FaIcon icon="fas fa-layer-group" />}>
+                  Sac ({sheetCount('plate')} föy)
+                </Tabs.Tab>
+              )}
               <Tabs.Tab value="boy" leftSection={<FaIcon icon="fas fa-ruler-horizontal" />}>
                 {mode.perJob ? 'Boy' : `Boy (${sheetCount('boy')} föy)`}
               </Tabs.Tab>
@@ -531,6 +387,11 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
                 </Tabs.Tab>
               ) : null}
             </Tabs.List>
+            {mode.perJob ? (
+              <Tabs.Panel value="jobs">
+                <CountJobs count={c} mode={mode} />
+              </Tabs.Panel>
+            ) : null}
             <Tabs.Panel value="cards">
               {mode.perJob ? (
                 <CountCardLines countId={countId} mode={mode} />
@@ -538,13 +399,11 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
                 <CountLocations count={c} mode={mode} />
               )}
             </Tabs.Panel>
-            <Tabs.Panel value="plate">
-              {mode.perJob ? (
-                <CountPieceLines kind="plate" countId={countId} mode={mode} />
-              ) : (
+            {mode.perJob ? null : (
+              <Tabs.Panel value="plate">
                 <CountSheets count={c} kind="plate" mode={mode} />
-              )}
-            </Tabs.Panel>
+              </Tabs.Panel>
+            )}
             <Tabs.Panel value="boy">
               {mode.perJob ? (
                 <CountPieceLines kind="boy" countId={countId} mode={mode} />
@@ -566,14 +425,6 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
         ) : null}
       </Stack>
 
-      {prefilling && c ? (
-        <PrefillModal
-          count={c}
-          submitting={prefill.isPending}
-          onClose={() => setPrefilling(false)}
-          onSubmit={(data) => void doPrefill(data)}
-        />
-      ) : null}
       {printing && c && sheet ? (
         <PaperPrintCopy>
           <div data-testid="count-sheet">
