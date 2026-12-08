@@ -46,11 +46,14 @@ const PROGRESS = () => [
     id: 6,
     code: 'R-02',
     name: '',
-    inventories: ['hammadde'],
-    lines: 0,
-    counted: 0,
+    inventories: ['hammadde', 'plate'],
+    // Plates on the rack are not shelf progress for cards.
+    lines: 2,
+    counted: 2,
     recount: 0,
     counted_by: [],
+    cards: { lines: 0, counted: 0, recount: 0 },
+    plate: { lines: 2, counted: 2, recount: 0 },
   },
   // A plate rack is not a shelf for cards.
   {
@@ -432,6 +435,10 @@ it('counts a shelf: picks the location (kept in the address) and adds a card lin
   // Only Hammadde shelves; the plate rack and the empty Konumsuz are left out.
   expect(within(progress).getByText('R-01 · Raf 1')).toBeInTheDocument();
   expect(within(progress).getByText('R-02')).toBeInTheDocument();
+  // R-02's plate lines are not card progress: no cards counted there yet.
+  expect(
+    within(within(progress).getByText('R-02').closest('tr')!).getByText('sayılmadı'),
+  ).toBeInTheDocument();
   expect(within(progress).queryByText(/S-01/)).toBeNull();
   expect(within(progress).queryByText('Konumsuz')).toBeNull();
   expect(screen.getByText('Tam sayım')).toBeInTheDocument();

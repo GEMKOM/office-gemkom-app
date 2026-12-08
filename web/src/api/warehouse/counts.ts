@@ -40,6 +40,16 @@ export interface StockCountLocationProgress {
   recount: number;
   /** Who counted its lines. */
   counted_by: string[];
+  /** The same split by kind: a rack may hold cards and plates / bars. */
+  cards?: StockCountProgressTally;
+  plate?: StockCountProgressTally;
+  boy?: StockCountProgressTally;
+}
+
+export interface StockCountProgressTally {
+  lines: number;
+  counted: number;
+  recount: number;
 }
 
 export type CountSheetKind = 'plate' | 'boy' | 'job';

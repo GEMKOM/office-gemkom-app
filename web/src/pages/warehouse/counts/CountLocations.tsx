@@ -10,11 +10,14 @@ export const LOCATION_PARAM = 'konum';
 
 const NONE = 'none';
 
-/** Hammadde shelves, and the lines on no shelf when there are any. */
+/**
+ * Hammadde shelves, and the card lines on no shelf when there are any. The
+ * figures are the card lines only (a rack may also hold plates / bars).
+ */
 function shelves(count: StockCount): StockCountLocationProgress[] {
-  return (count.locations_progress ?? []).filter((p) =>
-    p.id === null ? p.lines > 0 : p.inventories.includes('hammadde'),
-  );
+  return (count.locations_progress ?? [])
+    .map((p) => (p.cards ? { ...p, ...p.cards } : p))
+    .filter((p) => (p.id === null ? p.lines > 0 : p.inventories.includes('hammadde')));
 }
 
 const keyOf = (p: StockCountLocationProgress) => (p.id === null ? NONE : String(p.id));
