@@ -60,7 +60,7 @@ it('groups Depo into Stoklar, Giriş / Çıkış, Sayım and Raporlar', async ()
       'Depo Transferi',
     ]),
   );
-  expect(links('Sayım')).toEqual(['Stok Sayımı']);
+  expect(links('Sayım')).toEqual(['Stok Sayımı', 'Sayım Onayları']);
 
   await waitFor(() => expect(card('Stoklar')).toHaveTextContent('1.240 stok kartı'));
   await waitFor(() => expect(card('Sayım')).toHaveTextContent('2 açık sayım'));

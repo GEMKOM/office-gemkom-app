@@ -196,6 +196,7 @@
   "/planning/linear-cutting/tasks",
   "/planning/linear-cutting/capacity",
   "/warehouse",
+  "/warehouse/count-approvals",
   "/warehouse/counts",
   "/warehouse/production-slips",
   "/warehouse/hammadde",

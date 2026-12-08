@@ -46,6 +46,7 @@ const COUNT: StockCount = {
   piece_totals: null,
   locations_progress: null,
   jobs_progress: null,
+  parts: null,
   sheets: null,
   review: null,
   shows_system: true,

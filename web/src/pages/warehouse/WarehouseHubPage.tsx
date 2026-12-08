@@ -16,6 +16,7 @@ const PULLS = '/warehouse/pull-requests';
 const SLIPS = '/warehouse/production-slips';
 const TRANSFERS = '/warehouse/transfers';
 const COUNTS = '/warehouse/counts';
+const COUNT_APPROVALS = '/warehouse/count-approvals';
 const WEIGHT_REDUCTION = '/warehouse/weight-reduction';
 const FASON = '/warehouse/fason';
 const ACCOUNTING_EXPORT = '/warehouse/accounting-export';
@@ -90,7 +91,10 @@ export function WarehouseHubPage() {
             label: 'açık sayım',
           }
         : undefined,
-      features: [{ label: 'Stok Sayımı', icon: 'fas fa-clipboard-check', link: COUNTS }],
+      features: [
+        { label: 'Stok Sayımı', icon: 'fas fa-clipboard-check', link: COUNTS },
+        { label: 'Sayım Onayları', icon: 'fas fa-user-check', link: COUNT_APPROVALS },
+      ],
     },
     {
       title: 'Raporlar',

@@ -160,7 +160,7 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
     const ok = await confirm({
       title: 'Kontrole Gönder',
       icon: 'fas fa-paper-plane',
-      message: `${c.number} (bütün raflar ve föyler) onaya gönderilecek; gönderdikten sonra sayılan miktarlar değiştirilemez (onaylayan tekrar saydırmadıkça). Devam edilsin mi?`,
+      message: `${c.number} son kontrole alınacak: bütün raflar, föyler ve kutular onaylanmış olmalı. Kontrolde toplamlar${c.zero_uncounted ? ' ve kimsenin saymadığı stok' : ''} görülür; onaylayan işler ya da tekrar saydırır. Devam edilsin mi?`,
       confirmLabel: 'Evet, Gönder',
       cancelLabel: 'Vazgeç',
     });
@@ -258,14 +258,21 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
                   İptal
                 </Button>
               ) : null}
-              {mode.counting ? (
-                <Button
-                  leftSection={<FaIcon icon="fas fa-paper-plane" />}
-                  loading={submit.isPending}
-                  onClick={() => void doSubmit()}
+              {mode.counting || (c.status === 'draft' && c.can_approve) ? (
+                <Tooltip
+                  label="Her raf, föy ve kutu ayrı ayrı onaylandıktan sonra sayım son kontrole alınır"
+                  withArrow
+                  multiline
+                  w={300}
                 >
-                  Kontrole Gönder
-                </Button>
+                  <Button
+                    leftSection={<FaIcon icon="fas fa-paper-plane" />}
+                    loading={submit.isPending}
+                    onClick={() => void doSubmit()}
+                  >
+                    Kontrole Gönder
+                  </Button>
+                </Tooltip>
               ) : null}
             </Group>
           ) : undefined

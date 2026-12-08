@@ -75,6 +75,41 @@ export interface StockCountJobProgress {
   sheet: number | null;
 }
 
+export type CountPartStatus = 'counting' | 'review' | 'approved';
+
+/**
+ * A part of a count sent to approval on its own: a shelf's cards
+ * ('loc:<id>', 'loc:none'), a föy's plates / bars ('sheet:<id>') or an İş
+ * Emri job box ('job:<job no>'). A part with no entry is still being counted.
+ */
+export interface CountPart {
+  key: string;
+  label: string;
+  status: CountPartStatus;
+  status_label: string;
+  /** Why it was sent back, for its counters. */
+  note: string;
+  submitted_by_name: string | null;
+  submitted_at: string | null;
+  decided_by_name: string | null;
+  decided_at: string | null;
+}
+
+/** A part on the Sayım Onayları list, with its count. */
+export interface CountPartRow extends CountPart {
+  count: number;
+  count_number: string;
+  warehouse_code: string;
+  warehouse_name: string;
+  counted_on: string;
+  card_lines: number;
+  piece_lines: number;
+}
+
+export const shelfKey = (id: number | null) => `loc:${id ?? 'none'}`;
+export const sheetKey = (id: number) => `sheet:${id}`;
+export const jobKey = (jobNo: string) => `job:${jobNo}`;
+
 export type CountSheetKind = 'plate' | 'boy' | 'job';
 
 /** A printed föy: Sac (reserves sheet codes), Boy (blank rows) or İş Emri. */
@@ -99,8 +134,9 @@ export interface CountSheet {
   /** Boy föyü: blank rows printed. */
   rows: number;
   note: string;
-  /** Lines entered from it. */
+  /** Lines entered from it, and how many of them have a count. */
   line_count: number;
+  counted_count: number;
   created_by_name: string | null;
   created_at: string;
 }
@@ -152,6 +188,8 @@ export interface StockCount {
   locations_progress: StockCountLocationProgress[] | null;
   /** İş Emri: progress per job box, the unassigned stock first — detail only (null on Hammadde). */
   jobs_progress: StockCountJobProgress[] | null;
+  /** Parts sent to approval (the rest are still being counted) — detail only. */
+  parts: CountPart[] | null;
   /** Sac / Boy / iş emri föyleri — detail only. */
   sheets: CountSheet[] | null;
   /** Review totals per kind — detail only, while the system side is visible. */
@@ -438,6 +476,8 @@ export const countKeys = {
   pieceLines: (id: number, params: StockCountLinesParams) =>
     ['stockCounts', 'piece-lines', id, params] as const,
   review: (id: number, params: ReviewParams) => ['stockCounts', 'review', id, params] as const,
+  parts: (status: string) => ['stockCounts', 'parts', status] as const,
+  partReview: (id: number, key: string) => ['stockCounts', 'part-review', id, key] as const,
 };
 
 /** The backend's `detail` message, else the fallback. */
@@ -498,6 +538,28 @@ export function stockCountReviewQueryOptions(id: number, params: ReviewParams) {
       apiFetch<unknown>(`${detail(id)}review/`, { params: reviewParams(params), signal }).then(
         (data) => toPaginated<ReviewRow>(data),
       ),
+  });
+}
+
+/** A review row of one part: its lines in the row and what they counted (`here`). */
+export type PartReviewRow = ReviewRow & { here_line_ids: number[]; here: string | number | null };
+export type PartReview = Record<ReviewKind, PartReviewRow[]>;
+
+/** Parts of open counts: waiting for approval (review) or approved. */
+export function countPartsQueryOptions(status: 'review' | 'approved' | 'all') {
+  return queryOptions({
+    queryKey: countKeys.parts(status),
+    queryFn: ({ signal }) =>
+      apiFetch<CountPartRow[]>(`${BASE}parts/`, { params: { status }, signal }),
+  });
+}
+
+/** One part against the system (approvers only). */
+export function partReviewQueryOptions(id: number, key: string) {
+  return queryOptions({
+    queryKey: countKeys.partReview(id, key),
+    queryFn: ({ signal }) =>
+      apiFetch<PartReview>(`${detail(id)}part-review/`, { params: { key }, signal }),
   });
 }
 
@@ -612,7 +674,30 @@ export function fillJobBox(id: number, jobNo: string) {
   });
 }
 
-/** Sayımda → Kontrolde; 400 with a `detail` while a line is uncounted. */
+/** A shelf / föy / job box its counters are done with → Onayda. */
+export function submitCountPart(id: number, key: string) {
+  return apiFetch<StockCount>(`${detail(id)}submit-part/`, { method: 'POST', body: { key } });
+}
+
+/** Onayda → Onaylandı (approver only): locked until the count is posted. */
+export function approveCountPart(id: number, key: string) {
+  return apiFetch<StockCount>(`${detail(id)}approve-part/`, { method: 'POST', body: { key } });
+}
+
+export interface RejectPartInput {
+  key: string;
+  /** The lines to count again; none: all of the part's lines. */
+  line_ids?: number[];
+  piece_line_ids?: number[];
+  note?: string;
+}
+
+/** Back to its counters with the chosen lines (or all) emptied (approver only). */
+export function rejectCountPart(id: number, data: RejectPartInput) {
+  return apiFetch<StockCount>(`${detail(id)}reject-part/`, { method: 'POST', body: data });
+}
+
+/** Sayımda → Kontrolde once every part is approved; 400 with a `detail` otherwise. */
 export function submitStockCount(id: number) {
   return apiFetch<StockCount>(`${detail(id)}submit/`, { method: 'POST' });
 }

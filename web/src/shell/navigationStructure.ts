@@ -614,6 +614,11 @@ export const NAVIGATION_STRUCTURE: NavTree = {
             icon: 'fas fa-clipboard-check',
             children: {},
           },
+          '/warehouse/count-approvals': {
+            label: 'Sayım Onayları',
+            icon: 'fas fa-user-check',
+            children: {},
+          },
         },
       },
       '/warehouse#raporlar': {

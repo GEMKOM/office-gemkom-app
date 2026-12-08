@@ -22,6 +22,9 @@ let canApprove = false;
 let warehouse = 'HAMMADDE';
 let submitError: string | null = null;
 let sheets: Record<string, unknown>[] = [];
+// R-01's card line is counted (it can go to approval), and the parts sent so far.
+let shelfDone = false;
+let parts: Record<string, unknown>[] = [];
 
 const LABELS: Record<string, string> = {
   draft: 'Sayımda',
@@ -38,9 +41,9 @@ const PROGRESS = () => [
     name: 'Raf 1',
     inventories: ['hammadde'],
     lines: 1,
-    counted: status === 'draft' ? 0 : 1,
+    counted: status === 'draft' && !shelfDone ? 0 : 1,
     recount: 0,
-    counted_by: status === 'draft' ? [] : ['Ayşe'],
+    counted_by: status === 'draft' && !shelfDone ? [] : ['Ayşe'],
   },
   {
     id: 6,
@@ -143,6 +146,7 @@ const COUNT = () => ({
   piece_totals: { pieces: 0, kg: '0.000', pieces_without_weight: 0 },
   locations_progress: PROGRESS(),
   jobs_progress: warehouse === 'IS_EMRI' ? JOBS() : null,
+  parts,
   sheets,
   review: showsSystem() ? { cards: REVIEW, plate: REVIEW, boy: REVIEW } : null,
   shows_system: showsSystem(),
@@ -214,6 +218,7 @@ const sheet = (over: Record<string, unknown>) => ({
   rows: 0,
   note: '',
   line_count: 0,
+  counted_count: 0,
   created_by_name: 'Depo',
   created_at: '2026-12-04T08:10:00Z',
   ...over,
@@ -376,6 +381,8 @@ beforeEach(() => {
   warehouse = 'HAMMADDE';
   submitError = null;
   sheets = [];
+  shelfDone = false;
+  parts = [];
   fetchMock.mockReset();
   fetchMock.mockImplementation((url, init) => {
     const method = init?.method ?? 'GET';
@@ -419,6 +426,23 @@ beforeEach(() => {
           : sheet({}),
       ];
       return json(COUNT(), 201);
+    }
+    if (method === 'POST' && path === `${base}submit-part/`) {
+      const { key } = JSON.parse(String(init?.body ?? '{}')) as { key: string };
+      parts = [
+        {
+          key,
+          label: 'R-01 · Raf 1',
+          status: 'review',
+          status_label: 'Onayda',
+          note: '',
+          submitted_by_name: 'Depo',
+          submitted_at: '2026-12-08T09:00:00Z',
+          decided_by_name: null,
+          decided_at: null,
+        },
+      ];
+      return json(COUNT());
     }
     if (method === 'POST' && path === `${base}job-box/`) {
       return json({ added: { cards: 2, bars: 1 } });
@@ -532,6 +556,28 @@ it('saves a typed count on its own shelf line, and "Yok" saves 0', async () => {
   expect(posts('/5/lines/')[1]!.body).toEqual([
     { item: 7, job_no: '', location: 4, counted_quantity: '0' },
   ]);
+});
+
+it('sends a counted shelf to approval; it is locked while it waits', async () => {
+  shelfDone = true;
+  renderPage('/warehouse/counts?sayim=5&konum=4');
+  await screen.findByLabelText('Sayılan 0018 0012 0040 000 002');
+  fireEvent.click(screen.getByRole('button', { name: 'Onaya Gönder' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Onaya Gönder' });
+  expect(dialog).toHaveTextContent('R-01 · Raf 1 rafı (1 satır)');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Evet, Gönder' }));
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith('R-01 · Raf 1 rafı onaya gönderildi'),
+  );
+  expect(posts('/5/submit-part/')[0]!.body).toEqual({ key: 'loc:4' });
+  // Waiting for approval: no inputs, no adding on that shelf; the progress table says so.
+  await waitFor(() => expect(screen.queryByLabelText('Sayılan 0018 0012 0040 000 002')).toBeNull());
+  expect(screen.queryByRole('button', { name: 'Onaya Gönder' })).toBeNull();
+  expect(screen.queryByText('R-01 · Raf 1 rafında bulunanlar')).toBeNull();
+  const shelf = within(screen.getByRole('table', { name: 'Konum ilerlemesi' }))
+    .getByText('R-01 · Raf 1')
+    .closest('tr')!;
+  expect(shelf).toHaveTextContent('Onayda');
 });
 
 it('asks before removing a line: Vazgeç keeps it, Evet removes it', async () => {

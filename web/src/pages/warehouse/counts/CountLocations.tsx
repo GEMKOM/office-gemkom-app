@@ -1,8 +1,9 @@
 import { Alert, Paper, Progress, ScrollArea, Select, Stack, Table, Text } from '@mantine/core';
 import { useSearchParams } from 'react-router';
-import type { StockCount, StockCountLocationProgress } from '@/api/warehouse/counts';
+import { shelfKey, type StockCount, type StockCountLocationProgress } from '@/api/warehouse/counts';
 import { FaIcon } from '@/ui';
 import { CountCardLines } from './CountCardLines';
+import { CountPartBar, partMode, partStatus, PartStatusBadge } from './CountPartBar';
 import { type CountMode, mono, progressLabel } from './countShared';
 
 /** The address key of the chosen shelf: ?konum=<id>, or ?konum=none for the lines on no shelf. */
@@ -79,6 +80,7 @@ export function CountLocations({ count, mode }: { count: StockCount; mode: Count
                     <Table.Th w="30%">İlerleme</Table.Th>
                     <Table.Th ta="right">Tekrar</Table.Th>
                     <Table.Th>Sayan</Table.Th>
+                    <Table.Th>Onay</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
@@ -115,6 +117,11 @@ export function CountLocations({ count, mode }: { count: StockCount; mode: Count
                         </Table.Td>
                         <Table.Td ta="right">{p.recount || '–'}</Table.Td>
                         <Table.Td>{p.counted_by.join(', ') || '–'}</Table.Td>
+                        <Table.Td>
+                          {p.lines ? (
+                            <PartStatusBadge status={partStatus(count, shelfKey(p.id))} />
+                          ) : null}
+                        </Table.Td>
                       </Table.Tr>
                     );
                   })}
@@ -138,13 +145,23 @@ export function CountLocations({ count, mode }: { count: StockCount; mode: Count
       ) : null}
 
       {chosen ? (
-        <CountCardLines
-          key={keyOf(chosen)}
-          countId={count.id}
-          location={chosen.id ?? NONE}
-          locationLabel={progressLabel(chosen)}
-          mode={mode}
-        />
+        <>
+          <CountPartBar
+            count={count}
+            partKey={shelfKey(chosen.id)}
+            label={chosen.id === null ? 'Konumsuz kartlar' : `${progressLabel(chosen)} rafı`}
+            lines={chosen.lines}
+            counted={chosen.counted}
+            mode={mode}
+          />
+          <CountCardLines
+            key={keyOf(chosen)}
+            countId={count.id}
+            location={chosen.id ?? NONE}
+            locationLabel={progressLabel(chosen)}
+            mode={partMode(mode, partStatus(count, shelfKey(chosen.id)))}
+          />
+        </>
       ) : rows.length ? (
         <Text size="sm" c="dimmed">
           Satırları görmek ve kart eklemek için bir konum seçin.

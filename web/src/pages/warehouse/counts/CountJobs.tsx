@@ -17,6 +17,7 @@ import {
   createCountSheet,
   fetchAllCountLines,
   fillJobBox,
+  jobKey,
   useCountMutation,
   type CountSheet,
   type PieceCountLine,
@@ -26,6 +27,7 @@ import {
 } from '@/api/warehouse/counts';
 import { FaIcon, notify, PaperPrintCopy, usePaperPrint } from '@/ui';
 import { CountCardLines } from './CountCardLines';
+import { CountPartBar, partMode, partStatus, PartStatusBadge } from './CountPartBar';
 import { CountPieceLines } from './CountPieceLines';
 import { type CountMode, mono } from './countShared';
 import { jobBoxLabel, JobSheetReport } from './SheetPrint';
@@ -81,6 +83,8 @@ function JobBox({
   mode: CountMode;
 }) {
   const label = jobBoxLabel(job.job_no, job.job_title);
+  // The box's own mode: entered only while it is being counted (not sent to approval).
+  const boxMode = partMode(mode, partStatus(count, jobKey(job.job_no)));
   const [printData, setPrintData] = useState<PrintData | null>(null);
   const [preparing, setPreparing] = useState(false);
   const { printing, print } = usePaperPrint(
@@ -106,7 +110,7 @@ function JobBox({
     setPreparing(true);
     try {
       let sheet = existing;
-      if (!sheet || mode.counting) {
+      if (!sheet || boxMode.counting) {
         // Making it (or asking again) also brings the box's list onto the count.
         const updated = await create.mutateAsync(job.job_no);
         sheet = (updated.sheets ?? []).find((s) => s.kind === 'job' && s.job_no === job.job_no);
@@ -140,7 +144,7 @@ function JobBox({
             </Text>
           </Stack>
           <Group gap="xs">
-            {mode.counting && job.lines === 0 && held > 0 ? (
+            {boxMode.counting && job.lines === 0 && held > 0 ? (
               <Button
                 variant="default"
                 leftSection={<FaIcon icon="fas fa-box-open" />}
@@ -150,7 +154,7 @@ function JobBox({
                 Kutunun Listesini Getir
               </Button>
             ) : null}
-            {mode.counting || existing ? (
+            {boxMode.counting || existing ? (
               <Button
                 leftSection={<FaIcon icon="fas fa-print" />}
                 loading={preparing}
@@ -163,8 +167,16 @@ function JobBox({
         </Group>
       </Paper>
 
-      <CountCardLines countId={count.id} jobNo={job.job_no} jobLabel={label} mode={mode} />
-      <CountPieceLines countId={count.id} kind="boy" jobNo={job.job_no} mode={mode} />
+      <CountPartBar
+        count={count}
+        partKey={jobKey(job.job_no)}
+        label={job.job_no ? `İş ${job.job_no} kutusu` : 'Atanmamış stok'}
+        lines={job.lines}
+        counted={job.counted}
+        mode={mode}
+      />
+      <CountCardLines countId={count.id} jobNo={job.job_no} jobLabel={label} mode={boxMode} />
+      <CountPieceLines countId={count.id} kind="boy" jobNo={job.job_no} mode={boxMode} />
 
       {printing && printData ? (
         <PaperPrintCopy>
@@ -277,6 +289,7 @@ export function CountJobs({ count, mode }: { count: StockCount; mode: CountMode 
                     <Table.Th ta="right">Tekrar</Table.Th>
                     <Table.Th>Sayan</Table.Th>
                     <Table.Th>Föy</Table.Th>
+                    <Table.Th>Onay</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
@@ -324,6 +337,11 @@ export function CountJobs({ count, mode }: { count: StockCount; mode: CountMode 
                         <Table.Td ta="right">{r.recount || '–'}</Table.Td>
                         <Table.Td>{r.counted_by.join(', ') || '–'}</Table.Td>
                         <Table.Td>{r.sheet ?? '–'}</Table.Td>
+                        <Table.Td>
+                          {r.lines ? (
+                            <PartStatusBadge status={partStatus(count, jobKey(r.job_no))} />
+                          ) : null}
+                        </Table.Td>
                       </Table.Tr>
                     );
                   })}
