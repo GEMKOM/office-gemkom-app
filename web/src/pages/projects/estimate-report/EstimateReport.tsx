@@ -6,6 +6,7 @@ import {
   cancelEstimate,
   createEstimate,
   ESTIMATE_STATUS,
+  estimateRefusal,
   estimatorKeys,
   estimatorMethodQueryOptions,
   getEstimate,
@@ -13,6 +14,8 @@ import {
   getWeldSchedule,
   REVIEW_LABELS,
   reviewEstimate,
+  type EstimateRefusal,
+  type EstimateRefusalKind,
   type EstimateReport as Report,
   type EstimateScope,
   type EstimateSubject,
@@ -105,6 +108,45 @@ function StatusPill({ status }: { status: string }) {
   );
 }
 
+const REFUSAL_TITLE: Record<EstimateRefusalKind, string> = {
+  daily: 'Günlük harcama sınırı doldu',
+  monthly: 'Aylık harcama sınırı doldu',
+  concurrency: 'Şu anda çok fazla tahmin çalışıyor',
+  fast: 'Hızlı mod için yetkiniz yok',
+};
+
+/** Shown when the server's own sentence is missing. */
+const REFUSAL_HINT: Record<EstimateRefusalKind, string> = {
+  daily: 'Sınır gece yarısı (İstanbul saati) sıfırlanır. Acil bir iş için yöneticinizle görüşün.',
+  monthly: 'Sınır ayın ilk günü sıfırlanır. Acil bir iş için yöneticinizle görüşün.',
+  concurrency: 'Çalışan tahminlerden biri bitince (genellikle 6–15 dakika) tekrar deneyin.',
+  fast: 'Tahmini normal modda başlatabilirsiniz. Hızlı mod yetkisi IT > Yetkiler sayfasından verilir.',
+};
+
+const usd = (n: number) => `$${n.toFixed(2)}`;
+
+/** Why a new run was not started: the spend / concurrency guard (429) or the fast-mode right (403). */
+function RefusalNotice({ refusal: r }: { refusal: EstimateRefusal }) {
+  const figures: string[] = [];
+  if (r.kind === 'daily' || r.kind === 'monthly') {
+    if (r.spentTodayUsd !== undefined && r.dailyCapUsd) figures.push(`Bugün ${usd(r.spentTodayUsd)} / ${usd(r.dailyCapUsd)}`);
+    if (r.spentMonthUsd !== undefined && r.monthlyCapUsd)
+      figures.push(`Bu ay ${usd(r.spentMonthUsd)} / ${usd(r.monthlyCapUsd)}`);
+  } else if (r.kind === 'concurrency' && r.openExecutions !== undefined && r.maxOpenExecutions) {
+    figures.push(`Çalışan: ${r.openExecutions} / en fazla ${r.maxOpenExecutions}`);
+  }
+  return (
+    <div className="est-notice est-refusal" role="alert" data-refusal={r.kind}>
+      <i className={`fas ${r.kind === 'fast' ? 'fa-lock' : 'fa-hourglass-half'}`} aria-hidden />
+      <div>
+        <strong>{REFUSAL_TITLE[r.kind]}</strong>
+        <div>{r.detail || REFUSAL_HINT[r.kind]}</div>
+        {figures.length ? <div className="est-refusal-figures">{figures.join(' · ')}</div> : null}
+      </div>
+    </div>
+  );
+}
+
 interface NavState {
   active: string;
   stuck: boolean;
@@ -127,6 +169,7 @@ export function EstimateReport({ subject, onChange }: EstimateReportProps) {
   const [reportId, setReportId] = useState<number | null>(fixed ? subject.reportId : null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<EstimateRefusal | null>(null);
   const [scope, setScope] = useState<EstimateScope | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState('');
@@ -358,6 +401,7 @@ export function EstimateReport({ subject, onChange }: EstimateReportProps) {
 
   const showReport = (id: number) => {
     setActionError(null);
+    setRefusal(null);
     setReportId(id);
   };
 
@@ -365,6 +409,7 @@ export function EstimateReport({ subject, onChange }: EstimateReportProps) {
     if (busy || !createTarget) return;
     setBusy(true);
     setActionError(null);
+    setRefusal(null);
     try {
       const row = await createEstimate(createTarget, currentScope);
       notify.info(`Tahmin v${row.version} sıraya alındı. 6–15 dakika sürer; bu sekme kendini günceller.`);
@@ -372,7 +417,9 @@ export function EstimateReport({ subject, onChange }: EstimateReportProps) {
       showReport(row.id);
     } catch (e) {
       const runningId = isApiError(e) && e.status === 409 ? (e.data as { id?: number } | undefined)?.id : undefined;
+      const refused = estimateRefusal(e);
       if (runningId) showReport(runningId);
+      else if (refused) setRefusal(refused);
       else setActionError(errorMessage(e, 'Tahmin başlatılamadı'));
     } finally {
       setBusy(false);
@@ -530,6 +577,7 @@ export function EstimateReport({ subject, onChange }: EstimateReportProps) {
             <span>{actionError}</span>
           </div>
         ) : null}
+        {refusal ? <RefusalNotice refusal={refusal} /> : null}
         <VersionNotice report={report} onShow={showReport} />
         <div className="est-body">
           <StateBlock
