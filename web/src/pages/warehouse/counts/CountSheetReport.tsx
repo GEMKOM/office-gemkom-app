@@ -2,7 +2,7 @@ import { Fragment, type CSSProperties } from 'react';
 import type { StockCount } from '@/api/warehouse/counts';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { PaperForm, PaperGrid, PaperSection, PaperTable, PaperTextCell } from '@/ui';
-import { locationsText } from './countShared';
+import { scopeText } from './countShared';
 import type { CountSheetRow } from './countSheet';
 
 const box: CSSProperties = { width: 110, minWidth: 110 };
@@ -10,22 +10,19 @@ const group: CSSProperties = { fontWeight: 700, background: 'rgba(0, 0, 0, 0.04)
 const blank = '______________________';
 
 /**
- * Sayım Föyü: every line to count, shelf by shelf, with an empty box for the
- * count. Never the system quantity (the count is blind).
+ * İş Emri's Sayım Föyü: every line to count, with an empty box for the count.
+ * Never the system quantity (the count is blind). (Hammadde prints its Sac /
+ * Boy föyleri instead; İş Emri gets its own job föy later.)
  */
 export function CountSheetReport({
   count,
   rows,
-  family,
   printedAt,
 }: {
   count: StockCount;
   rows: CountSheetRow[];
-  /** The family this sheet is for (each family is counted at its own computer). */
-  family?: { code: string; name: string } | null;
   printedAt?: Date;
 }) {
-  const familyText = family ? `${family.code} ${family.name}`.trim() : 'Tüm aileler';
   const perJob = count.warehouse_code === 'IS_EMRI';
   const columns = perJob ? 9 : 8;
   return (
@@ -36,7 +33,6 @@ export function CountSheetReport({
       meta={[
         { label: 'Sayım No', value: count.number, mono: true },
         { label: 'Depo', value: count.warehouse_name },
-        { label: 'Aile', value: familyText },
         { label: 'Tarih', value: formatDate(count.counted_on) },
       ]}
       banner={
@@ -54,8 +50,7 @@ export function CountSheetReport({
       <PaperSection number={1} title="Sayım">
         <PaperGrid>
           <PaperTextCell label="Depo" value={count.warehouse_name} />
-          <PaperTextCell label="Aile" value={familyText} />
-          <PaperTextCell label="Konumlar" value={locationsText(count)} />
+          <PaperTextCell label="Kapsam" value={scopeText(count)} />
           <PaperTextCell label="Satır" value={rows.length} />
         </PaperGrid>
       </PaperSection>

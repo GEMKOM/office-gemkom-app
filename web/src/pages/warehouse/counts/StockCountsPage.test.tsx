@@ -2,7 +2,6 @@ import { authedFetch } from '@/auth/authService';
 import { ModalsProvider } from '@mantine/modals';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useLocation } from 'react-router';
-import { pickShape } from '@/test/plateShape';
 import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
 import { StockCountsPage } from './StockCountsPage';
@@ -20,17 +19,9 @@ const fetchMock = vi.mocked(authedFetch);
 
 let status = 'draft';
 let canApprove = false;
+let warehouse = 'HAMMADDE';
 let submitError: string | null = null;
-type Family = {
-  code: string;
-  name: string;
-  kind: 'cards' | 'plate' | 'boy';
-  lines: number;
-  counted: number;
-  recount: number;
-  stock_rows: number;
-};
-let families: Family[] | null = null;
+let sheets: Record<string, unknown>[] = [];
 
 const LABELS: Record<string, string> = {
   draft: 'Sayımda',
@@ -40,15 +31,62 @@ const LABELS: Record<string, string> = {
 };
 const showsSystem = () => status === 'posted' || (status === 'review' && canApprove);
 
+const PROGRESS = () => [
+  {
+    id: 4,
+    code: 'R-01',
+    name: 'Raf 1',
+    inventories: ['hammadde'],
+    lines: 1,
+    counted: status === 'draft' ? 0 : 1,
+    recount: 0,
+    counted_by: status === 'draft' ? [] : ['Ayşe'],
+  },
+  {
+    id: 6,
+    code: 'R-02',
+    name: '',
+    inventories: ['hammadde'],
+    lines: 0,
+    counted: 0,
+    recount: 0,
+    counted_by: [],
+  },
+  // A plate rack is not a shelf for cards.
+  {
+    id: 8,
+    code: 'S-01',
+    name: 'Sac rafı',
+    inventories: ['plate'],
+    lines: 0,
+    counted: 0,
+    recount: 0,
+    counted_by: [],
+  },
+  {
+    id: null,
+    code: null,
+    name: '',
+    inventories: [],
+    lines: 0,
+    counted: 0,
+    recount: 0,
+    counted_by: [],
+  },
+];
+
+const REVIEW = { rows: 2, differs: 1, over_limit: 1, missing: 1, new: 0 };
+
 const COUNT = () => ({
   id: 5,
   number: 'SAY-2026-0005',
   warehouse: 1,
-  warehouse_code: 'HAMMADDE',
-  warehouse_name: 'Hammadde Deposu',
-  locations: [{ id: 4, code: 'R-01', name: 'Raf 1' }],
+  warehouse_code: warehouse,
+  warehouse_name: warehouse === 'IS_EMRI' ? 'İş Emri Deposu' : 'Hammadde Deposu',
+  locations: [],
   status,
   status_label: LABELS[status],
+  zero_uncounted: true,
   counted_on: '2026-12-04',
   note: '',
   created_by_name: 'Depo',
@@ -59,13 +97,15 @@ const COUNT = () => ({
   posted_at: null,
   line_count: 1,
   counted_count: status === 'draft' ? 0 : 1,
-  piece_line_count: 1,
-  piece_counted_count: status === 'draft' ? 0 : 1,
+  piece_line_count: 0,
+  piece_counted_count: 0,
   recount_count: 0,
-  difference_count: showsSystem() ? 2 : null,
+  difference_count: showsSystem() ? 1 : null,
   over_limit_count: showsSystem() ? 1 : null,
   piece_totals: { pieces: 0, kg: '0.000', pieces_without_weight: 0 },
-  families,
+  locations_progress: PROGRESS(),
+  sheets,
+  review: showsSystem() ? { cards: REVIEW, plate: REVIEW, boy: REVIEW } : null,
   shows_system: showsSystem(),
   can_approve: canApprove,
 });
@@ -76,63 +116,180 @@ const LINE = () => ({
   item_code: '0018 0012 0040 000 002',
   item_name: 'CİVATA M12x40 DIN 933 8.8',
   item_unit: 'adet',
-  job_no: '',
-  location_code: 'R-01',
+  job_no: warehouse === 'IS_EMRI' ? '24-118' : '',
+  location: warehouse === 'IS_EMRI' ? null : 4,
+  location_code: warehouse === 'IS_EMRI' ? null : 'R-01',
   counted_quantity: status === 'draft' ? null : '5.000',
   counted_at: status === 'draft' ? null : '2026-12-04T08:30:00Z',
   counted_by_name: status === 'draft' ? null : 'Ayşe',
   recount: false,
+  auto_zero: false,
   system_quantity: showsSystem() ? '2.000' : null,
   difference: showsSystem() ? '3.000' : null,
   over_limit: showsSystem() ? true : null,
   note: '',
 });
 
-const PIECE_LINE = () => ({
-  id: 11,
-  item: 10,
-  item_code: '0100 0000 0010 000 000',
-  item_name: '10 mm ST 37-2 SAC',
+const ITEM = {
+  id: 7,
+  code: '0018 0012 0040 000 002',
+  name: 'CİVATA M12x40 DIN 933 8.8',
+  unit: 'adet',
+  is_active: true,
+};
+
+const pieceCard = (id: number, code: string, name: string, kind: 'plate' | 'boy') => ({
+  id,
+  code,
+  name,
+  unit: kind === 'plate' ? 'kg' : 'metre',
+  is_active: true,
+  category_code: code.slice(0, 4),
+  category_name: '',
+  kind,
+  plate_thickness_mm: kind === 'plate' ? '10' : null,
+  kg_per_m: kind === 'boy' ? '9.42' : null,
+  density_g_cm3: '7.85',
+  missing: '',
+  pieces: 0,
+  lots: 0,
+  kg: null,
+});
+const PLATE_CARD = pieceCard(10, '0100 0000 0010 000 000', '10 mm ST 37-2 SAC', 'plate');
+const BAR_CARD = pieceCard(12, '0008 0080 0050 005 000', 'KUTU 80*50*5', 'boy');
+
+const sheet = (over: Record<string, unknown>) => ({
+  id: 21,
+  number: 1,
   kind: 'plate',
-  piece: 1,
-  piece_code: 'S26-00001',
-  location_code: 'R-01',
-  width_mm: '1500.0',
-  length_mm: '3000.0',
-  shape: 'rectangle',
-  area_m2: null,
+  kind_label: 'Sac',
+  location: 8,
+  location_code: 'S-01',
+  location_name: 'Sac rafı',
   job_no: '',
-  counted_quantity: status === 'draft' ? null : 4,
-  counted_at: null,
-  counted_by_name: null,
-  recount: false,
-  system_quantity: showsSystem() ? 4 : null,
-  difference: showsSystem() ? 0 : null,
-  over_limit: showsSystem() ? false : null,
-  unit_kg: '353.250',
-  counted_kg: null,
-  heat_number: '',
-  certificate_no: '',
+  code_year: 2026,
+  code_first: 101,
+  code_last: 103,
+  codes: ['S26-00101', 'S26-00102', 'S26-00103'],
+  used_codes: 0,
+  rows: 0,
   note: '',
-  result_piece: null,
+  line_count: 0,
+  created_by_name: 'Depo',
+  created_at: '2026-12-04T08:10:00Z',
+  ...over,
 });
 
+const location = (id: number, code: string, inventories: string[]) => ({
+  id,
+  code,
+  name: '',
+  description: '',
+  inventories,
+  inventory_labels: [],
+  is_active: true,
+  piece_count: 0,
+  balance_count: 0,
+  created_by_username: null,
+  created_at: '2026-11-01T00:00:00Z',
+  updated_at: '2026-11-01T00:00:00Z',
+});
 const LOCATIONS = [
-  {
-    id: 4,
-    code: 'R-01',
-    name: 'Raf 1',
-    description: '',
-    inventories: ['hammadde'],
-    inventory_labels: ['Hammadde'],
-    is_active: true,
-    piece_count: 0,
-    balance_count: 3,
-    created_by_username: null,
-    created_at: '2026-11-01T00:00:00Z',
-    updated_at: '2026-11-01T00:00:00Z',
-  },
+  location(4, 'R-01', ['hammadde']),
+  location(8, 'S-01', ['plate']),
+  location(9, 'B-01', ['boy']),
 ];
+
+// Kontrol rows: a counted card, a card nobody counted, a sheet nobody found, bars nobody counted.
+const REVIEW_ROWS: Record<string, unknown[]> = {
+  cards: [
+    {
+      key: 'c7:',
+      kind: 'cards',
+      item: 7,
+      item_code: '0018 0012 0040 000 002',
+      item_name: 'CİVATA M12x40 DIN 933 8.8',
+      item_unit: 'adet',
+      job_no: '',
+      counted: '5.000',
+      system: '2.000',
+      difference: '3.000',
+      over_limit: true,
+      status: 'differs',
+      recount: false,
+      locations: [{ code: 'R-01', quantity: '5.000', counted_by: 'Ayşe' }],
+      line_ids: [31],
+      held: 0,
+    },
+    {
+      key: 'c8:',
+      kind: 'cards',
+      item: 8,
+      item_code: '0018 0016 0040 000 001',
+      item_name: 'CİVATA M16',
+      item_unit: 'adet',
+      job_no: '',
+      counted: null,
+      system: '4.000',
+      difference: '-4.000',
+      over_limit: true,
+      status: 'missing',
+      recount: false,
+      locations: [{ code: 'R-02', quantity: null, counted_by: null }],
+      line_ids: [],
+      held: 0,
+    },
+  ],
+  plate: [
+    {
+      key: 's55',
+      kind: 'plate',
+      line_id: null,
+      line_ids: [],
+      code: 'S26-00042',
+      piece: 55,
+      item: 10,
+      item_code: '0100 0000 0010 000 000',
+      item_name: '10 mm ST 37-2 SAC',
+      width_mm: '1500.0',
+      length_mm: '3000.0',
+      shape: 'rectangle',
+      location_code: 'S-01',
+      sheet_number: null,
+      counted: null,
+      system: 1,
+      system_item_code: '0100 0000 0010 000 000',
+      system_width_mm: '1500.0',
+      system_length_mm: '3000.0',
+      system_location_code: 'S-01',
+      changes: [],
+      status: 'missing',
+      recount: false,
+      counted_by: null,
+      held: 0,
+    },
+  ],
+  boy: [
+    {
+      key: 'b12:3000.0:',
+      kind: 'boy',
+      item: 12,
+      item_code: '0008 0080 0050 005 000',
+      item_name: 'KUTU 80*50*5',
+      length_mm: '3000.0',
+      job_no: '',
+      counted: null,
+      system: 2,
+      difference: -2,
+      over_limit: true,
+      status: 'missing',
+      recount: false,
+      locations: [{ code: 'B-01', quantity: null, counted_by: null }],
+      line_ids: [],
+      held: 1,
+    },
+  ],
+};
 
 function json(body: unknown, code = 200) {
   return Promise.resolve(new Response(JSON.stringify(body), { status: code }));
@@ -148,6 +305,8 @@ function calls(): Call[] {
 }
 const posts = (suffix: string) =>
   calls().filter((c) => c.method === 'POST' && c.url.pathname.endsWith(suffix));
+const gets = (suffix: string) =>
+  calls().filter((c) => c.method === 'GET' && c.url.pathname.endsWith(suffix));
 
 function LocationProbe() {
   return <div data-testid="location">{useLocation().search}</div>;
@@ -163,15 +322,26 @@ function renderPage(route = '/warehouse/counts') {
   );
 }
 
+/** Types into a remote card search and picks the option matching `option`. */
+async function pickRemote(scope: HTMLElement, label: string, term: string, option: RegExp) {
+  Element.prototype.scrollIntoView ??= () => {};
+  const picker = within(scope).getByLabelText(label);
+  picker.focus();
+  fireEvent.change(picker, { target: { value: term } });
+  fireEvent.click(await screen.findByRole('option', { name: option, hidden: true }));
+}
+
 beforeEach(() => {
   status = 'draft';
   canApprove = false;
+  warehouse = 'HAMMADDE';
   submitError = null;
-  families = null;
+  sheets = [];
   fetchMock.mockReset();
   fetchMock.mockImplementation((url, init) => {
     const method = init?.method ?? 'GET';
-    const path = new URL(String(url), 'https://api.test').pathname;
+    const u = new URL(String(url), 'https://api.test');
+    const path = u.pathname;
     const base = '/warehouse/stock-counts/5/';
     if (method === 'GET' && path === '/warehouse/stock-counts/') {
       return json({ count: 1, results: [{ ...COUNT(), piece_totals: null }] });
@@ -179,18 +349,19 @@ beforeEach(() => {
     if (method === 'POST' && path === '/warehouse/stock-counts/') return json(COUNT(), 201);
     if (method === 'GET' && path === base) return json(COUNT());
     if (method === 'GET' && path === `${base}lines/`) return json({ count: 1, results: [LINE()] });
-    if (method === 'GET' && path === `${base}piece-lines/`) {
-      return json({ count: 1, results: [PIECE_LINE()] });
+    if (method === 'GET' && path === `${base}piece-lines/`) return json({ count: 0, results: [] });
+    if (method === 'GET' && path === `${base}review/`) {
+      const rows = REVIEW_ROWS[u.searchParams.get('kind') ?? 'cards'] ?? [];
+      return json({ count: rows.length, results: rows });
     }
     if (method === 'POST' && (path === `${base}lines/` || path === `${base}piece-lines/`)) {
       return json(COUNT());
     }
-    if (
-      method === 'POST' &&
-      (path === `${base}remove-lines/` || path === `${base}remove-piece-lines/`)
-    ) {
-      return json({ removed: 1 });
+    if (method === 'POST' && path === `${base}sheets/`) {
+      sheets = [...sheets, sheet({})];
+      return json(COUNT(), 201);
     }
+    if (method === 'POST' && path === `${base}remove-lines/`) return json({ removed: 1 });
     if (method === 'POST' && path === `${base}prefill/`) {
       return json({ added: { cards: 3, pieces: 0 } });
     }
@@ -207,7 +378,13 @@ beforeEach(() => {
       status = 'posted';
       return json(COUNT());
     }
-    if (path === '/warehouse/locations/') return json({ count: 1, results: LOCATIONS });
+    if (path === '/warehouse/locations/') return json({ count: 3, results: LOCATIONS });
+    if (path === '/procurement/items/') {
+      return json({ count: 1, results: u.searchParams.get('is_active') === 'true' ? [ITEM] : [] });
+    }
+    if (path === '/warehouse/pieces/cards/') {
+      return json({ results: u.searchParams.get('kind') === 'boy' ? [BAR_CARD] : [PLATE_CARD] });
+    }
     return json({ detail: 'not mocked' }, 404);
   });
   vi.spyOn(notify, 'success');
@@ -217,83 +394,86 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks());
 
-it('lists the counts and opens a new one, with its locations, after creating it', async () => {
+it('lists the counts and creates a full count (Tam sayım on by default)', async () => {
   renderPage();
   expect(await screen.findByText('SAY-2026-0005')).toBeInTheDocument();
   const row = screen.getByText('SAY-2026-0005').closest('tr')!;
   expect(within(row).getByText('Sayımda')).toBeInTheDocument();
-  expect(within(row).getByText('R-01')).toBeInTheDocument();
-  expect(within(row).getAllByText('0 / 1')).toHaveLength(2); // cards and lots
+  expect(within(row).getByText('Tam sayım')).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: 'Yeni Sayım' }));
   const dialog = await screen.findByRole('dialog', { name: 'Yeni Sayım' });
-  await waitFor(() =>
-    expect(calls().some((c) => c.url.pathname === '/warehouse/locations/')).toBe(true),
-  );
-  await pickShape(dialog, 'Konumlar', 'R-01 · Raf 1');
+  const full = within(dialog).getByRole('checkbox', { name: 'Tam sayım' });
+  expect(full).toBeChecked();
+  expect(dialog).toHaveTextContent('sayılmayan stok işlendiğinde sıfırlanır');
   fireEvent.click(within(dialog).getByRole('button', { name: 'Oluştur' }));
   await waitFor(() => expect(notify.success).toHaveBeenCalledWith('SAY-2026-0005 oluşturuldu'));
-  const create = calls().find(
-    (c) => c.method === 'POST' && c.url.pathname === '/warehouse/stock-counts/',
-  )!;
-  expect(create.body).toMatchObject({ warehouse_code: 'HAMMADDE', location_ids: [4] });
+  expect(posts('/warehouse/stock-counts/')[0]!.body).toMatchObject({
+    warehouse_code: 'HAMMADDE',
+    zero_uncounted: true,
+  });
   await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('sayim=5'));
 });
 
-it('counts blind while Sayımda: no system or difference, on either tab', async () => {
-  renderPage('/warehouse/counts?sayim=5');
-  expect(await screen.findByText('CİVATA M12x40 DIN 933 8.8')).toBeInTheDocument();
-  expect(screen.getByLabelText('Sayılan 0018 0012 0040 000 002')).toBeInTheDocument();
-  expect(screen.queryByRole('columnheader', { name: 'Sistem' })).toBeNull();
-  expect(screen.queryByRole('columnheader', { name: 'Fark' })).toBeNull();
-  expect(screen.getByRole('checkbox', { name: 'Sadece sayılmamış' })).toBeInTheDocument();
-  expect(screen.queryByRole('checkbox', { name: 'Sadece limit üstü' })).toBeNull();
-
-  // The recount filter asks the backend for the lines sent back.
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Tekrar sayılacak' }));
-  await waitFor(() =>
-    expect(
-      calls().some(
-        (c) => c.url.pathname.endsWith('/5/lines/') && c.url.searchParams.get('recount') === 'true',
-      ),
-    ).toBe(true),
-  );
-
-  fireEvent.click(screen.getByRole('tab', { name: /^Sac/ }));
-  expect(await screen.findByText('S26-00001')).toBeInTheDocument();
-  expect(screen.getByText('1500 × 3000 mm')).toBeInTheDocument();
-  expect(screen.queryByRole('columnheader', { name: 'Sistem' })).toBeNull();
-  // The unknown-lot panel is there while counting.
-  expect(screen.getByText('Sistemde olmayan sac ekle')).toBeInTheDocument();
+it('a partial count is made by unticking Tam sayım', async () => {
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Yeni Sayım' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Yeni Sayım' });
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Tam sayım' }));
+  expect(dialog).toHaveTextContent('Kısmi sayım');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Oluştur' }));
+  await waitFor(() => expect(posts('/warehouse/stock-counts/')).toHaveLength(1));
+  expect(posts('/warehouse/stock-counts/')[0]!.body).toMatchObject({ zero_uncounted: false });
 });
 
-it('saves a typed count, and "Yok" saves 0 for a card and for a lot', async () => {
+it('counts a shelf: picks the location (kept in the address) and adds a card line, blind', async () => {
   renderPage('/warehouse/counts?sayim=5');
+  const progress = await screen.findByRole('table', { name: 'Konum ilerlemesi' });
+  // Only Hammadde shelves; the plate rack and the empty Konumsuz are left out.
+  expect(within(progress).getByText('R-01 · Raf 1')).toBeInTheDocument();
+  expect(within(progress).getByText('R-02')).toBeInTheDocument();
+  expect(within(progress).queryByText(/S-01/)).toBeNull();
+  expect(within(progress).queryByText('Konumsuz')).toBeNull();
+  expect(screen.getByText('Tam sayım')).toBeInTheDocument();
+
+  fireEvent.click(within(progress).getByText('R-01 · Raf 1'));
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('konum=4'));
+  expect(await screen.findByText('CİVATA M12x40 DIN 933 8.8')).toBeInTheDocument();
+  expect(gets('/5/lines/').some((c) => c.url.searchParams.get('location') === '4')).toBe(true);
+  expect(screen.queryByRole('columnheader', { name: 'Sistem' })).toBeNull();
+  expect(screen.queryByRole('columnheader', { name: 'Fark' })).toBeNull();
+
+  const panel = screen.getByText('R-01 · Raf 1 rafında bulunanlar').closest('div')!.parentElement!;
+  await pickRemote(panel, 'Stok kodu', 'civata', /CİVATA M12x40/);
+  const quantity = within(panel).getByLabelText('Sayılan');
+  fireEvent.change(quantity, { target: { value: '7' } });
+  fireEvent.keyDown(quantity, { key: 'Enter' });
+  await waitFor(() => expect(posts('/5/lines/')).toHaveLength(1));
+  expect(posts('/5/lines/')[0]!.body).toEqual([{ item: 7, location: 4, counted_quantity: '7' }]);
+});
+
+it('saves a typed count on its own shelf line, and "Yok" saves 0', async () => {
+  renderPage('/warehouse/counts?sayim=5&konum=4');
   const input = await screen.findByLabelText('Sayılan 0018 0012 0040 000 002');
   fireEvent.change(input, { target: { value: '5' } });
   fireEvent.blur(input);
   await waitFor(() => expect(posts('/5/lines/')).toHaveLength(1));
-  expect(posts('/5/lines/')[0]!.body).toEqual([{ item: 7, job_no: '', counted_quantity: '5' }]);
-
+  expect(posts('/5/lines/')[0]!.body).toEqual([
+    { item: 7, job_no: '', location: 4, counted_quantity: '5' },
+  ]);
   fireEvent.click(screen.getByRole('button', { name: 'Yok 0018 0012 0040 000 002' }));
   await waitFor(() => expect(posts('/5/lines/')).toHaveLength(2));
-  expect(posts('/5/lines/')[1]!.body).toEqual([{ item: 7, job_no: '', counted_quantity: '0' }]);
-
-  fireEvent.click(screen.getByRole('tab', { name: /^Sac/ }));
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Yok 0100 0000 0010 000 000 1500 × 3000 mm' }),
-  );
-  await waitFor(() => expect(posts('/5/piece-lines/')).toHaveLength(1));
-  expect(posts('/5/piece-lines/')[0]!.body).toEqual([{ id: 11, counted_quantity: 0 }]);
+  expect(posts('/5/lines/')[1]!.body).toEqual([
+    { item: 7, job_no: '', location: 4, counted_quantity: '0' },
+  ]);
 });
 
 it('asks before removing a line: Vazgeç keeps it, Evet removes it', async () => {
-  renderPage('/warehouse/counts?sayim=5');
+  renderPage('/warehouse/counts?sayim=5&konum=4');
   await screen.findByText('CİVATA M12x40 DIN 933 8.8');
   const removeButton = screen.getByRole('button', {
     name: /0018 0012 0040 000 002.*satırını kaldır/,
   });
-
   fireEvent.click(removeButton);
   fireEvent.click(await screen.findByRole('button', { name: 'Vazgeç' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Evet, Kaldır' })).toBeNull());
@@ -305,11 +485,106 @@ it('asks before removing a line: Vazgeç keeps it, Evet removes it', async () =>
   expect(posts('/5/remove-lines/')[0]!.body).toEqual({ ids: [31] });
 });
 
+it('creates a Sac föyü (codes of the count year) and types in a reserved code', async () => {
+  renderPage('/warehouse/counts?sayim=5');
+  fireEvent.click(await screen.findByRole('tab', { name: /^Sac/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Yeni Sac Föyü' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Yeni Sac Föyü' });
+  // The count date's year and the next.
+  const year = within(dialog).getByRole('combobox', { name: 'Kod yılı' });
+  expect(year).toHaveValue('2026 (S26-…)');
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Adet' }), {
+    target: { value: '3' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Föyü Aç' }));
+  await waitFor(() => expect(posts('/5/sheets/')).toHaveLength(1));
+  expect(posts('/5/sheets/')[0]!.body).toEqual({ kind: 'plate', code_count: 3, code_year: 2026 });
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith('Sac föyü 1 açıldı: S26-00101 – S26-00103'),
+  );
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('foy=21'));
+
+  // The föy's entry: its unused codes, and a row typed in from the paper.
+  const unused = await screen.findByLabelText('Kullanılmayan kodlar');
+  expect(within(unused).getAllByText(/^S26-001/)).toHaveLength(3);
+  const code = screen.getByRole('textbox', { name: 'Kod' });
+  fireEvent.change(code, { target: { value: 's26-00101' } });
+  expect(screen.getByText('Föyün kodu: yeni sac')).toBeInTheDocument();
+  const entry = code.closest('.mantine-Paper-root') as HTMLElement;
+  await pickRemote(entry, 'Stok kartı', 'sac', /10 mm ST 37-2 SAC/);
+  fireEvent.change(within(entry).getByLabelText('En (mm)'), { target: { value: '1000' } });
+  const length = within(entry).getByLabelText('Boy (mm)');
+  fireEvent.change(length, { target: { value: '2000' } });
+  fireEvent.keyDown(length, { key: 'Enter' });
+  await waitFor(() => expect(posts('/5/piece-lines/')).toHaveLength(1));
+  expect(posts('/5/piece-lines/')[0]!.body).toEqual([
+    {
+      code: 'S26-00101',
+      sheet: 21,
+      counted_quantity: 1,
+      item: 10,
+      width_mm: '1000',
+      length_mm: '2000',
+      shape: 'rectangle',
+      location: 8,
+    },
+  ]);
+  expect(gets('/5/piece-lines/').some((c) => c.url.searchParams.get('sheet') === '21')).toBe(true);
+});
+
+it('prints a Sac föyü with the codes pre-printed and the blank columns', async () => {
+  sheets = [sheet({})];
+  const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
+  renderPage('/warehouse/counts?sayim=5&sekme=plate');
+  fireEvent.click(await screen.findByRole('button', { name: 'Föy 1 yazdır' }));
+  await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
+  const paper = screen.getByTestId('count-sheet-print');
+  expect(paper).toHaveTextContent('Sac Sayım Föyü');
+  expect(paper).toHaveTextContent('SAY-2026-0005');
+  expect(paper).toHaveTextContent('S-01 · Sac rafı');
+  expect(paper).toHaveTextContent('Mevcut kod (varsa)');
+  expect(paper).toHaveTextContent('Sacın üzerinde kod yoksa bu satırdaki kodu sacın üzerine yazın');
+  expect(
+    within(paper)
+      .getAllByTestId('plate-sheet-row')
+      .map((r) => r.children[1]!.textContent),
+  ).toEqual(['S26-00101', 'S26-00102', 'S26-00103']);
+});
+
+it('types in a Boy föyü: the length in metres is sent in mm', async () => {
+  sheets = [
+    sheet({
+      id: 22,
+      kind: 'boy',
+      kind_label: 'Boy',
+      location: 9,
+      location_code: 'B-01',
+      location_name: null,
+      codes: [],
+      code_year: null,
+      code_first: null,
+      code_last: null,
+      rows: 25,
+    }),
+  ];
+  renderPage('/warehouse/counts?sayim=5&sekme=boy&foy=22');
+  const length = await screen.findByLabelText('Boy (m)');
+  const entry = length.closest('.mantine-Paper-root') as HTMLElement;
+  await pickRemote(entry, 'Stok kartı', 'kutu', /KUTU 80\*50\*5/);
+  fireEvent.change(length, { target: { value: '2,5' } });
+  const quantity = within(entry).getByLabelText('Adet');
+  fireEvent.change(quantity, { target: { value: '4' } });
+  fireEvent.keyDown(quantity, { key: 'Enter' });
+  await waitFor(() => expect(posts('/5/piece-lines/')).toHaveLength(1));
+  expect(posts('/5/piece-lines/')[0]!.body).toEqual([
+    { sheet: 22, item: 12, length_mm: '2500', counted_quantity: 4, location: 9 },
+  ]);
+});
+
 it('hands the count in for review, showing the backend reason when it refuses', async () => {
   submitError = '1 satırda sayılan miktar girilmemiş: 0018 0012 0040 000 002';
   renderPage('/warehouse/counts?sayim=5');
-  await screen.findByText('CİVATA M12x40 DIN 933 8.8');
-
+  await screen.findByRole('table', { name: 'Konum ilerlemesi' });
   fireEvent.click(screen.getByRole('button', { name: 'Kontrole Gönder' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Evet, Gönder' }));
   await waitFor(() => expect(notify.error).toHaveBeenCalledWith(submitError));
@@ -320,179 +595,109 @@ it('hands the count in for review, showing the backend reason when it refuses', 
   await waitFor(() =>
     expect(notify.success).toHaveBeenCalledWith('SAY-2026-0005 kontrole gönderildi'),
   );
-  expect(posts('/5/submit/')).toHaveLength(2);
-  // Not an approver: the count now waits, read-only.
+  // Not an approver: the count now waits, read-only, with no Kontrol tab.
   expect(await screen.findByText(/Kontrolde, onay bekliyor/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Kontrole Gönder' })).toBeNull();
 });
 
-it('counts one warehouse family by family and hands it in only when every family is done', async () => {
-  families = [
-    {
-      code: '0018',
-      name: 'Civata',
-      kind: 'cards',
-      lines: 1,
-      counted: 1,
-      recount: 0,
-      stock_rows: 1,
-    },
-    { code: '0100', name: 'Sac', kind: 'plate', lines: 1, counted: 0, recount: 0, stock_rows: 1 },
-  ];
-  renderPage('/warehouse/counts?sayim=5');
-  await screen.findByText('CİVATA M12x40 DIN 933 8.8');
-  const progress = screen.getByRole('table', { name: 'Aile ilerlemesi' });
-  expect(within(progress).getByText('0100 Sac')).toBeInTheDocument();
-
-  // This computer counts the bolts: its lines (both tabs) are that family's, and it stays in the address.
-  fireEvent.click(within(progress).getByText('0018 Civata'));
-  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('aile=0018'));
-  await waitFor(() =>
-    expect(
-      calls().some(
-        (c) => c.url.pathname.endsWith('/5/lines/') && c.url.searchParams.get('family') === '0018',
-      ),
-    ).toBe(true),
-  );
-
-  // One family still open: the whole count cannot be handed in yet.
-  fireEvent.click(screen.getByRole('button', { name: 'Kontrole Gönder' }));
-  await waitFor(() =>
-    expect(notify.warning).toHaveBeenCalledWith(expect.stringContaining('0100 Sac (1)')),
-  );
-  expect(posts('/5/submit/')).toHaveLength(0);
-});
-
-it('a team adds its family to the one count; a Sac family opens on the Sac tab', async () => {
-  families = [
-    {
-      code: '0018',
-      name: 'Civata',
-      kind: 'cards',
-      lines: 0,
-      counted: 0,
-      recount: 0,
-      stock_rows: 3,
-    },
-    { code: '0100', name: 'Sac', kind: 'plate', lines: 1, counted: 0, recount: 0, stock_rows: 1 },
-  ];
-  renderPage('/warehouse/counts?sayim=5&aile=0100');
-  // The Sac family's link opens the Sac tab, asking only for plate lines of that family.
-  expect(await screen.findByText('S26-00001')).toBeInTheDocument();
-  expect(
-    calls().some(
-      (c) =>
-        c.url.pathname.endsWith('/5/piece-lines/') &&
-        c.url.searchParams.get('kind') === 'plate' &&
-        c.url.searchParams.get('family') === '0100',
-    ),
-  ).toBe(true);
-
-  // The bolts' family is not on the count yet: its team adds it from the list.
-  const progress = screen.getByRole('table', { name: 'Aile ilerlemesi' });
-  fireEvent.click(within(progress).getByRole('button', { name: /Ekle \(3\)/ }));
-  await waitFor(() => expect(posts('/5/prefill/')).toHaveLength(1));
-  expect(posts('/5/prefill/')[0]!.body).toEqual({ category_code: '0018' });
-  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('aile=0018'));
-});
-
-it('an approver at review sees the difference, sends a line back and posts', async () => {
+it('at review, someone who does not approve gets no Kontrol tab and no system side', async () => {
   status = 'review';
-  canApprove = true;
-  renderPage('/warehouse/counts?sayim=5');
-  expect(await screen.findByRole('columnheader', { name: 'Sistem' })).toBeInTheDocument();
-  expect(screen.getByRole('columnheader', { name: 'Fark' })).toBeInTheDocument();
-  const row = (await screen.findByText('CİVATA M12x40 DIN 933 8.8')).closest('tr')!;
-  expect(within(row).getByText('+3')).toBeInTheDocument();
-  expect(within(row).getByText('Limit üstü')).toBeInTheDocument();
-  expect(screen.queryByLabelText('Sayılan 0018 0012 0040 000 002')).toBeNull();
-
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Sadece limit üstü' }));
-  await waitFor(() =>
-    expect(
-      calls().some(
-        (c) =>
-          c.url.pathname.endsWith('/5/lines/') && c.url.searchParams.get('over_limit') === 'true',
-      ),
-    ).toBe(true),
-  );
-
-  expect(screen.getByRole('button', { name: 'Tekrar Saydır' })).toBeDisabled();
-  fireEvent.click(within(row).getByRole('checkbox', { name: 'Satırı seç' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Tekrar Saydır (1)' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Evet, Tekrar Saydır' }));
-  await waitFor(() =>
-    expect(notify.success).toHaveBeenCalledWith('1 satır tekrar sayıma gönderildi'),
-  );
-  expect(posts('/5/recount/')[0]!.body).toEqual({ line_ids: [31], piece_line_ids: [] });
-});
-
-it('an approver posts the count after the confirm, which then reads posted', async () => {
-  status = 'review';
-  canApprove = true;
-  renderPage('/warehouse/counts?sayim=5');
-  await screen.findByRole('columnheader', { name: 'Sistem' });
-  fireEvent.click(screen.getByRole('button', { name: 'İşle' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Sayımı İşle' });
-  expect(dialog).toHaveTextContent('1 satır limit üstü');
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Evet, İşle' }));
-  await waitFor(() => expect(notify.success).toHaveBeenCalledWith('SAY-2026-0005 işlendi'));
-  expect(posts('/5/post/')).toHaveLength(1);
-  // Posted: system, difference and the result, read-only.
-  expect(await screen.findByRole('columnheader', { name: 'Sonuç' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'İşle' })).toBeNull();
-  expect(screen.queryByRole('checkbox', { name: 'Satırı seç' })).toBeNull();
-});
-
-it('at review, someone who does not approve only reads', async () => {
-  status = 'review';
-  renderPage('/warehouse/counts?sayim=5');
+  renderPage('/warehouse/counts?sayim=5&sekme=review&konum=4');
   expect(await screen.findByText(/Kontrolde, onay bekliyor/)).toBeInTheDocument();
   await screen.findByText('CİVATA M12x40 DIN 933 8.8');
+  expect(screen.queryByRole('tab', { name: 'Kontrol' })).toBeNull();
+  expect(gets('/5/review/')).toHaveLength(0);
   expect(screen.queryByRole('columnheader', { name: 'Sistem' })).toBeNull();
-  expect(screen.queryByRole('columnheader', { name: 'Fark' })).toBeNull();
   expect(screen.queryByLabelText('Sayılan 0018 0012 0040 000 002')).toBeNull();
   for (const name of ['Kontrole Gönder', 'Tekrar Saydır', 'İşle', 'İptal']) {
     expect(screen.queryByRole('button', { name })).toBeNull();
   }
+});
+
+it('an approver at review sends counted and missing rows of every kind back to count', async () => {
+  status = 'review';
+  canApprove = true;
+  renderPage('/warehouse/counts?sayim=5');
+  // Kontrol opens by itself, with the full-count note above İşle.
+  expect(await screen.findByText(/sayılmayan stok işlendiğinde sıfırlanır/)).toBeInTheDocument();
+  const counted = (await screen.findByText('CİVATA M12x40 DIN 933 8.8')).closest('tr')!;
+  expect(within(counted).getByText('+3')).toBeInTheDocument();
+  expect(within(counted).getByText('Farklı')).toBeInTheDocument();
+  const missing = screen.getByText('CİVATA M16').closest('tr')!;
+  expect(within(missing).getByText('Sayılmadı')).toBeInTheDocument();
+
+  expect(screen.getByRole('button', { name: 'Tekrar Saydır' })).toBeDisabled();
+  fireEvent.click(within(counted).getByRole('checkbox', { name: 'Satırı seç' }));
+  fireEvent.click(within(missing).getByRole('checkbox', { name: 'Satırı seç' }));
+
+  // Status filter asks the backend.
+  fireEvent.click(screen.getByText(/^Sayılmadı \(1\)$/));
+  await waitFor(() =>
+    expect(gets('/5/review/').some((c) => c.url.searchParams.get('status') === 'missing')).toBe(
+      true,
+    ),
+  );
+
+  fireEvent.click(screen.getByRole('tab', { name: /^Sac \(1 farklı/ }));
+  const plate = (await screen.findByText('S26-00042')).closest('tr')!;
+  fireEvent.click(within(plate).getByRole('checkbox', { name: 'Satırı seç' }));
+  fireEvent.click(screen.getByRole('tab', { name: /^Boy \(1 farklı/ }));
+  const bar = (await screen.findByText('KUTU 80*50*5')).closest('tr')!;
+  expect(within(bar).getByText('1 adet kesime / talebe ayrılmış, sıfırlanmaz')).toBeInTheDocument();
+  fireEvent.click(within(bar).getByRole('checkbox', { name: 'Satırı seç' }));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Tekrar Saydır (4)' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Evet, Tekrar Saydır' }));
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith('4 satır tekrar sayıma gönderildi'),
+  );
+  expect(posts('/5/recount/')[0]!.body).toEqual({
+    line_ids: [31],
+    missing_cards: [{ item: 8, job_no: '' }],
+    missing_pieces: [55],
+    missing_bars: [{ item: 12, length_mm: '3000.0', job_no: '' }],
+  });
+});
+
+it('an approver posts the count from Kontrol after the confirm', async () => {
+  status = 'review';
+  canApprove = true;
+  renderPage('/warehouse/counts?sayim=5');
+  await screen.findByText('CİVATA M16');
+  fireEvent.click(screen.getByRole('button', { name: 'İşle' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Sayımı İşle' });
+  expect(dialog).toHaveTextContent('1 satır sınır üstü');
+  expect(dialog).toHaveTextContent('Tam sayım');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Evet, İşle' }));
+  await waitFor(() => expect(notify.success).toHaveBeenCalledWith('SAY-2026-0005 işlendi'));
+  expect(posts('/5/post/')).toHaveLength(1);
+  // Posted: Kontrol stays for everyone, read-only.
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'İşle' })).toBeNull());
+  expect(screen.getByRole('tab', { name: 'Kontrol' })).toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: 'Satırı seç' })).toBeNull();
 });
 
-it('prints the count sheet: cards and lots by location, an empty box, no system quantity', async () => {
-  // Even for an approver who sees the system side on screen.
-  status = 'review';
-  canApprove = true;
+it('İş Emri still counts its lines by job, fills from balances and prints its sheet', async () => {
+  warehouse = 'IS_EMRI';
   const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
   renderPage('/warehouse/counts?sayim=5');
-  await screen.findByRole('columnheader', { name: 'Sistem' });
+  const row = (await screen.findByText('CİVATA M12x40 DIN 933 8.8')).closest('tr')!;
+  expect(within(row).getByText('24-118')).toBeInTheDocument();
+  expect(screen.queryByRole('table', { name: 'Konum ilerlemesi' })).toBeNull();
+  expect(gets('/5/lines/').every((c) => !c.url.searchParams.has('location'))).toBe(true);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Bakiyelerden Doldur' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Bakiyelerden Doldur' });
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'İş No' }), {
+    target: { value: '24-118' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Doldur' }));
+  await waitFor(() => expect(posts('/5/prefill/')).toHaveLength(1));
+  expect(posts('/5/prefill/')[0]!.body).toMatchObject({ job_no: '24-118', cards: true });
+
   fireEvent.click(screen.getByRole('button', { name: 'Sayım Föyü' }));
   await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
-
-  const sheet = screen.getByTestId('count-sheet');
-  expect(sheet).toHaveTextContent('Sayım Föyü');
-  expect(sheet).toHaveTextContent('SAY-2026-0005');
-  expect(sheet).toHaveTextContent('Hammadde Deposu');
-  expect(sheet).toHaveTextContent('Sayan:');
-  expect(sheet).toHaveTextContent('İmza:');
-  expect(sheet).toHaveTextContent('Konum R-01');
-  expect(sheet).toHaveTextContent('CİVATA M12x40 DIN 933 8.8');
-  expect(sheet).toHaveTextContent('S26-00001');
-  expect(sheet).toHaveTextContent('1500 × 3000 mm');
-  expect(sheet).not.toHaveTextContent('Sistem');
-  expect(
-    within(sheet)
-      .getAllByTestId('count-box')
-      .every((td) => td.textContent === ''),
-  ).toBe(true);
-  // The card's system quantity (2) and difference (+3) are nowhere on it.
-  const cardRow = within(sheet).getByText('CİVATA M12x40 DIN 933 8.8').closest('tr')!;
-  expect(cardRow).not.toHaveTextContent(/\b2\b|\+3/);
-  // Every line was fetched, a page of 1000 at a time.
-  const fetched = calls().filter(
-    (c) => c.method === 'GET' && c.url.searchParams.get('page_size') === '1000',
-  );
-  expect(fetched.map((c) => c.url.pathname).sort()).toEqual([
-    '/warehouse/stock-counts/5/lines/',
-    '/warehouse/stock-counts/5/piece-lines/',
-  ]);
+  const paper = screen.getByTestId('count-sheet');
+  expect(paper).toHaveTextContent('CİVATA M12x40 DIN 933 8.8');
+  expect(paper).not.toHaveTextContent('Sistem');
 });

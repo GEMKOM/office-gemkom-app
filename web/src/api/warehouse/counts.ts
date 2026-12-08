@@ -2,16 +2,22 @@ import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query
 import { apiFetch, isApiError } from '../client';
 import { toPaginated } from '../types';
 import { stockKeys, type WarehouseCode } from '../procurement/stock';
+import type { LocationInventory } from './locations';
 import { pieceKeys, type PieceKind, type PieceShape } from './pieces';
 
 // Sayım (stock counts): backend /warehouse/stock-counts/. One count covers one
-// warehouse (optionally some shelf locations) and holds both stock-card lines
-// (kg / adet / metre) and plate / bar lot lines.
+// warehouse and holds both stock-card lines (kg / adet / metre) and plate / bar
+// lot lines.
+//
+// Hammadde is counted by place: stock cards shelf by shelf (a card on two
+// shelves is two lines), plates on a printed Sac föyü that reserves sheet codes,
+// bars on a printed Boy föyü. İş Emri is counted by job (lines carry the job no).
 //
 // Flow: Sayımda (draft, blind: no system quantity is sent) → Kontrolde
-// (review: an approver sees system / difference / over-limit and either sends
-// lines back for a recount or posts) → İşlendi (posted: each line books
-// counted minus the system quantity kept when it was counted).
+// (review: an approver compares counted with the system per card / sheet / bar
+// group and either sends rows back for a recount or posts) → İşlendi (posted:
+// each card / sheet / bar group books counted minus what the system held when
+// it was counted; on a full count the stock nobody counted is booked to 0).
 
 export type StockCountStatus = 'draft' | 'review' | 'posted' | 'cancelled';
 
@@ -21,19 +27,61 @@ export interface StockCountLocation {
   name: string;
 }
 
-/** One family's progress in a count (each family is counted at its own computer). */
-export interface StockCountFamily {
-  code: string;
+/** One location's progress in a count (each team counts its own shelf / rack). */
+export interface StockCountLocationProgress {
+  /** null: the lines on no location (old lines, stock sent back to count). */
+  id: number | null;
+  code: string | null;
   name: string;
-  /** Which tab its lines are on: Stok Kartları, Sac or Boy. */
-  kind: 'cards' | 'plate' | 'boy';
-  /** Lines of this family on the count (0 = not added yet). */
+  inventories: LocationInventory[];
+  /** Card and plate / bar lines entered on it. */
   lines: number;
   counted: number;
   recount: number;
-  /** While the count is open: stock rows of this family in the area (what filling it would add). */
-  stock_rows: number;
+  /** Who counted its lines. */
+  counted_by: string[];
 }
+
+export type CountSheetKind = 'plate' | 'boy' | 'job';
+
+/** A printed föy: Sac (reserves sheet codes), Boy (blank rows) or İş Emri. */
+export interface CountSheet {
+  id: number;
+  /** 1, 2, … within the count. */
+  number: number;
+  kind: CountSheetKind;
+  kind_label: string;
+  location: number | null;
+  location_code: string | null;
+  location_name: string | null;
+  job_no: string;
+  /** Sac föyü: the year of its codes (S27-… for 2027). */
+  code_year: number | null;
+  code_first: number | null;
+  code_last: number | null;
+  /** Sac föyü: the reserved codes, e.g. ['S27-00001', 'S27-00002']. */
+  codes: string[];
+  /** How many of its codes are on a line of the count. */
+  used_codes: number;
+  /** Boy föyü: blank rows printed. */
+  rows: number;
+  note: string;
+  /** Lines entered from it. */
+  line_count: number;
+  created_by_name: string | null;
+  created_at: string;
+}
+
+/** One kind's review totals: rows, and how many differ / are over the limit / missing / new. */
+export interface ReviewKindSummary {
+  rows: number;
+  differs: number;
+  over_limit: number;
+  missing: number;
+  new: number;
+}
+
+export type ReviewKind = 'cards' | 'plate' | 'boy';
 
 export interface StockCount {
   id: number;
@@ -41,10 +89,12 @@ export interface StockCount {
   warehouse: number;
   warehouse_code: WarehouseCode | string;
   warehouse_name: string;
-  /** The shelves the count covers; none = the whole warehouse. */
+  /** Shelves picked when the count was made (İş Emri's Bakiyelerden Doldur starts from them). */
   locations: StockCountLocation[];
   status: StockCountStatus | string;
   status_label: string;
+  /** Tam sayım: stock nobody counted is booked to 0 at posting (except pieces held for a cut / talep). */
+  zero_uncounted: boolean;
   counted_on: string;
   note: string;
   created_by_name: string | null;
@@ -65,8 +115,12 @@ export interface StockCount {
   over_limit_count: number | null;
   /** Counted plate / bar pieces and their kg — detail only. */
   piece_totals: { pieces: number; kg: string; pieces_without_weight: number } | null;
-  /** Progress per family (Aile) — detail only. */
-  families: StockCountFamily[] | null;
+  /** Progress per location, the lines on no location last (id null) — detail only. */
+  locations_progress: StockCountLocationProgress[] | null;
+  /** Sac / Boy föyleri — detail only. */
+  sheets: CountSheet[] | null;
+  /** Review totals per kind — detail only, while the system side is visible. */
+  review: Record<ReviewKind, ReviewKindSummary> | null;
   /** Whether the system side (system, difference, over-limit) is visible to this user now. */
   shows_system: boolean;
   /** Whether this user may send lines back for a recount and post (approve_stock_count). */
@@ -81,12 +135,16 @@ export interface StockCountLine {
   item_unit: string;
   /** İş Emri only; '' = the unassigned bucket. */
   job_no: string;
+  /** The shelf it was counted on (Hammadde). */
+  location: number | null;
   location_code: string | null;
   counted_quantity: string | number | null;
   counted_at: string | null;
   counted_by_name: string | null;
   /** Sent back by the approver: count it again. */
   recount: boolean;
+  /** Booked to 0 at posting because nobody counted it (full count). */
+  auto_zero: boolean;
   /** What the system held when the line was counted; null while blind. */
   system_quantity: string | number | null;
   difference: string | number | null;
@@ -103,7 +161,14 @@ export interface PieceCountLine {
   /** The lot this line counts; null = pieces the system did not know. */
   piece: number | null;
   piece_code: string | null;
+  /** A plate sheet's code reserved on a Sac föyü (a sheet new to the system); '' otherwise. */
+  code: string;
+  location: number | null;
   location_code: string | null;
+  /** The föy it was typed in from. */
+  sheet: number | null;
+  sheet_number: number | null;
+  auto_zero: boolean;
   width_mm: string | null;
   length_mm: string;
   /** Plates: the outline (width × length its bounding box). */
@@ -139,8 +204,10 @@ export interface StockCountsParams {
 export interface StockCountLinesParams {
   page?: number;
   page_size?: number;
-  /** One family (Aile) code: the lines of that family's computer. */
-  family?: string;
+  /** One location's lines; 'none' = the lines on no location. */
+  location?: number | 'none';
+  /** Lot lines only: the lines typed in from one föy. */
+  sheet?: number;
   /** Lot lines only: Sac (plate) or Boy (boy), each its own tab. */
   kind?: 'plate' | 'boy';
   search?: string;
@@ -152,6 +219,8 @@ export interface StockCountLinesParams {
 
 export interface StockCountLineInput {
   item: number;
+  /** A card is one line per shelf: (item, job_no, location) picks the line. */
+  location?: number | null;
   job_no?: string;
   counted_quantity?: string | null;
   note?: string;
@@ -159,12 +228,17 @@ export interface StockCountLineInput {
 
 export interface PieceCountLineInput {
   id?: number;
+  /** A plate sheet's code: its own (a sheet the system knows) or one reserved on a Sac föyü. */
+  code?: string;
   item?: number;
   width_mm?: string | null;
   length_mm?: string;
   shape?: PieceShape;
   area_m2?: string | null;
   job_no?: string;
+  location?: number | null;
+  /** The föy it is typed in from. */
+  sheet?: number | null;
   counted_quantity?: number | null;
   heat_number?: string;
   certificate_no?: string;
@@ -176,12 +250,125 @@ export interface CreateStockCountInput {
   counted_on?: string;
   note?: string;
   location_ids?: number[];
+  /** Tam sayım (default): stock nobody counted is booked to 0 at posting. */
+  zero_uncounted?: boolean;
 }
 
 export interface UpdateStockCountInput {
   counted_on?: string;
   note?: string;
   location_ids?: number[];
+  zero_uncounted?: boolean;
+}
+
+export interface CountSheetInput {
+  kind: 'plate' | 'boy';
+  location?: number | null;
+  /** Sac föyü: how many sheet codes to reserve (1–500). */
+  code_count?: number;
+  /** Sac föyü: the year of the codes (the count date's year by default). */
+  code_year?: number;
+  /** Boy föyü: blank rows to print. */
+  rows?: number;
+  note?: string;
+}
+
+export interface RecountInput {
+  line_ids?: number[];
+  piece_line_ids?: number[];
+  /** Cards nobody counted, to be counted. */
+  missing_cards?: { item: number; job_no: string }[];
+  /** Plate sheets nobody found (piece ids). */
+  missing_pieces?: number[];
+  /** Bars of a card and length nobody counted. */
+  missing_bars?: { item: number; length_mm: string; job_no: string }[];
+}
+
+// --- Review (Kontrol): counted against the system ----------------------------------
+
+/**
+ * ok: matches; differs: counted ≠ system; missing: nobody counted it (or
+ * booked to 0); new: a sheet the system did not know; changed: the right
+ * count but card / size / rack to correct; uncounted: a line still empty.
+ */
+export type ReviewStatus = 'ok' | 'differs' | 'missing' | 'new' | 'changed' | 'uncounted';
+
+export type ReviewStatusFilter = '' | 'differs' | 'missing' | 'over_limit' | 'new';
+
+/** Where a card / bar group was counted: a shelf, how many, who. */
+export interface ReviewPlace {
+  code: string | null;
+  quantity: string | number | null;
+  counted_by: string | null;
+}
+
+interface ReviewRowBase {
+  key: string;
+  item: number;
+  item_code: string;
+  item_name: string;
+  status: ReviewStatus | string;
+  /** Some of its lines are to count again. */
+  recount: boolean;
+  /** The count lines behind it ([] for stock nobody counted). */
+  line_ids: number[];
+  /** Pieces held for a cut / İmalata Çıkış Talebi: not booked to 0 when missing. */
+  held: number;
+}
+
+export interface CardReviewRow extends ReviewRowBase {
+  kind: 'cards';
+  item_unit: string;
+  job_no: string;
+  /** The total over its shelves; null while a line is uncounted. */
+  counted: string | null;
+  system: string | null;
+  difference: string | null;
+  over_limit: boolean;
+  locations: ReviewPlace[];
+}
+
+export interface PlateReviewRow extends ReviewRowBase {
+  kind: 'plate';
+  line_id: number | null;
+  code: string | null;
+  /** The sheet in the system; null for a new one. */
+  piece: number | null;
+  width_mm: string | null;
+  length_mm: string;
+  shape: string | null;
+  location_code: string | null;
+  sheet_number: number | null;
+  counted: number | null;
+  system: number | null;
+  system_item_code: string | null;
+  system_width_mm: string | null;
+  system_length_mm: string | null;
+  system_location_code: string | null;
+  /** What the föy corrects on a known sheet. */
+  changes: ('card' | 'size' | 'location')[];
+  counted_by: string | null;
+}
+
+export interface BarReviewRow extends ReviewRowBase {
+  kind: 'boy';
+  length_mm: string;
+  job_no: string;
+  counted: number | null;
+  system: number | null;
+  difference: number | null;
+  over_limit: boolean;
+  locations: ReviewPlace[];
+}
+
+export type ReviewRow = CardReviewRow | PlateReviewRow | BarReviewRow;
+
+export interface ReviewParams {
+  kind: ReviewKind;
+  status?: ReviewStatusFilter;
+  search?: string;
+  page?: number;
+  page_size?: number;
 }
 
 export interface PrefillInput {
@@ -211,6 +398,7 @@ export const countKeys = {
     ['stockCounts', 'lines', id, params] as const,
   pieceLines: (id: number, params: StockCountLinesParams) =>
     ['stockCounts', 'piece-lines', id, params] as const,
+  review: (id: number, params: ReviewParams) => ['stockCounts', 'review', id, params] as const,
 };
 
 /** The backend's `detail` message, else the fallback. */
@@ -264,13 +452,34 @@ export function stockCountPieceLinesQueryOptions(id: number, params: StockCountL
   });
 }
 
-/** Every row of a lines endpoint, a page of 1000 at a time (the print sheet, Excel). */
-async function fetchAll<T>(url: string, signal?: AbortSignal, family?: string): Promise<T[]> {
+export function stockCountReviewQueryOptions(id: number, params: ReviewParams) {
+  return queryOptions({
+    queryKey: countKeys.review(id, params),
+    queryFn: ({ signal }) =>
+      apiFetch<unknown>(`${detail(id)}review/`, { params: reviewParams(params), signal }).then(
+        (data) => toPaginated<ReviewRow>(data),
+      ),
+  });
+}
+
+/** The review's query params: an empty status or search is left out. */
+function reviewParams({ status, search, ...rest }: ReviewParams) {
+  return {
+    ...rest,
+    ...(status ? { status } : {}),
+    ...(search?.trim() ? { search: search.trim() } : {}),
+  };
+}
+
+type Params = Record<string, string | number>;
+
+/** Every row of a paginated endpoint, a page of 1000 at a time (the print sheet, Excel). */
+async function fetchAll<T>(url: string, signal?: AbortSignal, params: Params = {}): Promise<T[]> {
   const rows: T[] = [];
   for (let page = 1; ; page += 1) {
     const data = toPaginated<T>(
       await apiFetch<unknown>(url, {
-        params: { page, page_size: MAX_LINES_PAGE, ...(family ? { family } : {}) },
+        params: { ...params, page, page_size: MAX_LINES_PAGE },
         signal,
       }),
     );
@@ -279,13 +488,22 @@ async function fetchAll<T>(url: string, signal?: AbortSignal, family?: string): 
   }
 }
 
-/** All card and lot lines of a count (or of one family), in the backend's order (location, then code). */
-export async function fetchAllCountLines(id: number, signal?: AbortSignal, family?: string) {
+/** All card and lot lines of a count, in the backend's order (location, then code). */
+export async function fetchAllCountLines(id: number, signal?: AbortSignal) {
   const [cards, pieces] = await Promise.all([
-    fetchAll<StockCountLine>(`${detail(id)}lines/`, signal, family),
-    fetchAll<PieceCountLine>(`${detail(id)}piece-lines/`, signal, family),
+    fetchAll<StockCountLine>(`${detail(id)}lines/`, signal),
+    fetchAll<PieceCountLine>(`${detail(id)}piece-lines/`, signal),
   ]);
   return { cards, pieces };
+}
+
+/** Every review row of one kind (with the status filter / search shown), for the Excel. */
+export function fetchAllReviewRows(
+  id: number,
+  params: Omit<ReviewParams, 'page' | 'page_size'>,
+  signal?: AbortSignal,
+) {
+  return fetchAll<ReviewRow>(`${detail(id)}review/`, signal, reviewParams(params));
 }
 
 export function createStockCount(data: CreateStockCountInput) {
@@ -296,12 +514,12 @@ export function updateStockCount(id: number, data: UpdateStockCountInput) {
   return apiFetch<StockCount>(detail(id), { method: 'PATCH', body: data });
 }
 
-/** Upserts card lines by (item, job_no); a counted_quantity records the system snapshot. */
+/** Upserts card lines by (item, job_no, location); a counted_quantity records the system snapshot. */
 export function setStockCountLines(id: number, lines: StockCountLineInput[]) {
   return apiFetch<StockCount>(`${detail(id)}lines/`, { method: 'POST', body: lines });
 }
 
-/** Lot lines by id, or new ones (a lot the system did not know) by card and size. */
+/** Lot lines by id, a plate sheet by its code, or new ones (bars, unknown lots) by card and size. */
 export function setStockCountPieceLines(id: number, lines: PieceCountLineInput[]) {
   return apiFetch<StockCount>(`${detail(id)}piece-lines/`, { method: 'POST', body: lines });
 }
@@ -320,6 +538,19 @@ export function removeStockCountPieceLines(id: number, ids: number[]) {
   });
 }
 
+/** A Sac / Boy föyü; returns the count with it in `sheets` (201). */
+export function createCountSheet(id: number, data: CountSheetInput) {
+  return apiFetch<StockCount>(`${detail(id)}sheets/`, { method: 'POST', body: data });
+}
+
+/** A föy nothing was typed in from (its reserved codes stay unused). */
+export function removeCountSheet(id: number, sheetId: number) {
+  return apiFetch<StockCount>(`${detail(id)}remove-sheet/`, {
+    method: 'POST',
+    body: { id: sheetId },
+  });
+}
+
 export function prefillStockCount(id: number, data: PrefillInput) {
   return apiFetch<PrefillResult>(`${detail(id)}prefill/`, { method: 'POST', body: data });
 }
@@ -329,11 +560,11 @@ export function submitStockCount(id: number) {
   return apiFetch<StockCount>(`${detail(id)}submit/`, { method: 'POST' });
 }
 
-/** Kontrolde → Sayımda with the chosen lines emptied (approver only). */
-export function recountStockCount(
-  id: number,
-  data: { line_ids?: number[]; piece_line_ids?: number[] },
-) {
+/**
+ * Kontrolde → Sayımda with the chosen lines emptied, and stock nobody counted
+ * added as lines to count (approver only).
+ */
+export function recountStockCount(id: number, data: RecountInput) {
   return apiFetch<StockCount>(`${detail(id)}recount/`, { method: 'POST', body: data });
 }
 

@@ -167,23 +167,19 @@ function AddLotPanel({
   );
 }
 
-/** Sac / Boy tab: the plate and bar lot lines of one count. */
+/**
+ * İş Emri's Sac / Boy tab: the plate and bar lot lines of one count, by job.
+ * (Hammadde types its plates and bars in from the printed föyler instead.)
+ */
 export function CountPieceLines({
   countId,
   kind,
-  family,
   mode,
-  selectedIds,
-  onSelect,
 }: {
   countId: number;
   /** Sac (plate) or Boy (boy): each is its own tab. */
   kind: 'plate' | 'boy';
-  /** One family's lines (that family's computer); none = every family. */
-  family?: string;
   mode: CountMode;
-  selectedIds: string[];
-  onSelect: (ids: string[]) => void;
 }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
@@ -193,7 +189,6 @@ export function CountPieceLines({
       page,
       page_size: pageSize,
       kind,
-      ...(family ? { family } : {}),
       ...filterParams(filters, mode),
     }),
     placeholderData: keepPreviousData,
@@ -409,7 +404,6 @@ export function CountPieceLines({
         columns={columns}
         getRowId={(row) => String(row.id)}
         loading={lines.isFetching}
-        selection={mode.reviewing ? { selectedIds, onChange: onSelect } : undefined}
         pagination={{
           page,
           pageSize,

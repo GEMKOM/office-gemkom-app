@@ -57,6 +57,8 @@ export interface PlaceBalance {
   location?: number | null;
   location_code?: string | null;
   location_name?: string | null;
+  /** Hammadde rows only: other shelves the card was counted on (Sayım), e.g. ['R-02']. */
+  extra_location_codes?: string[];
   updated_at: string;
 }
 
