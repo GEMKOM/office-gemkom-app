@@ -58,7 +58,28 @@ export interface PlanningRequestItem {
   size_parts?: SizeParts | null;
   files?: PlanningRequestFile[];
   purchase_request_info?: PurchaseRequestInfo[] | null;
+  /** Stoktan Karşıla: whether planning can move the line from procurement to stock now. */
+  stock_switch?: StockSwitchState | null;
+  /** Stock given to the line so far, newest first. */
+  stock_fills?: StockFill[] | null;
   [key: string]: unknown;
+}
+
+export interface StockSwitchState {
+  allowed: boolean;
+  /** Why the button is off ('' when allowed). */
+  reason: string;
+  /** What is still left to cover on the line, in the card's unit. */
+  max_quantity: string;
+  /** The card's free stock (Hammadde). */
+  hammadde_quantity: string;
+}
+
+export interface StockFill {
+  quantity: string;
+  by: string | null;
+  at: string;
+  note: string;
 }
 
 export interface PlanningRequest {
@@ -289,6 +310,21 @@ export function markReadyForProcurement(id: number, erpCode: string) {
     method: 'POST',
     body: { erp_code: code, request_number: code },
   });
+}
+
+/**
+ * Stoktan Karşıla: a line that went to procurement is given from Hammadde
+ * instead (the same stock movement as a find at Depo › Stok Kontrolü). Without
+ * a quantity the backend covers all that is left.
+ */
+export function fillPlanningItemFromStock(
+  itemId: number,
+  body: { quantity?: string; note?: string },
+) {
+  return apiFetch<{ detail?: string; item?: PlanningRequestItem }>(
+    `/planning/items/${itemId}/fill_from_stock/`,
+    { method: 'POST', body },
+  );
 }
 
 /** Port of releasePlanningRequestItemInventory: gives the line's stock back. */

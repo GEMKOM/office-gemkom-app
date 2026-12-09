@@ -29,6 +29,12 @@ import { PlanningStatusBadge, PriorityBadge } from './columns';
 import { toAttachmentFiles } from './DepartmentRequestDetailModal';
 import { downloadItemsCsv } from './exportCsv';
 import { purchaseRequestFamily } from './logic';
+import {
+  StockFillsMark,
+  StockSwitchButton,
+  StockSwitchModal,
+  SWITCHABLE_STATUSES,
+} from './StockSwitch';
 
 function PurchaseRequests({ info }: { info: PurchaseRequestInfo[] | null | undefined }) {
   if (!info || info.length === 0) return <>-</>;
@@ -110,7 +116,15 @@ function Share({
 
 const nowrap = { whiteSpace: 'nowrap' } as const;
 
-function ItemsTable({ request }: { request: PlanningRequest }) {
+function ItemsTable({
+  request,
+  onFillFromStock,
+}: {
+  request: PlanningRequest;
+  onFillFromStock: (item: PlanningRequestItem) => void;
+}) {
+  // Stoktan Karşıla only while the request is with procurement.
+  const canSwitch = SWITCHABLE_STATUSES.has(request.status ?? '');
   return (
     <Table.ScrollContainer minWidth={880}>
       <Table
@@ -140,6 +154,15 @@ function ItemsTable({ request }: { request: PlanningRequest }) {
                 </span>
               </Tooltip>
             </Table.Th>
+            {canSwitch ? (
+              <Table.Th w={40} aria-label="Stoktan Karşıla">
+                <Tooltip label="Stoktan Karşıla" withArrow>
+                  <span>
+                    <FaIcon icon="fas fa-dolly" />
+                  </span>
+                </Tooltip>
+              </Table.Th>
+            ) : null}
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
@@ -167,6 +190,7 @@ function ItemsTable({ request }: { request: PlanningRequest }) {
                 <Table.Td style={nowrap}>{item.job_no || '-'}</Table.Td>
                 <Table.Td ta="right">
                   <Share parts={fromStock} quantity={item.quantity_from_inventory} unit={unit} />
+                  <StockFillsMark item={item} />
                 </Table.Td>
                 <Table.Td ta="right">
                   <Share parts={toBuy} quantity={item.quantity_to_purchase} unit={unit} bold />
@@ -192,6 +216,11 @@ function ItemsTable({ request }: { request: PlanningRequest }) {
                     </Text>
                   )}
                 </Table.Td>
+                {canSwitch ? (
+                  <Table.Td ta="center">
+                    <StockSwitchButton item={item} onOpen={onFillFromStock} />
+                  </Table.Td>
+                ) : null}
               </Table.Tr>
             );
           })}
@@ -282,6 +311,7 @@ export function PlanningRequestDetailModal({
   onClose,
 }: PlanningRequestDetailModalProps) {
   const [erpOpen, setErpOpen] = useState(false);
+  const [fillItem, setFillItem] = useState<PlanningRequestItem | null>(null);
   const items = r?.items ?? [];
   const sections: DetailSection[] = r
     ? [
@@ -349,7 +379,7 @@ export function PlanningRequestDetailModal({
           title: 'Talep Edilen Ürünler',
           icon: 'fas fa-boxes',
           hidden: items.length === 0,
-          content: <ItemsTable request={r} />,
+          content: <ItemsTable request={r} onFillFromStock={setFillItem} />,
         },
         {
           title: 'Talep Dosyaları',
@@ -422,6 +452,7 @@ export function PlanningRequestDetailModal({
           ) : null
         }
       />
+      {fillItem ? <StockSwitchModal item={fillItem} onClose={() => setFillItem(null)} /> : null}
       {erpOpen && r ? (
         <ErpCodeModal
           request={r}
