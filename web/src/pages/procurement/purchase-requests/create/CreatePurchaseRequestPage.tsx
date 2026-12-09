@@ -544,6 +544,17 @@ export function CreatePurchaseRequestPage() {
     onAddSuggested: (s: SupplierSuggestion) => void addSuggested(s),
   };
 
+  // Lines that went onto an existing purchase request leave the talep.
+  const onLinesAttached = (ids: number[]) => {
+    const items = itemsOfLines(latest.current.items, new Set(ids));
+    if (items.length) update((s) => removeItems(s, new Set(items.map((i) => i.id))));
+    void planningCount.refetch();
+  };
+  // The İşlemler menu, in the docked panel and in the full view alike.
+  const lineActions = (size: 'compact-xs' | 'xs') => (
+    <TalepLineActions size={size} lineIds={talepIds} onAttached={onLinesAttached} />
+  );
+
   return (
     <>
       <PageHeader
@@ -596,16 +607,7 @@ export function CreatePurchaseRequestPage() {
             onExpand={() => setMode('full')}
             onMinimize={() => setMode('min')}
             onClear={() => void clearTalep()}
-            lineActions={
-              <TalepLineActions
-                lineIds={talepIds}
-                onAttached={(ids) => {
-                  const items = itemsOfLines(latest.current.items, new Set(ids));
-                  if (items.length) update((s) => removeItems(s, new Set(items.map((i) => i.id))));
-                  void planningCount.refetch();
-                }}
-              />
-            }
+            lineActions={lineActions('compact-xs')}
           />
         ) : null}
       </div>
@@ -621,6 +623,7 @@ export function CreatePurchaseRequestPage() {
           onMerge={openMerge}
           onClearItems={() => void clearAllItems()}
           onClearSuppliers={() => void clearAllSuppliers()}
+          lineActions={lineActions('xs')}
         />
       ) : null}
 

@@ -269,6 +269,38 @@ describe('CreatePurchaseRequestPage', () => {
     expect(callsTo('/planning/items/assign_procurement/', 'POST')[0]!.body).toEqual({ item_ids: [21], assignee: 8 });
   });
 
+  it('İşlemler → Atama Yap assigns or unassigns the talep lines, in the panel and the full view', async () => {
+    localStorage.setItem(STORAGE_KEY, toStorage(readyState()));
+    renderPage();
+    const openAssign = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'İşlemler' }));
+      // One item, not a list of people.
+      expect(screen.queryByRole('menuitem', { name: 'Elvan Güneş' })).toBeNull();
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Atama Yap' }));
+      return screen.findByRole('dialog', { name: 'Atama Yap' });
+    };
+    const pick = async (dialog: HTMLElement, option: string) => {
+      fireEvent.click(within(dialog).getByLabelText('Sorumlu'));
+      fireEvent.click(await screen.findByRole('option', { name: option, hidden: true }));
+    };
+
+    let dialog = await openAssign();
+    expect(within(dialog).getByRole('button', { name: 'Ata' })).toBeDisabled();
+    await pick(dialog, 'Coşkun Aksu');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ata' }));
+    await waitFor(() => expect(callsTo('/planning/items/assign_procurement/', 'POST')).toHaveLength(1));
+    expect(callsTo('/planning/items/assign_procurement/', 'POST')[0]!.body).toEqual({ item_ids: [11], assignee: 8 });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Atama Yap' })).toBeNull());
+
+    // The full view has the same menu; the picker also takes the assignment off.
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Talebi genişlet' }));
+    dialog = await openAssign();
+    await pick(dialog, 'Atamayı kaldır');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Atamayı Kaldır' }));
+    await waitFor(() => expect(callsTo('/planning/items/assign_procurement/', 'POST')).toHaveLength(2));
+    expect(callsTo('/planning/items/assign_procurement/', 'POST')[1]!.body).toEqual({ item_ids: [11], assignee: null });
+  }, 15_000);
+
   it('suggests suppliers for the talep and adds one in a click', async () => {
     renderPage();
     await tick('CİVATA M16x35');
