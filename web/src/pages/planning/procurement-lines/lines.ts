@@ -3,6 +3,7 @@ import type {
   ProcurementLineInput,
   ProcurementLinePreview,
 } from '@/api/planning/procurementLines';
+import { clip } from '@/lib/format';
 import type { SizeParts } from '@/api/types';
 import type { StatusFamily } from '@/ui';
 import type { WorkBook } from 'xlsx';
@@ -533,8 +534,7 @@ export const NAME_CHAR_LIMIT = 40;
 
 /** Cuts text past `limit` characters, ending in "…". */
 export function clipText(text: string, limit = NAME_CHAR_LIMIT): string {
-  if (text.length <= limit) return text;
-  return `${text.slice(0, limit - 1).trimEnd()}…`;
+  return clip(text, limit);
 }
 
 export function formatPriceDate(value: string | null | undefined): string {
