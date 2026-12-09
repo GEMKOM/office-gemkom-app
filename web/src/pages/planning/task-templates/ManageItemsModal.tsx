@@ -345,6 +345,7 @@ export function ManageItemsModal({ templateId, onClose }: ManageItemsModalProps)
                   </Button>
                 </Group>
                 <DataTable
+                  columnsKey="task-template-items"
                   title="Şablon Görevleri"
                   data={rows}
                   columns={columns}

@@ -7,10 +7,23 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { apiFetch } from '@/api/client';
 import { notify } from '../notify';
 
-/** One column of a layout; `visible` left out means "as the table shows it by default". */
+/**
+ * One column of a layout. `visible` left out means "as the table shows it by
+ * default"; `width` (px, what the user dragged it to) left out means the
+ * table's own width.
+ */
 export interface ColumnPref {
   key: string;
   visible?: boolean;
+  width?: number;
+}
+
+/** Narrowest and widest a user can drag a column to (the backend checks the same). */
+export const MIN_COLUMN_WIDTH = 40;
+export const MAX_COLUMN_WIDTH = 2000;
+
+export function clampWidth(width: number): number {
+  return Math.round(Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, width)));
 }
 
 export type ColumnLayout = readonly ColumnPref[];
@@ -57,14 +70,27 @@ export function layoutChoices(layout: ColumnLayout | undefined): Record<string, 
   return choices;
 }
 
-/** A layout from the columns in their order and the on/off choices. */
+/** The widths of a layout: column key -> px. */
+export function layoutWidths(layout: ColumnLayout | undefined): Record<string, number> {
+  const widths: Record<string, number> = {};
+  for (const pref of layout ?? []) {
+    if (typeof pref.width === 'number') widths[pref.key] = pref.width;
+  }
+  return widths;
+}
+
+/** A layout from the columns in their order, the on/off choices and the widths. */
 export function buildLayout(
   ordered: readonly { key: string }[],
   choices: Record<string, boolean>,
+  widths: Record<string, number> = {},
 ): ColumnPref[] {
-  return ordered.map(({ key }) =>
-    typeof choices[key] === 'boolean' ? { key, visible: choices[key] } : { key },
-  );
+  return ordered.map(({ key }) => {
+    const pref: ColumnPref = { key };
+    if (typeof choices[key] === 'boolean') pref.visible = choices[key];
+    if (typeof widths[key] === 'number') pref.width = widths[key];
+    return pref;
+  });
 }
 
 /** `keys` with `key` moved to position `to` (clamped). */
@@ -81,9 +107,12 @@ function parseLayout(value: unknown): ColumnPref[] | null {
   const out: ColumnPref[] = [];
   for (const entry of value) {
     if (!entry || typeof entry !== 'object') continue;
-    const { key, visible } = entry as { key?: unknown; visible?: unknown };
+    const { key, visible, width } = entry as { key?: unknown; visible?: unknown; width?: unknown };
     if (typeof key !== 'string' || !key) continue;
-    out.push(typeof visible === 'boolean' ? { key, visible } : { key });
+    const pref: ColumnPref = { key };
+    if (typeof visible === 'boolean') pref.visible = visible;
+    if (typeof width === 'number' && Number.isFinite(width)) pref.width = clampWidth(width);
+    out.push(pref);
   }
   return out;
 }

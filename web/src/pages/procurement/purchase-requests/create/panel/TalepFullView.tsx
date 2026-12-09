@@ -96,6 +96,7 @@ export function TalepFullView({ comparisonRef, titleRef, ...props }: TalepFullVi
           </Panel>
 
           <DataTable
+            columnsKey="procurement-talep-items"
             title="Malzeme Listesi"
             icon="fas fa-boxes"
             toolbar={

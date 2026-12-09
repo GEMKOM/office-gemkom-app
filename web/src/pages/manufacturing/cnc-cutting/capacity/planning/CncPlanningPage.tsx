@@ -195,6 +195,7 @@ function cncSections(task: CncTask): DetailSection[] {
       icon: 'fas fa-puzzle-piece',
       content: (
         <DataTable
+          columnsKey="cnc-planning-task-parts"
           data={task.parts ?? []}
           columns={partColumns}
           getRowId={(p, i) => String(p.id ?? i)}

@@ -109,6 +109,7 @@ export function ItemStockModal({ item, onClose }: ItemStockModalProps) {
           icon: 'fas fa-warehouse',
           content: (
             <DataTable
+              columnsKey="inventory-card-balances"
               data={balances.data ?? NO_BALANCES}
               columns={balanceColumns}
               getRowId={(row) => String(row.id)}

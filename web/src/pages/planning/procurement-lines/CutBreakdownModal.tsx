@@ -102,6 +102,7 @@ export function CutBreakdownModal({
           </Alert>
         ) : null}
         <DataTable
+          columnsKey="procurement-lines-cut-breakdown"
           data={data}
           columns={COLUMNS}
           getRowId={(r) => `${r.cnc_task}-${r.part}-${r.lot_id ?? 'x'}`}

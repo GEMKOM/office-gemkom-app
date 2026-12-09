@@ -511,6 +511,7 @@ export function FinishCutModal({ cutKey, onClose }: { cutKey: string; onClose: (
             ) : null}
 
             <DataTable
+              columnsKey="cnc-finish-cut-parts"
               title="Parçalar"
               icon="fas fa-puzzle-piece"
               data={result?.parts ?? []}

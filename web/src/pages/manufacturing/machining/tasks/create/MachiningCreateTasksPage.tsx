@@ -771,6 +771,7 @@ export function MachiningCreateTasksPage() {
           data-testid="bulk-create-table"
         >
           <DataTable
+            columnsKey="machining-bulk-create-drafts"
             data={drafts}
             columns={draftColumns}
             getRowId={(row) => row.id}

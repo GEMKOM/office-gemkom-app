@@ -191,6 +191,7 @@ export function FasonDetailsModal({ jobNo, onClose }: FasonDetailsModalProps) {
                   </Accordion.Control>
                   <Accordion.Panel>
                     <DataTable
+                      columnsKey="cost-table-fason-lines"
                       data={group.lines}
                       columns={lineColumns}
                       getRowId={(row) => String(row.procurement_line_id)}

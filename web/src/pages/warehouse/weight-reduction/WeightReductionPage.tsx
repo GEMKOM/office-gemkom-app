@@ -221,6 +221,7 @@ function ReportModal({ cutKey, onClose }: { cutKey: string; onClose: () => void 
             {figures ? <KgSummary figures={figures} task={t} /> : null}
 
             <DataTable
+              columnsKey="weight-reduction-parts"
               title="Parçalar ve Düşülecek Ağırlık"
               icon="fas fa-puzzle-piece"
               data={parts}

@@ -71,6 +71,7 @@ export function TaskDetailModal({
           hidden: !cuts.length,
           content: (
             <DataTable
+              columnsKey="linear-cutting-task-cuts"
               data={cuts}
               columns={cutColumns}
               getRowId={(_row, index) => String(index)}
