@@ -96,6 +96,9 @@ test('create: builds a request and sends it', async ({ page, consoleErrors }) =>
     {
       'GET /currency-rates/': { json: { rates: { TRY: 1, EUR: 0.025 } } },
       'GET /planning/items/available_count/': { json: { count: 0 } },
+      'GET /planning/items/': { json: paginated([]) },
+      'GET /planning/items/procurement_assignees/': { json: [] },
+      'GET /procurement/supplier-suggestions/': { json: { items: [], suppliers: [], total: 0 } },
       'GET /procurement/payment-terms/': { json: [{ id: 3, name: '30 gün' }] },
       'PUT /procurement/purchase-request-draft/autosave/': { json: { id: 1 } },
       'POST /procurement/purchase-requests/': { json: { id: 77 } },
@@ -139,15 +142,18 @@ test('create: builds a request and sends it', async ({ page, consoleErrors }) =>
   });
   await page.goto('/procurement/purchase-requests/create/');
   await expect(page.getByRole('heading', { name: 'Satın Alma Talebi Oluştur' })).toBeVisible();
-  await expect(page.getByLabel('Talep Başlığı')).toHaveValue('e2e talep');
+  // The restored talep is docked beside the planning lines.
+  const panel = page.getByRole('complementary', { name: 'Talep Oluştur' });
+  await expect(panel.getByLabel('Talep Başlığı')).toHaveValue('e2e talep');
 
-  // No recommendation yet: Gönder is refused and nothing is posted.
-  await page.getByRole('button', { name: 'Gönder' }).click();
+  // No recommendation yet: Gönder is refused, nothing is posted, and the full view opens on the comparison.
+  await panel.getByRole('button', { name: 'Gönder' }).click();
   await expect(page.getByText('Malzeme 1: Bu malzeme için tedarikçi önerisi seçmelisiniz').first()).toBeVisible();
   expect(backend.callsTo('/procurement/purchase-requests/', 'POST')).toHaveLength(0);
 
-  await page.getByRole('button', { name: 'Acme öner' }).click();
-  await page.getByRole('button', { name: 'Gönder' }).click();
+  const full = page.getByRole('dialog');
+  await full.getByRole('button', { name: 'Acme öner' }).click();
+  await full.getByRole('button', { name: 'Gönder' }).click();
   await expect.poll(() => backend.callsTo('/procurement/purchase-requests/77/submit/', 'POST').length).toBe(1);
   const body = backend.callsTo('/procurement/purchase-requests/', 'POST')[0]!.body as Record<string, unknown>;
   expect(body.recommendations).toEqual({ 0: 's1' });
@@ -160,6 +166,7 @@ test('create: builds a request and sends it', async ({ page, consoleErrors }) =>
     }),
   ]);
   expect(body.planning_request_item_ids).toEqual([21]);
-  await expect(page.getByLabel('Talep Başlığı')).toHaveValue('');
+  // Sent: the talep is cleared and the panel closes.
+  await expect(page.getByRole('complementary', { name: 'Talep Oluştur' })).toHaveCount(0);
   consoleErrors.expectNone();
 });

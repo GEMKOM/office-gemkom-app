@@ -1,0 +1,191 @@
+/* The talep docked on the right of Talep Oluştur: a white card beside the
+   table, sticky under the band, its body scrolling between header and footer. */
+.panel {
+  position: sticky;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  width: 400px;
+  flex: 0 0 400px;
+  max-height: calc(100vh - 24px);
+  background: var(--gk-surface);
+  border: 1px solid var(--gk-line);
+  border-top: 3px solid var(--gk-red-700);
+  border-radius: var(--gk-radius-lg);
+  box-shadow: var(--gk-shadow-card);
+  overflow: hidden;
+}
+@media (max-width: 1100px) {
+  .panel {
+    position: fixed;
+    top: auto;
+    right: 12px;
+    bottom: 12px;
+    z-index: 190;
+    width: min(400px, calc(100vw - 24px));
+    max-height: min(80vh, 720px);
+    box-shadow: var(--gk-shadow-popover);
+  }
+}
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 8px 14px;
+  border-bottom: 1px solid var(--gk-line);
+}
+.headTitle {
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--gk-ink);
+}
+.headTitle :global(i) {
+  color: var(--gk-red-700);
+  margin-right: 4px;
+}
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.section {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--gk-line);
+}
+.section:last-child {
+  border-bottom: 0;
+}
+.sectionTitle {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--gk-ink-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sectionTitle :global(i) {
+  color: var(--gk-red-700);
+}
+.help {
+  color: var(--gk-muted);
+  cursor: help;
+  font-size: 12px;
+}
+.foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--gk-line);
+  background: var(--gk-surface-subtle);
+}
+
+.itemRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--gk-line);
+}
+.itemRow:last-child {
+  border-bottom: 0;
+}
+.itemMain {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.itemCode {
+  font-family: var(--gk-font-mono);
+  color: var(--gk-ink-2);
+}
+.itemQty {
+  flex: 0 0 auto;
+  max-width: 140px;
+}
+
+.supplierRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+}
+.supplierRow > :global(i) {
+  color: var(--gk-muted);
+}
+.supplierRow[data-offer] > :global(i) {
+  color: var(--mantine-color-green-7);
+}
+
+.suggestion {
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  border: 1px solid var(--gk-line);
+  border-radius: var(--gk-radius-md);
+  background: var(--gk-surface-subtle);
+}
+.suggestionName {
+  word-break: break-word;
+}
+.offerLine {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+}
+.price {
+  color: var(--gk-ink);
+  font-family: var(--gk-font-mono);
+}
+.offerCode {
+  font-family: var(--gk-font-mono);
+  font-size: 11px;
+  color: var(--gk-muted);
+  margin-left: 4px;
+}
+.matchRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  padding: 3px 0;
+}
+.more {
+  font-size: 12px;
+  color: var(--gk-red-700);
+  margin-top: 4px;
+}
+
+.dock {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 190;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--gk-red-700);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  box-shadow: var(--gk-shadow-popover);
+  cursor: pointer;
+}
+.dock:hover {
+  background: var(--gk-red-800);
+}
+
+/* Page layout: the table and the docked talep side by side. */
+.layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+.main {
+  flex: 1 1 auto;
+  min-width: 0;
+}

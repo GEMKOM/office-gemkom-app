@@ -334,12 +334,12 @@ dialog. Line numbers are where the `<DataTable` starts.
 | _(no title)_ | [payment-lists/PoolPicker.tsx:68](../src/pages/procurement/payment-lists/PoolPicker.tsx#L68) | page | - |
 | Ödeme Havuzu | [payment-lists/PoolView.tsx:108](../src/pages/procurement/payment-lists/PoolView.tsx#L108) | page | - |
 | Kalemler | [planning-items/ProcurementPlanningItemsPage.tsx:149](../src/pages/procurement/planning-items/ProcurementPlanningItemsPage.tsx#L149) | page | `procurement-planning-items` |
-| Malzeme Listesi | [purchase-requests/create/CreatePurchaseRequestPage.tsx:454](../src/pages/procurement/purchase-requests/create/CreatePurchaseRequestPage.tsx#L454) | page | - |
+| Planlama Talebi Kalemleri | [purchase-requests/create/lines/TalepLinesTable.tsx](../src/pages/procurement/purchase-requests/create/lines/TalepLinesTable.tsx) | page | procurement-talep-lines |
+| Malzeme Listesi | [purchase-requests/create/panel/TalepFullView.tsx](../src/pages/procurement/purchase-requests/create/panel/TalepFullView.tsx) | modal | - |
 | _plain Mantine table ×1_ | [purchase-requests/create/dialogs/DraftDialogs.tsx](../src/pages/procurement/purchase-requests/create/dialogs/DraftDialogs.tsx) | modal | not DataTable |
 | _plain Mantine table ×1_ | [purchase-requests/create/dialogs/MergeModal.tsx](../src/pages/procurement/purchase-requests/create/dialogs/MergeModal.tsx) | modal | not DataTable |
 | _plain Mantine table ×1_ | [purchase-requests/create/dialogs/OfferModal.tsx](../src/pages/procurement/purchase-requests/create/dialogs/OfferModal.tsx) | modal | not DataTable |
-| Planlama Talebi Malzemeleri | [purchase-requests/create/dialogs/PlanningItemsModal.tsx:567](../src/pages/procurement/purchase-requests/create/dialogs/PlanningItemsModal.tsx#L567) | modal | - |
-| _plain Mantine table ×1_ | [purchase-requests/create/dialogs/PlanningItemsModal.tsx](../src/pages/procurement/purchase-requests/create/dialogs/PlanningItemsModal.tsx) | modal | not DataTable |
+| _plain Mantine table ×1_ | [purchase-requests/create/dialogs/PlanningLineDialogs.tsx](../src/pages/procurement/purchase-requests/create/dialogs/PlanningLineDialogs.tsx) | modal | not DataTable |
 | _(no title)_ | [purchase-requests/pending/PendingRequestsPage.tsx:317](../src/pages/procurement/purchase-requests/pending/PendingRequestsPage.tsx#L317) | page | - |
 | Tüm Satın Alma Talepleri | [purchase-requests/registry/RegistryPage.tsx:308](../src/pages/procurement/purchase-requests/registry/RegistryPage.tsx#L308) | page | - |
 | Ürün Raporu | [reports/items/ItemsReportPage.tsx:127](../src/pages/procurement/reports/items/ItemsReportPage.tsx#L127) | page | - |

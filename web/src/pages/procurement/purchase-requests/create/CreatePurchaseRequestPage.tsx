@@ -1,11 +1,13 @@
-import { Alert, Badge, Button, Card, Grid, Group, NativeSelect, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Alert, Button, Stack, Text } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
+  activePaymentTermsQueryOptions,
   availablePlanningItemsCountQueryOptions,
   createPurchaseRequest,
   currencyRatesQueryOptions,
   deletePurchaseRequestDraft,
+  getProcurementPlanningItem,
   getPurchaseRequestDraft,
   invalidatePurchaseRequests,
   purchaseRequestKeys,
@@ -14,16 +16,17 @@ import {
   updatePurchaseRequestDraft,
   type PurchaseRequestDraft,
 } from '@/api/procurement/purchaseRequests';
-import { confirm, DataTable, FaIcon, notify, PageHeader, Panel, type CellEdit, type RowAction } from '@/ui';
-import { ComparisonTable } from '../shared/ComparisonTable';
+import { talepLineKeys, type SupplierSuggestion, type TalepLine } from '@/api/procurement/talepLines';
+import { confirm, FaIcon, notify, PageHeader, type CellEdit } from '@/ui';
 import { truncate } from '../shared/columns';
 import classes from './CreatePurchaseRequest.module.css';
 import { DraftsModal, SaveDraftModal } from './dialogs/DraftDialogs';
 import { MergeModal } from './dialogs/MergeModal';
 import { OfferModal } from './dialogs/OfferModal';
-import { PlanningItemsModal } from './dialogs/PlanningItemsModal';
 import { SupplierModal } from './dialogs/SupplierModal';
-import { itemColumns } from './itemColumns';
+import { startQty } from './lines/lineQuantities';
+import { TalepLineActions } from './lines/TalepLineActions';
+import { TalepLinesTable } from './lines/TalepLinesTable';
 import {
   applyMerges,
   buildDraftPayload,
@@ -31,20 +34,22 @@ import {
   clearItems,
   clearStorage,
   clearSuppliers,
-  comparisonData,
   duplicateItemsMessage,
-  unplannedItemsMessage,
   editItem,
   emptyState,
   fromStorage,
+  hasAutosaveContent,
+  itemFromPlanning,
   mergeGroups,
-  PRIORITY_OPTIONS,
+  newSupplierId,
+  planningIds,
   removeItems,
   removeSupplier,
   rowMarks,
   STORAGE_KEY,
   stateFromDraft,
   toStorage,
+  unplannedItemsMessage,
   validateAll,
   validateHeader,
   withItems,
@@ -56,18 +61,26 @@ import {
   type RowMark,
 } from './model';
 import { notifyLines } from './notifyLines';
-import { SupplierCards } from './SupplierCards';
+import panelClasses from './panel/TalepPanel.module.css';
+import type { Touched } from './panel/TalepFields';
+import { TalepFullView } from './panel/TalepFullView';
+import { TalepDock, TalepPanel } from './panel/TalepPanel';
 import { useAutosave } from './useAutosave';
 
-// Port of procurement/purchase-requests/create/ (create.js and its managers).
+// Satın Alma → Talep Oluştur: the planning lines waiting for procurement as
+// the page's table; ticked lines go on the talep docked on the right, which
+// opens at full width for offers and the comparison.
 
 type Dialog =
   | { kind: 'merge' }
-  | { kind: 'supplier'; editing: PrSupplier | null }
+  | { kind: 'supplier'; editing: PrSupplier | null; pick?: number | null }
   | { kind: 'offer'; supplier: PrSupplier }
   | { kind: 'drafts' }
-  | { kind: 'save-draft'; payload: DraftPayload }
-  | { kind: 'planning' };
+  | { kind: 'save-draft'; payload: DraftPayload };
+
+/** docked: beside the table; min: a bar at the bottom right; full: the whole screen. */
+type PanelMode = 'docked' | 'min' | 'full';
+const MODE_KEY = 'purchaseRequestPanelMode';
 
 function readStorage(): PrState | null {
   try {
@@ -93,15 +106,48 @@ function wipeStorage() {
   }
 }
 
-type Touched = Partial<Record<'title' | 'description' | 'needed_date', boolean>>;
+function readMode(): PanelMode {
+  try {
+    return localStorage.getItem(MODE_KEY) === 'min' ? 'min' : 'docked';
+  } catch {
+    return 'docked';
+  }
+}
+
+function storeMode(mode: PanelMode) {
+  try {
+    if (mode !== 'full') localStorage.setItem(MODE_KEY, mode);
+  } catch {
+    // Blocked storage.
+  }
+}
+
+const hasOffers = (state: PrState, itemIds: ReadonlySet<string>) =>
+  Object.values(state.offers).some((byItem) => Object.keys(byItem ?? {}).some((id) => itemIds.has(id)));
+
+/** The items carrying any of these planning lines (a merged row carries several). */
+function itemsOfLines(items: readonly PrItem[], lineIds: ReadonlySet<number>): PrItem[] {
+  return items.filter((i) => planningIds([i]).some((id) => lineIds.has(id)));
+}
 
 export function CreatePurchaseRequestPage() {
   const queryClient = useQueryClient();
   const rates = useQuery(currencyRatesQueryOptions()).data ?? null;
   const planningCount = useQuery(availablePlanningItemsCountQueryOptions());
   const [state, setState] = useState<PrState>(() => readStorage() ?? emptyState());
+  const latest = useRef(state);
+  useLayoutEffect(() => {
+    latest.current = state;
+  });
   const autosave = useAutosave(state, rates);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [mode, setModeState] = useState<PanelMode>(readMode);
+  const setMode = useCallback((next: PanelMode) => {
+    setModeState(next);
+    storeMode(next);
+  }, []);
+  /** The panel was opened with nothing on it yet (Taslaklar, a new talep). */
+  const [openedEmpty, setOpenedEmpty] = useState(false);
   const [touched, setTouched] = useState<Touched>({});
   /** Submit-time row marks, valid until the next change (legacy renderAll cleared them). */
   const [marksFor, setMarksFor] = useState<{ state: PrState; marks: Record<string, RowMark> } | null>(null);
@@ -114,7 +160,12 @@ export function CreatePurchaseRequestPage() {
   const update = useCallback((fn: (s: PrState) => PrState) => setState(fn), []);
 
   const headerErrors = validateHeader(state);
-  const fieldError = (key: keyof Touched) => (touched[key] ? headerErrors[key] : undefined);
+  const errors = {
+    title: touched.title ? headerErrors.title : undefined,
+    description: touched.description ? headerErrors.description : undefined,
+    needed_date: touched.needed_date ? headerErrors.needed_date : undefined,
+  };
+  const touch = useCallback((key: keyof Touched) => setTouched((t) => (t[key] ? t : { ...t, [key]: true })), []);
 
   const clearPage = useCallback(() => {
     autosave.markExternal();
@@ -122,7 +173,79 @@ export function CreatePurchaseRequestPage() {
     setState(emptyState());
     setTouched({});
     setMarksFor(null);
+    setOpenedEmpty(false);
+    setModeState((m) => (m === 'full' ? 'docked' : m));
   }, [autosave]);
+
+  const refreshLines = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: talepLineKeys.all });
+    void planningCount.refetch();
+  }, [queryClient, planningCount]);
+
+  // ---------------------------------------------------------------- lines ⇄ talep
+
+  /** Files come with the line's detail (the list carries a count only). */
+  const attachFiles = useCallback(
+    async (lines: TalepLine[]) => {
+      for (const line of lines) {
+        try {
+          const full = await getProcurementPlanningItem(line.id);
+          const assets = (full.files ?? []).filter((f) => f.asset_id).map((f) => f.asset_id as number);
+          if (!assets.length) continue;
+          update((s) => ({
+            ...s,
+            items: s.items.map((i) =>
+              i.source_planning_request_item_id === line.id ? { ...i, file_asset_ids: assets } : i,
+            ),
+          }));
+        } catch {
+          // The line goes without its files, as when the legacy fetch failed.
+        }
+      }
+    },
+    [update],
+  );
+
+  const onTalepChange = useCallback(
+    async (ids: number[], rows: ReadonlyMap<number, TalepLine>) => {
+      const current = latest.current;
+      const onTalep = new Set(planningIds(current.items));
+      const next = new Set(ids);
+      const removed = new Set([...onTalep].filter((id) => !next.has(id)));
+      const added = ids.filter((id) => !onTalep.has(id));
+
+      if (removed.size) {
+        const items = itemsOfLines(current.items, removed);
+        const itemIds = new Set(items.map((i) => i.id));
+        const merged = items.some((i) => planningIds([i]).length > 1);
+        if (hasOffers(current, itemIds) || merged) {
+          const ok = await confirm({
+            title: 'Talepten çıkar',
+            danger: true,
+            message: merged
+              ? 'Bu kalem birleştirilmiş bir satırda. Satırın tamamı ve teklifleri talepten çıkarılacak.'
+              : `${items.length} malzeme ve girilmiş teklifleri talepten çıkarılacak.`,
+            confirmLabel: 'Evet, Çıkar',
+            cancelLabel: 'İptal',
+          });
+          if (!ok) return;
+        }
+        update((s) => removeItems(s, itemIds));
+      }
+
+      if (added.length) {
+        const lines = added.map((id) => rows.get(id)).filter((r): r is TalepLine => !!r && startQty(r) > 0);
+        if (!lines.length) return;
+        update((s) => {
+          const fresh = lines.filter((l) => !planningIds(s.items).includes(l.id));
+          return withItems(s, [...s.items, ...fresh.map((l) => itemFromPlanning(l, startQty(l)))]);
+        });
+        if (mode !== 'full' && mode !== 'min') setMode('docked');
+        void attachFiles(lines.filter((l) => (l.files_count ?? 0) > 0 && !l.files));
+      }
+    },
+    [update, attachFiles, mode, setMode],
+  );
 
   // ---------------------------------------------------------------- items
 
@@ -134,31 +257,28 @@ export function CreatePurchaseRequestPage() {
     [update],
   );
 
-  const deleteItem = useCallback(
+  const removeItem = useCallback(
     async (item: PrItem) => {
-      const ok = await confirm({
-        title: 'Malzeme Silme Onayı',
-        danger: true,
-        message: 'Aşağıdaki malzemeyi silmek istediğinizden emin misiniz?',
-        subtitle: 'Dikkat: Bu işlem geri alınamaz!',
-        details: (
-          <Stack gap={2}>
-            <Text size="sm"><strong>Kod:</strong> {item.code}</Text>
-            <Text size="sm"><strong>Ad:</strong> {item.name}</Text>
-            <Text size="sm"><strong>İş No:</strong> {item.job_no || '-'}</Text>
-            <Text size="sm"><strong>Miktar:</strong> {`${item.quantity} ${item.unit}`}</Text>
-            {item.specs ? (
-              <Text size="sm"><strong>Özellikler:</strong> {truncate(item.specs, 100)}</Text>
-            ) : null}
-          </Stack>
-        ),
-        description: 'Bu malzeme ile ilişkili tüm tedarikçi teklifleri de silinecektir.',
-        confirmLabel: 'Evet, Sil',
-        cancelLabel: 'İptal',
-      });
-      if (!ok) return;
+      if (hasOffers(latest.current, new Set([item.id]))) {
+        const ok = await confirm({
+          title: 'Talepten çıkar',
+          danger: true,
+          message: 'Bu malzemeyi talepten çıkarmak istediğinizden emin misiniz?',
+          details: (
+            <Stack gap={2}>
+              <Text size="sm"><strong>Kod:</strong> {item.code}</Text>
+              <Text size="sm"><strong>Ad:</strong> {item.name}</Text>
+              <Text size="sm"><strong>İş No:</strong> {item.job_no || '-'}</Text>
+              {item.specs ? <Text size="sm"><strong>Özellikler:</strong> {truncate(item.specs, 100)}</Text> : null}
+            </Stack>
+          ),
+          description: 'Bu malzeme için girilen tedarikçi teklifleri de silinecektir.',
+          confirmLabel: 'Evet, Çıkar',
+          cancelLabel: 'İptal',
+        });
+        if (!ok) return;
+      }
       update((s) => removeItems(s, new Set([item.id])));
-      notify.success('Malzeme başarıyla silindi');
     },
     [update],
   );
@@ -171,21 +291,35 @@ export function CreatePurchaseRequestPage() {
       subtitle: 'Dikkat: Bu işlem geri alınamaz!',
       message: (
         <>
-          <strong>{`${state.items.length} adet malzeme`}</strong> silinecektir. Bu işlem:
+          <strong>{`${state.items.length} adet malzeme`}</strong> talepten çıkarılacak. Bu işlem:
           <ul style={{ margin: '4px 0', paddingLeft: 18 }}>
-            <li>Tüm malzemeleri kalıcı olarak silecek</li>
+            <li>Tüm malzemeleri talepten çıkaracak</li>
             <li>Tüm tedarikçi tekliflerini silecek</li>
             <li>Karşılaştırma tablosunu temizleyecek</li>
           </ul>
         </>
       ),
-      description: 'Öneri: Eğer emin değilseniz, önce verilerinizi dışa aktarabilirsiniz.',
       confirmLabel: 'Evet, Tümünü Sil',
       cancelLabel: 'İptal',
     });
     if (!ok) return;
     update(clearItems);
     notify.success('Tüm malzemeler başarıyla silindi');
+  };
+
+  const clearTalep = async () => {
+    if (!hasAutosaveContent(state)) {
+      clearPage();
+      return;
+    }
+    const ok = await confirm({
+      title: 'Talebi Temizle',
+      danger: true,
+      message: 'Talepteki malzemeler, tedarikçiler ve teklifler temizlenecek. Kayıtlı taslaklar silinmez.',
+      confirmLabel: 'Evet, Temizle',
+      cancelLabel: 'İptal',
+    });
+    if (ok) clearPage();
   };
 
   const openMerge = () => {
@@ -196,14 +330,6 @@ export function CreatePurchaseRequestPage() {
     }
     setDialog({ kind: 'merge' });
   };
-
-  const columns = useMemo(() => itemColumns(), []);
-  const rowActions = useCallback(
-    (): RowAction<PrItem>[] => [
-      { key: 'delete', label: 'Sil', icon: 'fas fa-trash', color: 'danger', onClick: (r) => void deleteItem(r) },
-    ],
-    [deleteItem],
-  );
 
   // ---------------------------------------------------------------- suppliers
 
@@ -222,6 +348,42 @@ export function CreatePurchaseRequestPage() {
       danger: true,
     });
     if (ok) update(clearSuppliers);
+  };
+
+  /** A suggested supplier goes straight on the talep when its defaults are complete. */
+  const addSuggested = async ({ supplier }: SupplierSuggestion) => {
+    let terms: { id: number | string }[] = [];
+    try {
+      terms = await queryClient.fetchQuery(activePaymentTermsQueryOptions());
+    } catch {
+      // Without the terms the supplier form asks for them.
+    }
+    const term = supplier.default_payment_terms;
+    if (term == null || !terms.some((t) => String(t.id) === String(term))) {
+      setDialog({ kind: 'supplier', editing: null, pick: supplier.id });
+      return;
+    }
+    const tax = Number(supplier.default_tax_rate);
+    update((s) => ({
+      ...s,
+      suppliers: [
+        ...s.suppliers,
+        {
+          id: newSupplierId(),
+          name: supplier.name.trim(),
+          contact_person: supplier.contact_person ?? '',
+          phone: supplier.phone ?? '',
+          email: supplier.email ?? '',
+          default_currency: supplier.default_currency || 'TRY',
+          default_payment_terms: String(term),
+          default_tax_rate: Number.isFinite(tax) && supplier.default_tax_rate !== null ? tax : 20,
+          status: supplier.status,
+          rating_score: supplier.rating_score,
+          rating_count: supplier.rating_count,
+        },
+      ],
+    }));
+    notify.success(`${supplier.name} talebe eklendi`);
   };
 
   // ---------------------------------------------------------------- drafts
@@ -283,6 +445,7 @@ export function CreatePurchaseRequestPage() {
       setState(next);
       setTouched({});
       setMarksFor(null);
+      if (mode === 'min') setMode('docked');
       notify.success('Taslak yüklendi');
     } catch (error) {
       notify.error(`Taslak yüklenirken hata oluştu: ${(error as Error).message}`);
@@ -308,16 +471,17 @@ export function CreatePurchaseRequestPage() {
   const submit = async () => {
     setSubmitting(true);
     try {
-      const errors = validateAll(state);
-      if (errors.length) {
-        for (const message of errors) notify.error(message);
+      const problems = validateAll(state);
+      if (problems.length) {
+        for (const message of problems) notify.error(message);
         setTouched({ title: true, description: true, needed_date: true });
         setMarksFor({ state, marks: rowMarks(state) });
-        if (Object.keys(validateHeader(state)).length) {
-          titleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        } else {
-          comparisonRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
+        const headerWrong = Object.keys(validateHeader(state)).length > 0;
+        // Offers and recommendations are set in the full view: open it there.
+        if (!headerWrong && mode !== 'full') setMode('full');
+        window.setTimeout(() => {
+          (headerWrong ? titleRef.current : comparisonRef.current)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+        }, 50);
         return;
       }
       const duplicate = duplicateItemsMessage(state.items);
@@ -344,6 +508,7 @@ export function CreatePurchaseRequestPage() {
       created.current = null;
       notify.success('Talep başarıyla gönderildi!');
       void invalidatePurchaseRequests(queryClient);
+      refreshLines();
       clearPage();
     } catch (error) {
       notify.error(`Talep gönderilirken hata oluştu: ${(error as Error).message}`);
@@ -354,178 +519,110 @@ export function CreatePurchaseRequestPage() {
 
   // ---------------------------------------------------------------- render
 
-  const comparison = useMemo(() => comparisonData(state), [state]);
   const marks = marksFor?.state === state ? marksFor.marks : undefined;
   const count = planningCount.data ?? 0;
+  const showPanel = hasAutosaveContent(state) || openedEmpty;
+  const talepIds = planningIds(state.items);
+  const savedLabel = autosave.showIndicator ? ' · otomatik kaydedildi' : null;
+
+  const panelProps = {
+    state,
+    update,
+    errors,
+    touch,
+    titleRef,
+    submitting,
+    savedLabel,
+    onSaveDraft: () => void saveDraft(),
+    onShowDrafts: () => setDialog({ kind: 'drafts' }),
+    onSubmit: () => void submit(),
+    onRemoveItem: (item: PrItem) => void removeItem(item),
+    onAddSupplier: () => setDialog({ kind: 'supplier', editing: null }),
+    onOffer: (supplier: PrSupplier) => setDialog({ kind: 'offer', supplier }),
+    onEditSupplier: (supplier: PrSupplier) => setDialog({ kind: 'supplier', editing: supplier }),
+    onDeleteSupplier: (supplier: PrSupplier) => void deleteSupplier(supplier),
+    onAddSuggested: (s: SupplierSuggestion) => void addSuggested(s),
+  };
 
   return (
     <>
       <PageHeader
         title="Satın Alma Talebi Oluştur"
-        subtitle="Malzeme ve tedarikçi bilgilerini girin"
+        subtitle="Planlama talebi kalemlerini seçin; seçtikleriniz sağdaki talebe eklenir"
         icon="file-invoice"
         backTo="/procurement/purchase-requests/"
+        stats={[
+          {
+            id: 'talep-waiting-lines',
+            label: 'Talep bekleyen kalem',
+            value: planningCount.isPending ? '–' : count.toLocaleString('tr-TR'),
+          },
+        ]}
         actions={
           <>
-            <Button variant="default" leftSection={<FaIcon icon="fas fa-plus" />} onClick={() => void saveDraft()}>
-              Taslak Kaydet
-            </Button>
             <Button variant="default" leftSection={<FaIcon icon="fas fa-layer-group" />} onClick={() => setDialog({ kind: 'drafts' })}>
               Taslakları Görüntüle
             </Button>
-            <Button
-              leftSection={<FaIcon icon="fas fa-paper-plane" />}
-              loading={submitting}
-              onClick={() => void submit()}
-            >
-              {submitting ? 'Gönderiliyor...' : 'Gönder'}
-            </Button>
+            {!showPanel ? (
+              <Button
+                leftSection={<FaIcon icon="fas fa-file-circle-plus" />}
+                onClick={() => {
+                  setOpenedEmpty(true);
+                  setMode('docked');
+                }}
+              >
+                Yeni Talep
+              </Button>
+            ) : null}
           </>
         }
       />
-      {autosave.showIndicator ? (
+      {autosave.showIndicator && (!showPanel || mode === 'min') ? (
         <div className={classes.autosave} role="status">
           <Alert color="green" p="xs" withCloseButton={false}>
             Otomatik kaydedildi
           </Alert>
         </div>
       ) : null}
-      <Stack gap="lg">
-        <Panel title="Talep Detayları" icon="fas fa-edit">
-          <Grid>
-            <Grid.Col span={{ base: 12, md: 4 }}>
-              <TextInput
-                ref={titleRef}
-                label="Talep Başlığı"
-                withAsterisk
-                placeholder="Talep başlığını girin"
-                value={state.title}
-                error={fieldError('title')}
-                onChange={(e) => {
-                  const title = e.currentTarget.value;
-                  update((s) => ({ ...s, title }));
-                  setTouched((t) => ({ ...t, title: true }));
-                }}
-                onBlur={() => setTouched((t) => ({ ...t, title: true }))}
-              />
-            </Grid.Col>
-            <Grid.Col span={{ base: 12, md: 4 }}>
-              <NativeSelect
-                label="Öncelik"
-                data={PRIORITY_OPTIONS}
-                value={state.priority}
-                onChange={(e) => {
-                  const priority = e.currentTarget.value;
-                  update((s) => ({ ...s, priority }));
-                }}
-              />
-            </Grid.Col>
-            <Grid.Col span={{ base: 12, md: 4 }}>
-              <TextInput
-                type="date"
-                label="İhtiyaç Tarihi"
-                withAsterisk
-                value={state.needed_date}
-                error={fieldError('needed_date')}
-                onChange={(e) => {
-                  const needed_date = e.currentTarget.value;
-                  update((s) => ({ ...s, needed_date }));
-                  setTouched((t) => ({ ...t, needed_date: true }));
-                }}
-              />
-            </Grid.Col>
-            <Grid.Col span={12}>
-              <Textarea
-                label="Talep Açıklaması"
-                rows={3}
-                placeholder="Talep açıklamasını girin"
-                value={state.description}
-                error={fieldError('description')}
-                onChange={(e) => {
-                  const description = e.currentTarget.value;
-                  update((s) => ({ ...s, description }));
-                  setTouched((t) => ({ ...t, description: true }));
-                }}
-              />
-            </Grid.Col>
-          </Grid>
-        </Panel>
 
-        <DataTable
-          title="Malzeme Listesi"
-          icon="fas fa-boxes"
-          toolbar={
-            <Group gap="xs">
-              <Button
-                size="xs"
-                variant="outline"
-                color="green"
-                leftSection={<FaIcon icon="fas fa-clipboard-list" />}
-                rightSection={count > 0 ? <Badge color="green" size="sm">{count}</Badge> : null}
-                onClick={() => setDialog({ kind: 'planning' })}
-              >
-                Planlama Talebi Malzemeleri
-              </Button>
-              <Button size="xs" variant="outline" color="green" leftSection={<FaIcon icon="fas fa-object-group" />} onClick={openMerge}>
-                Birleştir
-              </Button>
-              <Button size="xs" variant="outline" color="red" leftSection={<FaIcon icon="fas fa-trash" />} onClick={() => void clearAllItems()}>
-                Tüm Malzemeleri Sil
-              </Button>
-            </Group>
-          }
-          filters={
-            <Text size="sm" c="dimmed">
-              <i className="fas fa-info-circle" style={{ marginRight: 4 }} />
-              Malzemeler yalnızca <strong>Planlama Talebi Malzemeleri</strong> listesinden eklenir; planlama
-              dışı ihtiyaçlar için departman talebi açılır. <strong>İpucu:</strong> Miktar, iş no ve açıklamaları
-              düzenlemek için hücrelere tıklayabilirsiniz.
-            </Text>
-          }
-          data={state.items}
-          columns={columns}
-          getRowId={(row) => row.id}
-          onCellEdit={onCellEdit}
-          rowActions={rowActions}
-          emptyMessage="Henüz malzeme eklenmemiş."
-        />
-
-        <Panel
-          title="Tedarikçi Teklifleri"
-          icon="fas fa-handshake"
-          actions={
-            <Group gap="xs">
-              <Button size="xs" leftSection={<FaIcon icon="fas fa-plus" />} onClick={() => setDialog({ kind: 'supplier', editing: null })}>
-                Tedarikçi Ekle
-              </Button>
-              <Button size="xs" variant="outline" color="red" leftSection={<FaIcon icon="fas fa-trash" />} onClick={() => void clearAllSuppliers()}>
-                Tüm Tedarikçileri Sil
-              </Button>
-            </Group>
-          }
-        >
-          <SupplierCards
-            suppliers={state.suppliers}
-            offers={state.offers}
-            onOffer={(supplier) => setDialog({ kind: 'offer', supplier })}
-            onEdit={(supplier) => setDialog({ kind: 'supplier', editing: supplier })}
-            onDelete={(supplier) => void deleteSupplier(supplier)}
-          />
-        </Panel>
-
-        <div ref={comparisonRef}>
-          <Card padding="md" radius="md" withBorder>
-            <ComparisonTable
-              data={comparison}
-              columns={['unitPrice', 'deliveryDays', 'originalTotal', 'recommendations']}
-              rates={rates}
-              showSummary
-              rowMarks={marks}
-              onRecommendationsChange={(recommendations) => update((s) => ({ ...s, recommendations }))}
-            />
-          </Card>
+      <div className={panelClasses.layout}>
+        <div className={panelClasses.main}>
+          <TalepLinesTable talepIds={talepIds} onTalepChange={(ids, rows) => void onTalepChange(ids, rows)} />
         </div>
-      </Stack>
+        {showPanel && mode === 'docked' ? (
+          <TalepPanel
+            {...panelProps}
+            onQuantity={(item, quantity) => update((s) => editItem(s, item.id, 'quantity', quantity))}
+            onExpand={() => setMode('full')}
+            onMinimize={() => setMode('min')}
+            onClear={() => void clearTalep()}
+            lineActions={
+              <TalepLineActions
+                lineIds={talepIds}
+                onAttached={(ids) => {
+                  const items = itemsOfLines(latest.current.items, new Set(ids));
+                  if (items.length) update((s) => removeItems(s, new Set(items.map((i) => i.id))));
+                  void planningCount.refetch();
+                }}
+              />
+            }
+          />
+        ) : null}
+      </div>
+      {showPanel && mode === 'min' ? <TalepDock state={state} onOpen={() => setMode('docked')} /> : null}
+      {showPanel && mode === 'full' ? (
+        <TalepFullView
+          {...panelProps}
+          comparisonRef={comparisonRef}
+          rates={rates}
+          marks={marks}
+          onCollapse={() => setMode('docked')}
+          onCellEdit={onCellEdit}
+          onMerge={openMerge}
+          onClearItems={() => void clearAllItems()}
+          onClearSuppliers={() => void clearAllSuppliers()}
+        />
+      ) : null}
 
       {dialog?.kind === 'merge' ? (
         <MergeModal
@@ -541,6 +638,7 @@ export function CreatePurchaseRequestPage() {
       {dialog?.kind === 'supplier' ? (
         <SupplierModal
           editing={dialog.editing}
+          initialSupplierId={dialog.pick}
           onClose={() => setDialog(null)}
           onSave={(supplier) =>
             update((s) => ({
@@ -574,18 +672,9 @@ export function CreatePurchaseRequestPage() {
           existing={state.savedDraft}
           initialName={dialog.payload.title}
           onClose={() => setDialog(null)}
-          onSave={(mode, name) => persistDraft(dialog.payload, name, mode === 'overwrite' ? state.savedDraft!.id : undefined)}
-        />
-      ) : null}
-      {dialog?.kind === 'planning' ? (
-        <PlanningItemsModal
-          pageItems={state.items}
-          onClose={() => {
-            setDialog(null);
-            void planningCount.refetch();
-          }}
-          onAdd={(items) => update((s) => withItems(s, [...s.items, ...items]))}
-          onAttached={() => void planningCount.refetch()}
+          onSave={(saveMode, name) =>
+            persistDraft(dialog.payload, name, saveMode === 'overwrite' ? state.savedDraft!.id : undefined)
+          }
         />
       ) : null}
     </>

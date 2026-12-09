@@ -20,11 +20,14 @@ const dash = (v: unknown) => (v === null || v === undefined || v === '' ? '-' : 
 
 export function SupplierModal({
   editing,
+  initialSupplierId,
   onClose,
   onSave,
 }: {
   /** Düzenle: the stored supplier; otherwise a new one is picked from the list. */
   editing: PrSupplier | null;
+  /** A new supplier already picked (a suggestion whose defaults need completing). */
+  initialSupplierId?: number | null;
   onClose: () => void;
   onSave: (supplier: PrSupplier) => void;
 }) {
@@ -67,6 +70,13 @@ export function SupplierModal({
     setPaymentTerms(termId !== null && termId !== undefined && terms.some((t) => String(t.id) === String(termId)) ? String(termId) : '');
     setTaxRate(String(s.default_tax_rate || '20.00'));
   };
+
+  // A pre-picked supplier is applied once its list (and the terms) are in.
+  const [prePicked, setPrePicked] = useState(false);
+  if (!prePicked && !editing && initialSupplierId != null && suppliersQuery.data && termsQuery.data) {
+    setPrePicked(true);
+    onPick(String(initialSupplierId));
+  }
 
   const info = editing
     ? editing
