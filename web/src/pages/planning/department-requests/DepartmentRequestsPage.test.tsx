@@ -1,6 +1,6 @@
 import { authedFetch } from '@/auth/authService';
 import { ModalsProvider } from '@mantine/modals';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useLocation } from 'react-router';
 import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
@@ -8,6 +8,8 @@ import { DepartmentRequestsPage } from './DepartmentRequestsPage';
 
 // Mantine modals with many fields are slow in jsdom when the whole suite runs in parallel.
 vi.setConfig({ testTimeout: 30_000 });
+// A tab's list loads after the bubble counts: two round trips before the first row.
+configure({ asyncUtilTimeout: 5_000 });
 
 vi.mock('@/auth/authService', () => ({
   authedFetch: vi.fn(),
@@ -172,23 +174,71 @@ const DRAFT = {
   updated_at: '2026-12-06T16:30:00Z',
 };
 let drafts: (typeof DRAFT)[] = [];
+let approvedRows: typeof APPROVED = APPROVED;
+let erpRows: typeof PENDING_ERP = PENDING_ERP;
+
+const LINES = [
+  {
+    id: 301,
+    planning_request: 7,
+    planning_request_number: 'PT-7',
+    department_request_number: 'DR-2026-0003',
+    job_no: '254-01',
+    item_code: '0018 0001',
+    item_name: 'Cıvata M12',
+    item_category_code: '0018',
+    item_category_name: 'Civata',
+    item_unit: 'adet',
+    quantity: '10.00',
+    quantity_from_inventory: '0.00',
+    quantity_to_purchase: '10.00',
+    line_status: 'in_pr',
+    line_status_label: 'Satın Alma Talebinde',
+    requestor_name: 'Ayşe Yılmaz',
+    created_by_name: 'Plan Ci',
+    department: 'maintenance',
+    request_priority: 'urgent',
+    request_priority_label: 'Acil',
+    needed_date: '2026-12-20',
+    request_created_at: '2026-12-01T08:00:00Z',
+    is_delivered: false,
+    delivered_quantity: '0.00',
+    procurement: {
+      pr_number: 'SAT-12',
+      pr_status: 'submitted',
+      pr_status_label: 'Onay Bekliyor',
+      pr_count: 1,
+      po_id: null,
+      po_supplier_name: null,
+      po_ordered_at: null,
+      po_delivery_days: null,
+      po_expected_delivery: null,
+      po_unit_price: null,
+      po_currency: null,
+      po_count: 0,
+      ordered_quantity: '0.00',
+    },
+  },
+];
 
 beforeEach(() => {
   drafts = [];
+  approvedRows = APPROVED;
+  erpRows = PENDING_ERP;
   fetchMock.mockReset();
   fetchMock.mockImplementation((url, init) => {
     const method = init?.method ?? 'GET';
     const u = new URL(String(url));
     const path = u.pathname;
     if (method === 'GET' && path === '/planning/department-requests/approved_requests/') {
-      return json({ count: 1, results: APPROVED });
+      return json({ count: approvedRows.length, results: approvedRows });
     }
     if (method === 'GET' && path === '/planning/department-requests/3/') {
       return json(DEPARTMENT_DETAIL);
     }
     if (method === 'GET' && path === '/planning/requests/') {
       if (u.searchParams.get('status') === 'pending_erp_entry') {
-        return json({ count: 1, results: PENDING_ERP });
+        return json({ count: erpRows.length, results: erpRows });
       }
       if (u.searchParams.get('request_number') === 'PT-7') {
         return json({ count: 1, results: [PLANNING[0]] });
@@ -201,6 +251,13 @@ beforeEach(() => {
       return json({ count: rows.length, results: rows });
     }
     if (method === 'GET' && path === '/planning/request-drafts/21/') return json(DRAFT);
+    if (method === 'GET' && path === '/planning/items/') return json({ count: 1, results: LINES });
+    if (method === 'GET' && path === '/procurement/item-categories/') {
+      return json([
+        { id: 1, code: '0018', name: 'Civata' },
+        { id: 2, code: '0003', name: 'Somun' },
+      ]);
+    }
     if (method === 'PUT' && path === '/planning/request-drafts/21/') return json(DRAFT);
     if (method === 'GET' && path === '/planning/requests/7/') return json(PLANNING_DETAIL);
     if (method === 'GET' && path === '/planning/requests/8/') return json(ERP_DETAIL);
@@ -234,6 +291,7 @@ afterEach(() => {
 });
 
 const row = (text: string) => screen.getByText(text).closest('tr')!;
+const tab = (name: RegExp) => screen.getByRole('tab', { name });
 
 /** A row's stock-code search box (Mantine's select also labels a hidden input). */
 const codeInput = (scope: Pick<typeof screen, 'getAllByLabelText'>, n: number) =>
@@ -241,43 +299,122 @@ const codeInput = (scope: Pick<typeof screen, 'getAllByLabelText'>, n: number) =
     .getAllByLabelText(`Ürün kodu ${n}`)
     .find((el) => (el as HTMLInputElement).type !== 'hidden')!;
 
-it('loads the three tables with the legacy requests', async () => {
+it('shows each list in its own tab, with a bubble on the lists waiting on planning', async () => {
   renderPage('/planning/department-requests?dr_department=maintenance&pr_status=draft');
-  expect(screen.getAllByText('Aktarılacak Departman Talepleri').length).toBeGreaterThan(0);
   expect(await screen.findByText('ayse')).toBeInTheDocument();
-  expect(await screen.findByText('Rulman alımı')).toBeInTheDocument();
-  expect(await screen.findByText('ERP bekleyen')).toBeInTheDocument();
   expect(screen.getByText('Acil')).toBeInTheDocument();
+  // Opens on the first tab with a bubble; the others' lists wait for their tab.
+  expect(tab(/^Departman Talepleri/)).toHaveAttribute('aria-selected', 'true');
+  expect(tab(/^Departman Talepleri/)).toHaveTextContent('1');
+  expect(tab(/^ERP Girişi Bekleyen/)).toHaveAccessibleName(
+    /^ERP Girişi Bekleyen\s*1 ERP kodu bekliyor$/,
+  );
+  expect(tab(/^Planlama Talepleri/)).toHaveAccessibleName('Planlama Talepleri');
+  expect(tab(/^Taslaklar/)).toHaveAccessibleName('Taslaklar');
+  expect(screen.queryByText('Rulman alımı')).toBeNull();
 
-  expect(params(callsTo('/planning/department-requests/approved_requests/')[0])).toEqual({
+  const approvedCalls = callsTo('/planning/department-requests/approved_requests/').map(params);
+  expect(approvedCalls).toContainEqual({ page_size: '1' });
+  expect(approvedCalls).toContainEqual({
     page: '1',
     page_size: '20',
     ordering: '-id',
     department: 'maintenance',
   });
-  const planningCalls = callsTo('/planning/requests/').map(params);
-  expect(planningCalls).toContainEqual({
-    page: '1',
-    page_size: '20',
-    ordering: '-id',
-    status: 'pending_erp_entry',
-  });
-  expect(planningCalls).toContainEqual({
-    page: '1',
-    page_size: '20',
-    ordering: '-id',
-    status: 'draft',
-  });
+  expect(callsTo('/planning/requests/').map(params)).toEqual([
+    { status: 'pending_erp_entry', page_size: '1' },
+  ]);
+  expect(params(callsTo('/planning/request-drafts/')[0])).toEqual({ page_size: '1' });
   // "Oluştur" lists the planlama group; job orders wait for the form.
   expect(params(callsTo('/users/dropdown/').find((c) => c.url.searchParams.has('group')))).toEqual({
     group: 'planlama',
   });
   expect(callsTo('/projects/job-orders/dropdown/')).toHaveLength(0);
 
+  fireEvent.click(tab(/^ERP Girişi Bekleyen/));
+  expect(await screen.findByText('ERP bekleyen')).toBeInTheDocument();
+  expect(screen.getByTestId('location')).toHaveTextContent('tab=erp');
+  expect(within(row('ERP bekleyen')).queryByRole('button', { name: 'Düzenle' })).toBeNull();
+  expect(callsTo('/planning/requests/').map(params)).toContainEqual({
+    page: '1',
+    page_size: '20',
+    ordering: '-id',
+    status: 'pending_erp_entry',
+  });
+
+  fireEvent.click(tab(/^Planlama Talepleri/));
+  expect(await screen.findByText('Rulman alımı')).toBeInTheDocument();
+  expect(callsTo('/planning/requests/').map(params)).toContainEqual({
+    page: '1',
+    page_size: '20',
+    ordering: '-id',
+    status: 'draft',
+  });
   // Cancel is offered until converted / completed.
   expect(within(row('Rulman alımı')).getByRole('button', { name: 'İptal Et' })).toBeInTheDocument();
   expect(within(row('Tamamlanan')).queryByRole('button', { name: 'İptal Et' })).toBeNull();
-  expect(within(row('ERP bekleyen')).queryByRole('button', { name: 'Düzenle' })).toBeNull();
+});
+
+it('opens on Planlama Talepleri when nothing waits on planning', async () => {
+  approvedRows = [];
+  erpRows = [];
+  renderPage();
+  expect(await screen.findByText('Rulman alımı')).toBeInTheDocument();
+  expect(tab(/^Planlama Talepleri/)).toHaveAttribute('aria-selected', 'true');
+  expect(tab(/^Departman Talepleri/)).toHaveAccessibleName('Departman Talepleri');
+  expect(tab(/^ERP Girişi Bekleyen/)).toHaveAccessibleName('ERP Girişi Bekleyen');
+  // Nothing was put in the URL: a reload decides again.
+  expect(screen.getByTestId('location')).not.toHaveTextContent('tab=');
+});
+
+it('lists the lines of the planning requests, with their filters in the URL', async () => {
+  renderPage(
+    '/planning/department-requests?tab=planning&view=lines&ln_line_status=in_pr&ln_line_status=to_buy' +
+      '&ln_item_category=0018&ln_department=maintenance&ln_po=%2342&ln_created_start=2026-12-01',
+  );
+  expect(await screen.findByText('Cıvata M12')).toBeInTheDocument();
+  const line = row('Cıvata M12');
+  expect(within(line).getByText('Satın Alma Talebinde')).toBeInTheDocument();
+  expect(within(line).getByText('SAT-12')).toBeInTheDocument();
+  expect(within(line).getByText('DR-2026-0003')).toBeInTheDocument();
+  // The request list does not load in the line view.
+  expect(callsTo('/planning/requests/').map(params)).toEqual([
+    { status: 'pending_erp_entry', page_size: '1' },
+  ]);
+  expect(params(callsTo('/planning/items/')[0])).toEqual({
+    include_procurement: 'true',
+    line_status: 'in_pr,to_buy',
+    item_category: '0018',
+    department: 'maintenance',
+    po: '42',
+    request_created_after: '2026-12-01',
+    request_created_before: '2026-12-01',
+    ordering: '-id',
+    page: '1',
+    page_size: '20',
+  });
+
+  fireEvent.click(within(line).getByRole('button', { name: 'Talebi Aç' }));
+  expect(await screen.findByText('Planlama Talebi Detayları')).toBeInTheDocument();
+  expect(callsTo('/planning/requests/7/').length).toBeGreaterThan(0);
+});
+
+it('switches Planlama Talepleri between requests and lines', async () => {
+  renderPage('/planning/department-requests?tab=planning');
+  expect(await screen.findByText('Rulman alımı')).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Kalemler'));
+  expect(await screen.findByText('Cıvata M12')).toBeInTheDocument();
+  expect(screen.getByTestId('location')).toHaveTextContent('view=lines');
+  // The less used filters wait behind a button.
+  expect(screen.getByRole('button', { name: /^Durum/ })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Tedarikçi/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Daha fazla filtre (14)' }));
+  expect(screen.getByRole('button', { name: /^Tedarikçi/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Daha az filtre' }));
+  expect(screen.queryByRole('button', { name: /^Tedarikçi/ })).toBeNull();
+  fireEvent.click(screen.getByText('Talepler'));
+  expect(await screen.findByText('Rulman alımı')).toBeInTheDocument();
+  expect(screen.getByTestId('location')).not.toHaveTextContent('view=');
 });
 
 it('shows a department request with its rejection comments, then transfers it through the 3 steps', async () => {
@@ -344,7 +481,7 @@ it('shows a department request with its rejection comments, then transfers it th
 });
 
 it('creates a standalone request only with a title, a date and items', async () => {
-  renderPage();
+  renderPage('/planning/department-requests?tab=planning');
   await screen.findByText('Rulman alımı');
   fireEvent.click(screen.getByRole('button', { name: 'Yeni Planlama Talebi' }));
   expect(await screen.findByText('Yeni Planlama Talebi Oluştur')).toBeInTheDocument();
@@ -368,7 +505,7 @@ it('creates a standalone request only with a title, a date and items', async () 
 });
 
 it('edits a planning request with a PATCH of the changed fields only', async () => {
-  renderPage();
+  renderPage('/planning/department-requests?tab=planning');
   await screen.findByText('Rulman alımı');
   fireEvent.click(within(row('Rulman alımı')).getByRole('button', { name: 'Düzenle' }));
   expect(await screen.findByText('Planlama Talebi Düzenle')).toBeInTheDocument();
@@ -390,7 +527,7 @@ it('edits a planning request with a PATCH of the changed fields only', async () 
 });
 
 it('cancels a planning request after the confirm', async () => {
-  renderPage();
+  renderPage('/planning/department-requests?tab=planning');
   await screen.findByText('Rulman alımı');
   fireEvent.click(within(row('Rulman alımı')).getByRole('button', { name: 'İptal Et' }));
   expect(
@@ -417,7 +554,7 @@ it('opens ?talep=<number> as the planning request and drops the param on close',
 });
 
 it('marks a pending ERP request ready with its ERP code', async () => {
-  renderPage();
+  renderPage('/planning/department-requests?tab=erp');
   await screen.findByText('ERP bekleyen');
   fireEvent.click(within(row('ERP bekleyen')).getByRole('button', { name: 'Detayları Görüntüle' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Satın Alma İçin Hazır İşaretle' }));
@@ -435,20 +572,24 @@ it('marks a pending ERP request ready with its ERP code', async () => {
   await waitFor(() => expect(screen.queryByText('Planlama Talebi Detayları')).toBeNull());
 });
 
-it('lists planning drafts only when there are some', async () => {
+it('puts a bubble on Taslaklar only when there are drafts', async () => {
   renderPage();
-  expect(await screen.findByText('Rulman alımı')).toBeInTheDocument();
-  expect(screen.queryByText('Planlama Taslakları')).toBeNull();
+  expect(await screen.findByText('ayse')).toBeInTheDocument();
+  expect(tab(/^Taslaklar/)).toHaveAccessibleName('Taslaklar');
+  fireEvent.click(tab(/^Taslaklar/));
+  expect(await screen.findByText('Taslak yok.')).toBeInTheDocument();
 });
 
 it('a draft is reopened, sent through the 3 steps with draft_id, and Transfer Et finds it', async () => {
   drafts = [DRAFT];
-  renderPage();
+  renderPage('/planning/department-requests?tab=drafts');
   expect(await screen.findByText('Yarım kalan bakım talebi')).toBeInTheDocument();
   expect(screen.getAllByText('Planlama Taslakları').length).toBeGreaterThan(0);
   expect(within(row('Yarım kalan bakım talebi')).getByText('Taslak')).toBeInTheDocument();
+  expect(tab(/^Taslaklar/)).toHaveAccessibleName(/^Taslaklar\s*1 gönderilmeyi bekliyor$/);
 
   // Transfer Et on its department request opens the draft, not a fresh form.
+  fireEvent.click(tab(/^Departman Talepleri/));
   await screen.findByText('ayse');
   fireEvent.click(within(row('ayse')).getByRole('button', { name: 'Transfer Et' }));
   expect(await screen.findByText('Taslak Planlama Talebi')).toBeInTheDocument();

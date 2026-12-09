@@ -1,4 +1,13 @@
-import { Button, SimpleGrid, Stack, Text } from '@mantine/core';
+import {
+  Button,
+  Center,
+  Loader,
+  SegmentedControl,
+  SimpleGrid,
+  Stack,
+  Tabs,
+  Text,
+} from '@mantine/core';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -26,6 +35,7 @@ import { userLabel, useUsers, type UserOption } from '@/api/reference';
 import { useAuth } from '@/auth/AuthProvider';
 import {
   confirm,
+  CountBadge,
   DataTable,
   errorMessage,
   FaIcon,
@@ -33,6 +43,7 @@ import {
   fromOrdering,
   notify,
   PageHeader,
+  Panel,
   toOrdering,
   useUrlFilters,
   type FilterConfig,
@@ -48,18 +59,27 @@ import { DepartmentRequestDetailModal } from './DepartmentRequestDetailModal';
 import { canCancelPlanningRequest, PLANNING_STATUS_OPTIONS, PRIORITY_OPTIONS } from './logic';
 import { PlanningRequestDetailModal } from './PlanningRequestDetailModal';
 import { PlanningRequestFormModal, type PlanningRequestFormMode } from './PlanningRequestFormModal';
+import { PlanningLinesView } from './PlanningLinesView';
 import { TransferWorkflowModal } from './TransferWorkflowModal';
 
 /** organization.UserGroup slug whose members make up the planlama team. */
 const PLANNING_TEAM_GROUP = 'planlama';
 const PAGE_SIZE = 20;
 
+// One tab per list. `tab` picks it (empty: the first tab with a bubble, else
+// Planlama Talepleri) and `view=lines` shows Planlama Talepleri line by line.
 // Each table's filters, page and sort live in the URL under its own prefix:
 // dr_ approved department requests, erp_ pending ERP entry, pr_ planning
-// requests, tz_ planning's drafts. `request` opens a department request,
-// `talep` a planning request by number (the link notification e-mails and
-// other pages build).
+// requests, ln_ their lines (PlanningLinesView), tz_ planning's drafts.
+// `request` opens a department request, `talep` a planning request by number
+// (the link notification e-mails and other pages build).
+const TAB_IDS = ['department', 'erp', 'planning', 'drafts'] as const;
+type TabId = (typeof TAB_IDS)[number];
+const isTabId = (value: string): value is TabId => (TAB_IDS as readonly string[]).includes(value);
+
 const URL_DEFAULTS = {
+  tab: '',
+  view: '',
   tz_page: '1',
   tz_page_size: '20',
   tz_ordering: '-updated_at',
@@ -250,7 +270,33 @@ export function DepartmentRequestsPage() {
     [createdByOptions, createdByPlaceholder],
   );
 
-  // ---- lists ----
+  // ---- tabs ----
+  // Bubbles: rows waiting on planning, whatever the tab's filters. Every
+  // approved department request waits to be transferred, every pending-ERP
+  // request for its ERP code, every draft to be sent.
+  const approvedCount = useQuery(approvedDepartmentRequestsQueryOptions({ page_size: 1 }));
+  const erpCount = useQuery(
+    planningRequestsQueryOptions({ status: 'pending_erp_entry', page_size: 1 }),
+  );
+  const draftCount = useQuery(planningRequestDraftsQueryOptions({ page_size: 1 }));
+  const countsSettled = !approvedCount.isPending && !erpCount.isPending && !draftCount.isPending;
+
+  // Without ?tab=, open the first tab with a bubble, else Planlama Talepleri.
+  // Settled once, so finishing the last row does not move the user.
+  // (Set while rendering, React's pattern for state derived from loaded data.)
+  const [defaultTab, setDefaultTab] = useState<TabId | null>(null);
+  if (defaultTab === null && countsSettled) {
+    const waiting: [TabId, number | undefined][] = [
+      ['department', approvedCount.data?.count],
+      ['erp', erpCount.data?.count],
+      ['drafts', draftCount.data?.count],
+    ];
+    setDefaultTab(waiting.find(([, n]) => (n ?? 0) > 0)?.[0] ?? 'planning');
+  }
+  const activeTab: TabId | null = isTabId(values.tab) ? values.tab : defaultTab;
+  const showLines = values.view === 'lines';
+
+  // ---- lists (each loads on its own tab) ----
   const drPage = positiveInt(values.dr_page, 1);
   const drPageSize = positiveInt(values.dr_page_size, PAGE_SIZE);
   const drSort = fromOrdering(values.dr_ordering || '-id');
@@ -264,6 +310,7 @@ export function DepartmentRequestsPage() {
       requestor: values.dr_requestor || undefined,
     }),
     placeholderData: keepPreviousData,
+    enabled: activeTab === 'department',
   });
 
   const erpPage = positiveInt(values.erp_page, 1);
@@ -280,6 +327,7 @@ export function DepartmentRequestsPage() {
       department_request: values.erp_department_request.trim() || undefined,
     }),
     placeholderData: keepPreviousData,
+    enabled: activeTab === 'erp',
   });
 
   const prPage = positiveInt(values.pr_page, 1);
@@ -297,6 +345,7 @@ export function DepartmentRequestsPage() {
       request_number: values.pr_request_number.trim() || undefined,
     }),
     placeholderData: keepPreviousData,
+    enabled: activeTab === 'planning' && !showLines,
   });
 
   // Planning's drafts (Taslak): only planning reaches them; nothing is sent yet.
@@ -310,6 +359,7 @@ export function DepartmentRequestsPage() {
       ordering: toOrdering(tzSort.sortBy, tzSort.sortDir) ?? '-updated_at',
     }),
     placeholderData: keepPreviousData,
+    enabled: activeTab === 'drafts',
   });
 
   useEffect(() => {
@@ -609,11 +659,49 @@ export function DepartmentRequestsPage() {
 
   const filtersCleared = () => notify.info('Filtreler temizlendi');
 
+  const tabs: { id: TabId; label: string; icon: string; count?: number; countLabel?: string }[] = [
+    {
+      id: 'department',
+      label: 'Departman Talepleri',
+      icon: 'fas fa-check-circle',
+      count: approvedCount.data?.count,
+      countLabel: 'aktarılmayı bekliyor',
+    },
+    {
+      id: 'erp',
+      label: 'ERP Girişi Bekleyen',
+      icon: 'fas fa-clock',
+      count: erpCount.data?.count,
+      countLabel: 'ERP kodu bekliyor',
+    },
+    { id: 'planning', label: 'Planlama Talepleri', icon: 'fas fa-clipboard-list' },
+    {
+      id: 'drafts',
+      label: 'Taslaklar',
+      icon: 'fas fa-file-pen',
+      count: draftCount.data?.count,
+      countLabel: 'gönderilmeyi bekliyor',
+    },
+  ];
+
+  const viewSwitch = (
+    <SegmentedControl
+      size="xs"
+      aria-label="Görünüm"
+      value={showLines ? 'lines' : 'requests'}
+      onChange={(next) => apply({ view: next === 'lines' ? 'lines' : '' })}
+      data={[
+        { value: 'requests', label: 'Talepler' },
+        { value: 'lines', label: 'Kalemler' },
+      ]}
+    />
+  );
+
   return (
     <>
       <PageHeader
-        title="Aktarılacak Departman Talepleri"
-        subtitle="Aktarılacak departman talepleri ve planlama talepleri listesi"
+        title="Departman Talepleri"
+        subtitle="Aktarılacak departman talepleri, ERP girişi bekleyenler, planlama talepleri ve kalemleri"
         icon="boxes"
         backTo="/planning"
         actions={
@@ -626,159 +714,205 @@ export function DepartmentRequestsPage() {
         }
       />
 
-      <Stack gap="lg">
-        {(drafts.data?.count ?? 0) > 0 ? (
-          <DataTable
-            columnsKey="planning-request-drafts"
-            title="Planlama Taslakları"
-            icon="fas fa-file-pen"
-            data={drafts.data?.results ?? EMPTY_DRAFTS}
-            columns={draftColumns}
-            getRowId={(row) => String(row.id)}
-            loading={drafts.isFetching}
-            sort={{
-              sortBy: tzSort.sortBy,
-              sortDir: tzSort.sortDir,
-              onSortChange: (sortBy, sortDir) =>
-                apply({ tz_ordering: toOrdering(sortBy, sortDir) ?? '-updated_at', tz_page: '1' }),
-            }}
-            pagination={{
-              page: tzPage,
-              pageSize: tzPageSize,
-              total: drafts.data?.count ?? 0,
-              onPageChange: (next) => apply({ tz_page: String(next) }),
-              onPageSizeChange: (size) => apply({ tz_page_size: String(size), tz_page: '1' }),
-            }}
-            rowActions={draftActions}
-            emptyMessage="Taslak yok."
-            onRefresh={() => void drafts.refetch()}
-          />
-        ) : null}
-        {/* Legacy put the first two side by side; at half width the actions scroll out of view. */}
-        <Stack gap="sm">
-          <FilterBar
-            title="Departman Talepleri Filtreleri"
-            filters={drFilters}
-            values={pick(values, DR_KEYS)}
-            onApply={(next) => apply({ ...next, dr_page: '1' })}
-            onClear={() => {
-              apply({ dr_department: '', dr_priority: '', dr_requestor: '', dr_page: '1' });
-              filtersCleared();
-            }}
-          />
-          <DataTable
-            columnsKey="planning-department-requests"
-            title="Aktarılacak Departman Talepleri"
-            icon="fas fa-check-circle"
-            data={approved.data?.results ?? EMPTY_DEPARTMENT}
-            columns={approvedRequestColumns}
-            getRowId={(row) => String(row.id)}
-            loading={approved.isFetching}
-            sort={{
-              sortBy: drSort.sortBy,
-              sortDir: drSort.sortDir,
-              onSortChange: (sortBy, sortDir) =>
-                apply({ dr_ordering: toOrdering(sortBy, sortDir) ?? '-id', dr_page: '1' }),
-            }}
-            pagination={{
-              page: drPage,
-              pageSize: drPageSize,
-              total: approved.data?.count ?? 0,
-              onPageChange: (next) => apply({ dr_page: String(next) }),
-              onPageSizeChange: (size) => apply({ dr_page_size: String(size), dr_page: '1' }),
-            }}
-            rowActions={approvedActions}
-            emptyMessage="Aktarılacak departman talebi bulunamadı."
-            onRefresh={() => void approved.refetch()}
-          />
-        </Stack>
-        <Stack gap="sm">
-          <FilterBar
-            title="ERP Girişi Bekleyen Planlama Talepleri Filtreleri"
-            filters={erpFilters}
-            values={pick(values, ERP_KEYS)}
-            onApply={(next) => apply({ ...next, erp_page: '1' })}
-            onClear={() => {
-              apply({
-                erp_priority: '',
-                erp_created_by: '',
-                erp_department_request: '',
-                erp_page: '1',
-              });
-              filtersCleared();
-            }}
-          />
-          <DataTable
-            columnsKey="planning-requests-pending-erp"
-            title="ERP Girişi Bekleyen Planlama Talepleri"
-            icon="fas fa-clock"
-            data={pendingErp.data?.results ?? EMPTY_PLANNING}
-            columns={planningRequestColumns}
-            getRowId={(row) => String(row.id)}
-            loading={pendingErp.isFetching}
-            sort={{
-              sortBy: erpSort.sortBy,
-              sortDir: erpSort.sortDir,
-              onSortChange: (sortBy, sortDir) =>
-                apply({ erp_ordering: toOrdering(sortBy, sortDir) ?? '-id', erp_page: '1' }),
-            }}
-            pagination={{
-              page: erpPage,
-              pageSize: erpPageSize,
-              total: pendingErp.data?.count ?? 0,
-              onPageChange: (next) => apply({ erp_page: String(next) }),
-              onPageSizeChange: (size) => apply({ erp_page_size: String(size), erp_page: '1' }),
-            }}
-            rowActions={pendingErpActions}
-            emptyMessage="ERP girişi bekleyen planlama talebi bulunamadı."
-            onRefresh={() => void pendingErp.refetch()}
-          />
-        </Stack>
+      <Tabs value={activeTab} onChange={(next) => apply({ tab: next ?? '' })} keepMounted={false}>
+        <Stack gap="lg">
+          <Panel>
+            <Tabs.List aria-label="Departman talepleri sekmeleri">
+              {tabs.map((tab) => (
+                <Tabs.Tab
+                  key={tab.id}
+                  value={tab.id}
+                  leftSection={<FaIcon icon={tab.icon} />}
+                  rightSection={<CountBadge count={tab.count} label={tab.countLabel} />}
+                >
+                  {tab.label}
+                </Tabs.Tab>
+              ))}
+            </Tabs.List>
+          </Panel>
 
-        <FilterBar
-          title="Planlama Talepleri Filtreleri"
-          filters={prFilters}
-          values={pick(values, PR_KEYS)}
-          onApply={(next) => apply({ ...next, pr_page: '1' })}
-          onClear={() => {
-            apply({
-              pr_request_number: '',
-              pr_status: '',
-              pr_priority: '',
-              pr_created_by: '',
-              pr_department_request: '',
-              pr_page: '1',
-            });
-            filtersCleared();
-          }}
-        />
-        <DataTable
-          columnsKey="planning-requests"
-          title="Planlama Talepleri"
-          icon="fas fa-clipboard-list"
-          data={planning.data?.results ?? EMPTY_PLANNING}
-          columns={planningRequestColumns}
-          getRowId={(row) => String(row.id)}
-          loading={planning.isFetching}
-          sort={{
-            sortBy: prSort.sortBy,
-            sortDir: prSort.sortDir,
-            onSortChange: (sortBy, sortDir) =>
-              apply({ pr_ordering: toOrdering(sortBy, sortDir) ?? '-id', pr_page: '1' }),
-          }}
-          pagination={{
-            page: prPage,
-            pageSize: prPageSize,
-            total: planning.data?.count ?? 0,
-            onPageChange: (next) => apply({ pr_page: String(next) }),
-            onPageSizeChange: (size) => apply({ pr_page_size: String(size), pr_page: '1' }),
-          }}
-          rowActions={planningActions}
-          emptyMessage="Planlama talebi bulunamadı."
-          onRefresh={() => void planning.refetch()}
-        />
-      </Stack>
+          {activeTab === null ? (
+            <Panel>
+              <Center py="xl">
+                <Loader size="sm" />
+              </Center>
+            </Panel>
+          ) : null}
 
+          <Tabs.Panel value="department">
+            <DataTable
+              columnsKey="planning-department-requests"
+              title="Aktarılacak Departman Talepleri"
+              icon="fas fa-check-circle"
+              filters={
+                <FilterBar
+                  inline
+                  filters={drFilters}
+                  values={pick(values, DR_KEYS)}
+                  onApply={(next) => apply({ ...next, dr_page: '1' })}
+                  onClear={() => {
+                    apply({ dr_department: '', dr_priority: '', dr_requestor: '', dr_page: '1' });
+                    filtersCleared();
+                  }}
+                />
+              }
+              data={approved.data?.results ?? EMPTY_DEPARTMENT}
+              columns={approvedRequestColumns}
+              getRowId={(row) => String(row.id)}
+              loading={approved.isFetching}
+              sort={{
+                sortBy: drSort.sortBy,
+                sortDir: drSort.sortDir,
+                onSortChange: (sortBy, sortDir) =>
+                  apply({ dr_ordering: toOrdering(sortBy, sortDir) ?? '-id', dr_page: '1' }),
+              }}
+              pagination={{
+                page: drPage,
+                pageSize: drPageSize,
+                total: approved.data?.count ?? 0,
+                onPageChange: (next) => apply({ dr_page: String(next) }),
+                onPageSizeChange: (size) => apply({ dr_page_size: String(size), dr_page: '1' }),
+              }}
+              rowActions={approvedActions}
+              emptyMessage="Aktarılacak departman talebi bulunamadı."
+              onRefresh={() => void approved.refetch()}
+            />
+          </Tabs.Panel>
+
+          <Tabs.Panel value="erp">
+            <DataTable
+              columnsKey="planning-requests-pending-erp"
+              title="ERP Girişi Bekleyen Planlama Talepleri"
+              icon="fas fa-clock"
+              filters={
+                <FilterBar
+                  inline
+                  filters={erpFilters}
+                  values={pick(values, ERP_KEYS)}
+                  onApply={(next) => apply({ ...next, erp_page: '1' })}
+                  onClear={() => {
+                    apply({
+                      erp_priority: '',
+                      erp_created_by: '',
+                      erp_department_request: '',
+                      erp_page: '1',
+                    });
+                    filtersCleared();
+                  }}
+                />
+              }
+              data={pendingErp.data?.results ?? EMPTY_PLANNING}
+              columns={planningRequestColumns}
+              getRowId={(row) => String(row.id)}
+              loading={pendingErp.isFetching}
+              sort={{
+                sortBy: erpSort.sortBy,
+                sortDir: erpSort.sortDir,
+                onSortChange: (sortBy, sortDir) =>
+                  apply({ erp_ordering: toOrdering(sortBy, sortDir) ?? '-id', erp_page: '1' }),
+              }}
+              pagination={{
+                page: erpPage,
+                pageSize: erpPageSize,
+                total: pendingErp.data?.count ?? 0,
+                onPageChange: (next) => apply({ erp_page: String(next) }),
+                onPageSizeChange: (size) => apply({ erp_page_size: String(size), erp_page: '1' }),
+              }}
+              rowActions={pendingErpActions}
+              emptyMessage="ERP girişi bekleyen planlama talebi bulunamadı."
+              onRefresh={() => void pendingErp.refetch()}
+            />
+          </Tabs.Panel>
+
+          <Tabs.Panel value="planning">
+            {showLines ? (
+              <PlanningLinesView
+                requestorOptions={requestorOptions}
+                createdByOptions={createdByOptions}
+                onOpenRequest={(id) => void openPlanningDetail(id)}
+                toolbar={viewSwitch}
+              />
+            ) : (
+              <DataTable
+                columnsKey="planning-requests"
+                title="Planlama Talepleri"
+                icon="fas fa-clipboard-list"
+                filters={
+                  <FilterBar
+                    inline
+                    filters={prFilters}
+                    values={pick(values, PR_KEYS)}
+                    onApply={(next) => apply({ ...next, pr_page: '1' })}
+                    onClear={() => {
+                      apply({
+                        pr_request_number: '',
+                        pr_status: '',
+                        pr_priority: '',
+                        pr_created_by: '',
+                        pr_department_request: '',
+                        pr_page: '1',
+                      });
+                      filtersCleared();
+                    }}
+                  />
+                }
+                toolbar={viewSwitch}
+                data={planning.data?.results ?? EMPTY_PLANNING}
+                columns={planningRequestColumns}
+                getRowId={(row) => String(row.id)}
+                loading={planning.isFetching}
+                sort={{
+                  sortBy: prSort.sortBy,
+                  sortDir: prSort.sortDir,
+                  onSortChange: (sortBy, sortDir) =>
+                    apply({ pr_ordering: toOrdering(sortBy, sortDir) ?? '-id', pr_page: '1' }),
+                }}
+                pagination={{
+                  page: prPage,
+                  pageSize: prPageSize,
+                  total: planning.data?.count ?? 0,
+                  onPageChange: (next) => apply({ pr_page: String(next) }),
+                  onPageSizeChange: (size) => apply({ pr_page_size: String(size), pr_page: '1' }),
+                }}
+                rowActions={planningActions}
+                emptyMessage="Planlama talebi bulunamadı."
+                onRefresh={() => void planning.refetch()}
+              />
+            )}
+          </Tabs.Panel>
+
+          <Tabs.Panel value="drafts">
+            <DataTable
+              columnsKey="planning-request-drafts"
+              title="Planlama Taslakları"
+              icon="fas fa-file-pen"
+              data={drafts.data?.results ?? EMPTY_DRAFTS}
+              columns={draftColumns}
+              getRowId={(row) => String(row.id)}
+              loading={drafts.isFetching}
+              sort={{
+                sortBy: tzSort.sortBy,
+                sortDir: tzSort.sortDir,
+                onSortChange: (sortBy, sortDir) =>
+                  apply({
+                    tz_ordering: toOrdering(sortBy, sortDir) ?? '-updated_at',
+                    tz_page: '1',
+                  }),
+              }}
+              pagination={{
+                page: tzPage,
+                pageSize: tzPageSize,
+                total: drafts.data?.count ?? 0,
+                onPageChange: (next) => apply({ tz_page: String(next) }),
+                onPageSizeChange: (size) => apply({ tz_page_size: String(size), tz_page: '1' }),
+              }}
+              rowActions={draftActions}
+              emptyMessage="Taslak yok."
+              onRefresh={() => void drafts.refetch()}
+            />
+          </Tabs.Panel>
+        </Stack>
+      </Tabs>
       {detailId ? (
         <DepartmentRequestDetailModal
           request={departmentDetail.data}
