@@ -84,7 +84,9 @@ export function formatTime(value: DateInput, options: Intl.DateTimeFormatOptions
   return formatDateWith(value, { hour: '2-digit', minute: '2-digit', ...options });
 }
 
-function fractionOptions(decimals: number | Intl.NumberFormatOptions | undefined): Intl.NumberFormatOptions {
+function fractionOptions(
+  decimals: number | Intl.NumberFormatOptions | undefined,
+): Intl.NumberFormatOptions {
   if (decimals === undefined) return {};
   if (typeof decimals === 'number') {
     return { minimumFractionDigits: decimals, maximumFractionDigits: decimals };
@@ -189,3 +191,9 @@ export const BAR_METRES_INPUT = {
   min: 0,
   hideControls: true,
 } as const;
+
+/** Cuts text past `limit` characters, ending in "…" (the full text goes in a hover). */
+export function clip(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  return `${text.slice(0, limit - 1).trimEnd()}…`;
+}
