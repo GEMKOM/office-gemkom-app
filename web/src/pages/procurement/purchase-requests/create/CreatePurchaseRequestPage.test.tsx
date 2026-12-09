@@ -3,7 +3,7 @@ import { ModalsProvider } from '@mantine/modals';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
-import { callsTo, json } from '../testUtils';
+import { callsTo, json, page } from '../testUtils';
 import { CreatePurchaseRequestPage } from './CreatePurchaseRequestPage';
 import { emptyState, STORAGE_KEY, toStorage, type PrState } from './model';
 
@@ -52,6 +52,109 @@ function readyState(): PrState {
   };
 }
 
+const LINES = [
+  {
+    id: 21,
+    planning_request: 5,
+    planning_request_number: 'PLR-2026-0005',
+    item_code: '0018 0016 0035 000 002',
+    item_name: 'CİVATA M16x35',
+    item_unit: 'adet',
+    job_no: '254-01',
+    quantity: '40',
+    quantity_to_purchase: '40',
+    quantity_remaining_for_purchase: '40',
+    needed_date: '2026-12-20',
+    request_priority: 'urgent',
+    department: 'manufacturing',
+    files_count: 0,
+    procurement_assignee: null,
+    procurement_assignee_name: null,
+  },
+  {
+    id: 22,
+    planning_request: 5,
+    planning_request_number: 'PLR-2026-0005',
+    item_code: '0003 0016 0000 000 001',
+    item_name: 'SOMUN M16',
+    item_unit: 'adet',
+    job_no: '254-01',
+    quantity: '40',
+    quantity_to_purchase: '40',
+    quantity_remaining_for_purchase: '25',
+    is_partially_converted: true,
+    needed_date: '2026-12-20',
+    files_count: 0,
+    procurement_assignee: 7,
+    procurement_assignee_name: 'Elvan Güneş',
+    procurement_assigned_by_name: 'Abdullah Anlaş',
+    procurement_assigned_at: '2026-12-08T09:00:00Z',
+  },
+  {
+    // A sized plate line: 3 sheets of 1500×6000, 211.95 kg each.
+    id: 23,
+    planning_request: 6,
+    planning_request_number: 'PLR-2026-0006',
+    item_code: '0100 0010',
+    item_name: 'SAC 10 mm',
+    item_unit: 'kg',
+    job_no: '254-02',
+    quantity: '635.85',
+    quantity_to_purchase: '635.85',
+    quantity_remaining_for_purchase: '635.85',
+    piece_width_mm: '1500',
+    piece_length_mm: '6000',
+    piece_count: 3,
+    piece_quantity: '211.95',
+    files_count: 0,
+  },
+];
+
+const SUGGESTIONS = {
+  items: [{ id: 1, code: '0018 0016 0035 000 002', name: 'CİVATA M16x35', family_code: '0018', family_name: 'CİVATA', similar_prefix: '0018 0016' }],
+  total: 1,
+  suppliers: [
+    {
+      supplier: {
+        id: 41,
+        name: 'Cıvatacı A.Ş.',
+        contact_person: 'Ali',
+        phone: '',
+        email: '',
+        default_currency: 'EUR',
+        default_payment_terms: 3,
+        default_tax_rate: '20.00',
+        status: 'approved',
+        status_label: 'Onaylı',
+        rating_score: null,
+        rating_count: 0,
+        is_active: true,
+      },
+      tier: 'code',
+      tier_label: 'Aynı kod',
+      matched_items: 1,
+      times_used: 4,
+      times_recommended: 2,
+      times_ordered: 2,
+      last: {
+        item_code: '0018 0016 0035 000 002',
+        item_name: 'CİVATA M16x35',
+        unit_price: '2.40',
+        currency: 'EUR',
+        delivery_days: 5,
+        date: '2026-11-12',
+        pr_id: 3,
+        pr_number: 'PR-2026-1300',
+        pr_status: 'approved',
+        pr_status_label: 'Onaylandı',
+        recommended: true,
+        ordered: true,
+      },
+      matches: [],
+    },
+  ],
+};
+
 let submitFails = false;
 
 beforeEach(() => {
@@ -63,12 +166,34 @@ beforeEach(() => {
     const method = init?.method ?? 'GET';
     if (u.pathname === '/currency-rates/') return json({ rates: { TRY: 1, EUR: 0.025 } });
     if (u.pathname === '/planning/items/available_count/') return json({ count: 3 });
+    if (u.pathname === '/planning/items/') return json(page(LINES));
+    if (u.pathname === '/planning/items/procurement_assignees/') {
+      return json([
+        { id: 7, username: 'elvan', full_name: 'Elvan Güneş' },
+        { id: 8, username: 'coskun', full_name: 'Coşkun Aksu' },
+      ]);
+    }
+    if (u.pathname === '/planning/items/assign_procurement/') return json({ updated: 1, assignee: 8, assignee_name: 'Coşkun Aksu' });
+    if (u.pathname === '/procurement/supplier-suggestions/') return json(SUGGESTIONS);
+    if (u.pathname === '/procurement/item-categories/') return json([{ id: 1, code: '0018', name: 'CİVATA' }]);
+    if (u.pathname === '/users/dropdown/') return json([]);
     if (u.pathname === '/procurement/payment-terms/') return json([{ id: 3, name: '30 gün' }]);
     if (u.pathname === '/procurement/purchase-requests/' && method === 'POST') return json({ id: 77 });
     if (u.pathname === '/procurement/purchase-requests/77/submit/') {
       return submitFails ? json({ error: 'Onay akışı yok' }, 400) : json({ ok: true });
     }
     if (u.pathname === '/procurement/purchase-request-draft/autosave/') return json({ id: 1 });
+    if (u.pathname === '/procurement/purchase-request-draft/' && method === 'GET') {
+      return json([{ id: 9, title: 'Eski taslak', item_count: 1, supplier_count: 0, created_at: '2026-12-01T10:00:00Z' }]);
+    }
+    if (u.pathname === '/procurement/purchase-request-draft/9/') {
+      return json({
+        id: 9,
+        title: 'Eski taslak',
+        needed_date: '2026-12-15',
+        data: { items: [{ id: 'x1', code: 'B2', name: 'Rulman', job_no: '254-03', quantity: 2, unit: 'adet', source_planning_request_item_id: 31 }] },
+      });
+    }
     return json({ detail: 'not mocked' }, 404);
   });
   vi.spyOn(notify, 'success');
@@ -77,19 +202,113 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-function renderPage() {
+function renderPage(route = '/procurement/purchase-requests/create/') {
   return renderWithProviders(
     <ModalsProvider>
       <CreatePurchaseRequestPage />
     </ModalsProvider>,
-    { route: '/procurement/purchase-requests/create/' },
+    { route },
   );
 }
 
+const panel = () => screen.getByRole('complementary', { name: 'Talep Oluştur' });
+const rowOf = async (text: string) =>
+  (await screen.findAllByText(text)).map((el) => el.closest('tr')).find((tr): tr is HTMLTableRowElement => !!tr)!;
+const tick = async (text: string) => fireEvent.click(within(await rowOf(text)).getByRole('checkbox'));
+
 describe('CreatePurchaseRequestPage', () => {
+  it('lists the waiting planning lines; the talep panel opens with the first ticked line', async () => {
+    renderPage();
+    expect(await screen.findByText('CİVATA M16x35')).toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Talep Oluştur' })).toBeNull();
+    const list = callsTo('/planning/items/')[0]!;
+    expect(list.url.searchParams.get('available_for_procurement')).toBe('true');
+    expect(list.url.searchParams.get('ordering')).toBe('needed_date');
+
+    await tick('CİVATA M16x35');
+    const items = within(panel()).getAllByTestId('talep-item');
+    expect(items).toHaveLength(1);
+    expect(within(items[0]!).getByLabelText('0018 0016 0035 000 002 miktar')).toHaveValue('40');
+
+    // Another line while the talep is open joins it, with what is left of it.
+    await tick('SOMUN M16');
+    expect(within(panel()).getAllByTestId('talep-item')).toHaveLength(2);
+    expect(within(panel()).getByLabelText('0003 0016 0000 000 001 miktar')).toHaveValue('25');
+
+    // Unticking takes it off again.
+    await tick('SOMUN M16');
+    expect(within(panel()).getAllByTestId('talep-item')).toHaveLength(1);
+  }, 15_000);
+
+  it('a sized plate line goes on the talep in whole sheets', async () => {
+    renderPage();
+    await tick('SAC 10 mm');
+    const item = within(panel()).getByTestId('talep-item');
+    expect(within(item).getByText(/× 3 adet/)).toBeInTheDocument();
+    expect(within(item).queryByRole('textbox')).toBeNull();
+  });
+
+  it('keeps the filters in the URL and asks the backend for them', async () => {
+    renderPage('/procurement/purchase-requests/create/?status=partial&assignee=me&family=0018&critical=true');
+    await screen.findByText('CİVATA M16x35');
+    const params = callsTo('/planning/items/').at(-1)!.url.searchParams;
+    expect(params.get('available_for_procurement')).toBe('true');
+    expect(params.get('conversion')).toBe('partial');
+    expect(params.get('procurement_assignee')).toBe('me');
+    expect(params.get('item_category')).toBe('0018');
+    expect(params.get('is_critical')).toBe('true');
+  });
+
+  it('assigns a line from its Sorumlu cell', async () => {
+    renderPage();
+    const row = await rowOf('SOMUN M16');
+    expect(within(row).getByText('Elvan Güneş')).toBeInTheDocument();
+    fireEvent.click(await within(await rowOf('CİVATA M16x35')).findByRole('button', { name: '0018 0016 0035 000 002 ata' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Coşkun Aksu' }));
+    await waitFor(() => expect(callsTo('/planning/items/assign_procurement/', 'POST')).toHaveLength(1));
+    expect(callsTo('/planning/items/assign_procurement/', 'POST')[0]!.body).toEqual({ item_ids: [21], assignee: 8 });
+  });
+
+  it('suggests suppliers for the talep and adds one in a click', async () => {
+    renderPage();
+    await tick('CİVATA M16x35');
+    const card = await within(panel()).findByTestId('supplier-suggestion');
+    expect(within(card).getByText('Cıvatacı A.Ş.')).toBeInTheDocument();
+    expect(within(card).getByText('Aynı kod')).toBeInTheDocument();
+    expect(within(card).getByText('4 talep · 2 kez seçildi')).toBeInTheDocument();
+    expect(within(card).getByText('Onaylandı')).toBeInTheDocument();
+    const asked = callsTo('/procurement/supplier-suggestions/')[0]!.url.searchParams;
+    expect(asked.getAll('code')).toEqual(['0018 0016 0035 000 002']);
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Cıvatacı A.Ş. ekle' }));
+    await waitFor(() => expect(within(panel()).getByRole('button', { name: 'Cıvatacı A.Ş. menüsü' })).toBeInTheDocument());
+    expect(within(card).getByRole('button', { name: 'Cıvatacı A.Ş. ekle' })).toBeDisabled();
+  });
+
+  it('minimizes the panel to a bar and opens it again', async () => {
+    localStorage.setItem(STORAGE_KEY, toStorage(readyState()));
+    renderPage();
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Talebi küçült' }));
+    expect(screen.queryByRole('complementary', { name: 'Talep Oluştur' })).toBeNull();
+    const dock = screen.getByRole('button', { name: 'Talebi aç' });
+    expect(dock).toHaveTextContent('1 malzeme · 2 tedarikçi');
+    fireEvent.click(dock);
+    expect(within(panel()).getByDisplayValue('Konveyör malzemeleri')).toBeInTheDocument();
+  });
+
+  it('loads a saved draft from Taslakları Görüntüle into the panel', async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Taslakları Görüntüle' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Düzenle' }));
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Taslak yüklendi'));
+    expect(within(panel()).getByDisplayValue('Eski taslak')).toBeInTheDocument();
+    expect(within(panel()).getByText('Rulman')).toBeInTheDocument();
+  });
+
   it('refuses an empty request with the legacy messages', async () => {
     renderPage();
-    fireEvent.click(screen.getByRole('button', { name: 'Gönder' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yeni Talep' }));
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Gönder' }));
     await waitFor(() => expect(notify.error).toHaveBeenCalledWith('Talep başlığı zorunludur'));
     expect(notify.error).toHaveBeenCalledWith('En az bir malzeme eklemelisiniz');
     expect(notify.error).toHaveBeenCalledWith('En az 2 tedarikçi eklemelisiniz');
@@ -97,17 +316,14 @@ describe('CreatePurchaseRequestPage', () => {
     expect(screen.getByText('Talep başlığı zorunludur')).toBeInTheDocument();
   });
 
-  it('restores the page from localStorage and submits the legacy payload', async () => {
+  it('restores the talep from localStorage and submits the legacy payload', async () => {
     localStorage.setItem(STORAGE_KEY, toStorage(readyState()));
     renderPage();
-    expect(screen.getByDisplayValue('Konveyör malzemeleri')).toBeInTheDocument();
-    expect(await screen.findByText('3')).toBeInTheDocument(); // planning items badge
-    const table = screen.getByTestId('comparison-table');
-    expect(within(table).getByRole('button', { name: 'Acme öner' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(panel()).getByDisplayValue('Konveyör malzemeleri')).toBeInTheDocument();
     // Wait for the rates so total_amount_eur is computed.
     await waitFor(() => expect(callsTo('/currency-rates/')).toHaveLength(1));
     await new Promise((r) => setTimeout(r, 0));
-    fireEvent.click(screen.getByRole('button', { name: 'Gönder' }));
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Gönder' }));
     await waitFor(() => expect(callsTo('/procurement/purchase-requests/77/submit/', 'POST')).toHaveLength(1));
     const body = callsTo('/procurement/purchase-requests/', 'POST')[0]!.body as Record<string, unknown>;
     expect(body).toMatchObject({
@@ -132,8 +348,8 @@ describe('CreatePurchaseRequestPage', () => {
     });
     expect((body.suppliers as object[])[0]).toMatchObject({ id: 's1', currency: 'TRY', payment_terms_id: 3, tax_rate: 20 });
     expect(notify.success).toHaveBeenCalledWith('Talep başarıyla gönderildi!');
-    // The page is cleared.
-    await waitFor(() => expect(screen.queryByDisplayValue('Konveyör malzemeleri')).toBeNull());
+    // The talep is cleared and the panel goes away.
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Talep Oluştur' })).toBeNull());
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 
@@ -142,24 +358,29 @@ describe('CreatePurchaseRequestPage', () => {
     localStorage.setItem(STORAGE_KEY, toStorage(readyState()));
     renderPage();
     await waitFor(() => expect(callsTo('/currency-rates/')).toHaveLength(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Gönder' }));
-    await waitFor(() =>
-      expect(notify.error).toHaveBeenCalledWith('Talep gönderilirken hata oluştu: Onay akışı yok'),
-    );
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Gönder' }));
+    await waitFor(() => expect(notify.error).toHaveBeenCalledWith('Talep gönderilirken hata oluştu: Onay akışı yok'));
     submitFails = false;
-    fireEvent.click(screen.getByRole('button', { name: 'Gönder' }));
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Gönder' }));
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Talep başarıyla gönderildi!'));
     expect(callsTo('/procurement/purchase-requests/', 'POST')).toHaveLength(1);
     expect(callsTo('/procurement/purchase-requests/77/submit/', 'POST')).toHaveLength(2);
   });
 
-  it('toggles a recommendation star from the comparison table', async () => {
-    localStorage.setItem(STORAGE_KEY, toStorage(readyState()));
+  it('opens the full view for offers; a missing recommendation opens it on Gönder', async () => {
+    const state = readyState();
+    state.recommendations = {};
+    localStorage.setItem(STORAGE_KEY, toStorage(state));
     renderPage();
-    const table = screen.getByTestId('comparison-table');
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Gönder' }));
+    const table = await screen.findByTestId('comparison-table');
+    expect(callsTo('/procurement/purchase-requests/', 'POST')).toHaveLength(0);
     fireEvent.click(within(table).getByRole('button', { name: 'Beta öner' }));
     expect(within(table).getByRole('button', { name: 'Beta öner' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(table).getByRole('button', { name: 'Acme öner' })).toHaveAttribute('aria-pressed', 'false');
+    // Back to the panel keeps the talep.
+    fireEvent.click(screen.getByRole('button', { name: 'Panele Dön' }));
+    expect(within(panel()).getByDisplayValue('Konveyör malzemeleri')).toBeInTheDocument();
   });
 
   it('adds rows only from planning: no free-line buttons, and a leftover free row is refused', async () => {
@@ -170,8 +391,7 @@ describe('CreatePurchaseRequestPage', () => {
     renderPage();
     expect(screen.queryByRole('button', { name: 'Malzeme Ekle' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Toplu İçe Aktar' })).toBeNull();
-    expect(screen.getByRole('button', { name: /Planlama Talebi Malzemeleri/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Gönder' }));
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Gönder' }));
     await waitFor(() => expect(notify.error).toHaveBeenCalled());
     // notifyLines wraps the text in a <span>.
     const shown = vi

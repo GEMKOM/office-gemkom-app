@@ -1,0 +1,283 @@
+import { Button, Menu, Text, UnstyledButton } from '@mantine/core';
+import { departmentLabel } from '@/api/human_resources/organization';
+import type { ProcurementAssignee, TalepLine } from '@/api/procurement/talepLines';
+import { formatDate, formatDateTime, formatQuantity } from '@/lib/format';
+import { SizedQuantity, SizeNote, StatusBadge, type DataTableColumn, type StatusFamily } from '@/ui';
+import { DueDate } from '../../../shared/dueDates';
+import { truncate } from '../../shared/columns';
+import { PRIORITY_LABELS } from './linesFilters';
+import { daysWaiting, maxQty, remainingParts, toBuyParts } from './lineQuantities';
+import classes from './TalepLines.module.css';
+
+const PRIORITY_COLORS: Record<string, StatusFamily> = {
+  normal: 'grey',
+  urgent: 'orange',
+  critical: 'red',
+};
+
+export interface LineColumnHandlers {
+  onRequest: (id: number) => void;
+  onFiles: (row: TalepLine) => void;
+  /** Null: the user may not assign (not on the procurement team). */
+  assignees: readonly ProcurementAssignee[] | null;
+  onAssign: (row: TalepLine, assignee: number | null) => void;
+}
+
+function LineStatus({ row }: { row: TalepLine }) {
+  if (maxQty(row) <= 0 || row.is_converted) {
+    return (
+      <span title={row.purchase_request_number || undefined}>
+        <StatusBadge color="green">Talepte</StatusBadge>
+      </span>
+    );
+  }
+  if (row.is_partially_converted) {
+    return (
+      <span title={row.purchase_request_number || undefined}>
+        <StatusBadge color="yellow">Kısmen talepte</StatusBadge>
+      </span>
+    );
+  }
+  return <StatusBadge color="grey">Bekliyor</StatusBadge>;
+}
+
+function AssigneeCell({ row, handlers }: { row: TalepLine; handlers: LineColumnHandlers }) {
+  const name = row.procurement_assignee_name;
+  const title = row.procurement_assigned_at
+    ? `${name ? 'Atayan' : 'Atamayı kaldıran'}: ${row.procurement_assigned_by_name || '-'} · ${formatDateTime(row.procurement_assigned_at)}`
+    : undefined;
+  const label = name ? (
+    <span className={classes.assignee}>{name}</span>
+  ) : (
+    <Text size="xs" c="dimmed">
+      Atanmamış
+    </Text>
+  );
+  if (!handlers.assignees) return <span title={title}>{label}</span>;
+  return (
+    <Menu position="bottom-start" withinPortal shadow="md">
+      <Menu.Target>
+        <UnstyledButton
+          className={classes.assigneeButton}
+          title={title}
+          aria-label={`${row.item_code ?? row.id} ata`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {label}
+          <i className="fas fa-caret-down" aria-hidden />
+        </UnstyledButton>
+      </Menu.Target>
+      <Menu.Dropdown onClick={(e) => e.stopPropagation()}>
+        <Menu.Label>Satın alma sorumlusu</Menu.Label>
+        {handlers.assignees.map((user) => (
+          <Menu.Item
+            key={user.id}
+            leftSection={<i className={user.id === row.procurement_assignee ? 'fas fa-check' : 'fas fa-user'} />}
+            disabled={user.id === row.procurement_assignee}
+            onClick={() => handlers.onAssign(row, user.id)}
+          >
+            {user.full_name}
+          </Menu.Item>
+        ))}
+        {row.procurement_assignee ? (
+          <>
+            <Menu.Divider />
+            <Menu.Item color="red" leftSection={<i className="fas fa-user-slash" />} onClick={() => handlers.onAssign(row, null)}>
+              Atamayı kaldır
+            </Menu.Item>
+          </>
+        ) : null}
+      </Menu.Dropdown>
+    </Menu>
+  );
+}
+
+export function lineColumns(handlers: LineColumnHandlers): DataTableColumn<TalepLine>[] {
+  return [
+    {
+      key: 'planning_request_number',
+      header: 'Planlama Talebi',
+      sortable: true,
+      render: (row) =>
+        row.planning_request_number && row.planning_request ? (
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            onClick={(e) => {
+              e.stopPropagation();
+              handlers.onRequest(row.planning_request!);
+            }}
+          >
+            {row.planning_request_number}
+          </Button>
+        ) : (
+          '-'
+        ),
+    },
+    {
+      key: 'item_name',
+      header: 'Malzeme',
+      sortable: true,
+      minWidth: 240,
+      render: (row) => (
+        <div className={classes.material}>
+          <span className={classes.code}>{row.item_code || '-'}</span>
+          <span>
+            {row.is_critical ? (
+              <span title="Kritik: imalat bu kalem teslim edilmeden devam edemez" style={{ marginRight: 4 }}>
+                <StatusBadge color="red">Kritik</StatusBadge>
+              </span>
+            ) : null}
+            {row.item_name}
+            {toBuyParts(row) ? null : <SizeNote text={row.size_summary} />}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: 'item_code',
+      header: 'Malzeme Kodu',
+      sortable: true,
+      // In the Malzeme column; on its own for those who want it.
+      hideBelow: 9999,
+      render: (row) => <span className={classes.code}>{row.item_code || '-'}</span>,
+    },
+    {
+      key: 'item_category_code',
+      header: 'Aile',
+      hideBelow: 1600,
+      render: (row) =>
+        row.item_category_code ? (
+          <span className={classes.code} title={row.item_category_name || undefined}>
+            {row.item_category_code}
+          </span>
+        ) : (
+          '-'
+        ),
+    },
+    { key: 'job_no', header: 'İş No', sortable: true },
+    {
+      key: 'needed_date',
+      header: 'İhtiyaç Tarihi',
+      sortable: true,
+      render: (row) => <DueDate value={row.needed_date} lateTitle="İhtiyaç tarihi geçti" />,
+    },
+    {
+      key: 'quantity_remaining_for_purchase',
+      header: 'Kalan',
+      sortable: true,
+      render: (row) => {
+        const parts = remainingParts(row);
+        return parts ? (
+          <SizedQuantity sizeParts={parts} />
+        ) : (
+          <strong>{`${formatQuantity(row.quantity_remaining_for_purchase)} ${row.item_unit || 'adet'}`}</strong>
+        );
+      },
+    },
+    {
+      key: 'procurement_assignee',
+      header: 'Sorumlu',
+      sortKey: 'procurement_assignee_name',
+      sortable: true,
+      render: (row) => <AssigneeCell row={row} handlers={handlers} />,
+    },
+    {
+      key: 'request_priority',
+      header: 'Öncelik',
+      render: (row) =>
+        row.request_priority ? (
+          <StatusBadge color={PRIORITY_COLORS[row.request_priority] ?? 'grey'}>
+            {row.request_priority_label || PRIORITY_LABELS[row.request_priority] || row.request_priority}
+          </StatusBadge>
+        ) : (
+          '-'
+        ),
+    },
+    { key: 'status', header: 'Durum', hideBelow: 1600, render: (row) => <LineStatus row={row} /> },
+    {
+      key: 'department',
+      header: 'Talep Eden Birim',
+      hideBelow: 1700,
+      render: (row) =>
+        row.department ? (
+          <span
+            title={
+              row.department_source === 'creator'
+                ? 'Departman talebi yok: talebi oluşturanın birimi'
+                : row.department_request_number || undefined
+            }
+          >
+            {departmentLabel(row.department)}
+          </span>
+        ) : (
+          '-'
+        ),
+    },
+    {
+      key: 'created_by_name',
+      header: 'Talep Eden',
+      hideBelow: 1800,
+      render: (row) => row.requestor_name || row.created_by_name || '-',
+    },
+    {
+      key: 'request_created_at',
+      header: 'Talep Tarihi',
+      sortable: true,
+      hideBelow: 1900,
+      render: (row) => (row.request_created_at ? formatDate(row.request_created_at) : '-'),
+    },
+    {
+      key: 'ready_at',
+      header: 'Satın Almaya Hazır',
+      sortable: true,
+      hideBelow: 1900,
+      render: (row) => (row.ready_at ? formatDate(row.ready_at) : '-'),
+    },
+    {
+      key: 'days_waiting',
+      header: 'Bekleme',
+      align: 'right',
+      hideBelow: 1600,
+      render: (row) => {
+        const days = daysWaiting(row);
+        return days === null ? '-' : `${days} gün`;
+      },
+    },
+    {
+      key: 'quantity_to_purchase',
+      header: 'Toplam İhtiyaç',
+      sortable: true,
+      hideBelow: 1800,
+      render: (row) => (
+        <SizedQuantity sizeParts={toBuyParts(row)} quantity={row.quantity_to_purchase || 0} unit={row.item_unit || 'adet'} />
+      ),
+    },
+    {
+      key: 'specifications',
+      header: 'Teknik Özellikler',
+      hideBelow: 1900,
+      render: (row) => (row.specifications ? truncate(row.specifications, 50) : ''),
+    },
+    {
+      key: 'files_count',
+      header: 'Dosyalar',
+      render: (row) =>
+        row.files_count ? (
+          <Button
+            size="compact-xs"
+            variant="outline"
+            leftSection={<i className="fas fa-paperclip" />}
+            onClick={(e) => {
+              e.stopPropagation();
+              handlers.onFiles(row);
+            }}
+          >
+            {row.files_count}
+          </Button>
+        ) : (
+          '-'
+        ),
+    },
+  ];
+}
