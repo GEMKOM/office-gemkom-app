@@ -2,7 +2,7 @@ import { authedFetch } from '@/auth/authService';
 import { ModalsProvider } from '@mantine/modals';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@/test/render';
-import { notify } from '@/ui';
+import { downloadFilesAsZip, notify } from '@/ui';
 import { callsTo, json, page } from '../testUtils';
 import { CreatePurchaseRequestPage } from './CreatePurchaseRequestPage';
 import { emptyState, STORAGE_KEY, toStorage, type PrState } from './model';
@@ -13,6 +13,10 @@ vi.mock('@/auth/authService', () => ({
   isSuperuser: vi.fn(() => false),
 }));
 vi.mock('@/lib/backend', () => ({ backendBase: 'https://api.test' }));
+vi.mock('@/ui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui')>()),
+  downloadFilesAsZip: vi.fn(async (files: readonly unknown[]) => ({ status: 'done', count: files.length })),
+}));
 
 const offer = (unitPrice: number, qty: number) => ({ unitPrice, totalPrice: unitPrice * qty, deliveryDays: 5, notes: '' });
 
@@ -174,6 +178,32 @@ beforeEach(() => {
       ]);
     }
     if (u.pathname === '/planning/items/assign_procurement/') return json({ updated: 1, assignee: 8, assignee_name: 'Coşkun Aksu' });
+    if (u.pathname === '/planning/items/bulk_files/') {
+      return json({
+        items: [
+          {
+            item_id: 11,
+            item_name: 'Flanş',
+            planning_request_number: 'PLR-2026-0005',
+            files: [
+              { id: 1, file_url: 'https://f.test/detay.dxf', file_name: 'detay.dxf' },
+              { id: 2, file_url: 'https://f.test/genel.pdf', file_name: 'genel.pdf' },
+            ],
+          },
+        ],
+        requests: [
+          {
+            planning_request: 5,
+            planning_request_number: 'PLR-2026-0005',
+            files: [
+              // Also on the line: zipped once, under the line's name.
+              { id: 3, file_url: 'https://f.test/genel.pdf', file_name: 'genel.pdf' },
+              { id: 4, file_url: 'https://f.test/sartname.pdf', file_name: 'sartname.pdf' },
+            ],
+          },
+        ],
+      });
+    }
     if (u.pathname === '/procurement/supplier-suggestions/') return json(SUGGESTIONS);
     if (u.pathname === '/procurement/item-categories/') return json([{ id: 1, code: '0018', name: 'CİVATA' }]);
     if (u.pathname === '/users/dropdown/') return json([]);
@@ -267,6 +297,53 @@ describe('CreatePurchaseRequestPage', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Coşkun Aksu' }));
     await waitFor(() => expect(callsTo('/planning/items/assign_procurement/', 'POST')).toHaveLength(1));
     expect(callsTo('/planning/items/assign_procurement/', 'POST')[0]!.body).toEqual({ item_ids: [21], assignee: 8 });
+  });
+
+  it('İşlemler → Atama Yap assigns or unassigns the talep lines, in the panel and the full view', async () => {
+    localStorage.setItem(STORAGE_KEY, toStorage(readyState()));
+    renderPage();
+    const openAssign = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'İşlemler' }));
+      // One item, not a list of people.
+      expect(screen.queryByRole('menuitem', { name: 'Elvan Güneş' })).toBeNull();
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Atama Yap' }));
+      return screen.findByRole('dialog', { name: 'Atama Yap' });
+    };
+    const pick = async (dialog: HTMLElement, option: string) => {
+      fireEvent.click(within(dialog).getByLabelText('Sorumlu'));
+      fireEvent.click(await screen.findByRole('option', { name: option, hidden: true }));
+    };
+
+    let dialog = await openAssign();
+    expect(within(dialog).getByRole('button', { name: 'Ata' })).toBeDisabled();
+    await pick(dialog, 'Coşkun Aksu');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ata' }));
+    await waitFor(() => expect(callsTo('/planning/items/assign_procurement/', 'POST')).toHaveLength(1));
+    expect(callsTo('/planning/items/assign_procurement/', 'POST')[0]!.body).toEqual({ item_ids: [11], assignee: 8 });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Atama Yap' })).toBeNull());
+
+    // The full view has the same menu; the picker also takes the assignment off.
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Talebi genişlet' }));
+    dialog = await openAssign();
+    await pick(dialog, 'Atamayı kaldır');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Atamayı Kaldır' }));
+    await waitFor(() => expect(callsTo('/planning/items/assign_procurement/', 'POST')).toHaveLength(2));
+    expect(callsTo('/planning/items/assign_procurement/', 'POST')[1]!.body).toEqual({ item_ids: [11], assignee: null });
+  }, 15_000);
+
+  it('Dosyaları İndir zips the line files and the files on their planning requests', async () => {
+    localStorage.setItem(STORAGE_KEY, toStorage(readyState()));
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'İşlemler' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Dosyaları İndir' }));
+    await waitFor(() => expect(downloadFilesAsZip).toHaveBeenCalledTimes(1));
+    expect(callsTo('/planning/items/bulk_files/', 'POST')[0]!.body).toEqual({ item_ids: [11] });
+    const zipped = vi.mocked(downloadFilesAsZip).mock.calls[0]![0].map((f) => [f.url, f.name]);
+    expect(zipped).toEqual([
+      ['https://f.test/detay.dxf', 'PLR-2026-0005_Flanş_detay.dxf'],
+      ['https://f.test/genel.pdf', 'PLR-2026-0005_Flanş_genel.pdf'],
+      ['https://f.test/sartname.pdf', 'PLR-2026-0005_Talep_sartname.pdf'],
+    ]);
   });
 
   it('suggests suppliers for the talep and adds one in a click', async () => {

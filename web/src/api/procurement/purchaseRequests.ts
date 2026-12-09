@@ -686,6 +686,23 @@ export async function getPlanningItemsFiles(itemIds: number[]): Promise<Planning
   return data?.items ?? [];
 }
 
+export interface PlanningRequestFiles {
+  planning_request: number;
+  planning_request_number?: string;
+  files?: RequestFile[];
+}
+
+/** The lines' files and the files on their planning requests themselves. */
+export async function getPlanningLinesAllFiles(
+  itemIds: number[],
+): Promise<{ items: PlanningItemFiles[]; requests: PlanningRequestFiles[] }> {
+  const data = await apiFetch<{ items?: PlanningItemFiles[]; requests?: PlanningRequestFiles[] }>(
+    '/planning/items/bulk_files/',
+    { method: 'POST', body: { item_ids: itemIds } },
+  );
+  return { items: data?.items ?? [], requests: data?.requests ?? [] };
+}
+
 export interface PlanningRequestDetail {
   id: number;
   request_number?: string;

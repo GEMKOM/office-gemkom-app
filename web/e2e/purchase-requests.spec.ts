@@ -147,6 +147,16 @@ test('create: builds a request and sends it', async ({ page, consoleErrors }) =>
   const panel = page.getByRole('complementary', { name: 'Talep Oluştur' });
   await expect(panel.getByLabel('Talep Başlığı')).toHaveValue('e2e talep');
 
+  // On a short window the panel's own body scrolls under the mouse wheel.
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 1440, height: 520 });
+  const panelBody = panel.getByTestId('talep-panel-body');
+  await expect.poll(() => panelBody.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await panelBody.hover();
+  await page.mouse.wheel(0, 400);
+  await expect.poll(() => panelBody.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  if (viewport) await page.setViewportSize(viewport);
+
   // No recommendation yet: Gönder is refused, nothing is posted, and the full view opens on the comparison.
   await panel.getByRole('button', { name: 'Gönder' }).click();
   await expect(page.getByText('Malzeme 1: Bu malzeme için tedarikçi önerisi seçmelisiniz').first()).toBeVisible();

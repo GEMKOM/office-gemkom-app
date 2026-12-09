@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Button, Group, Menu, NumberInput, ScrollArea, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Badge, Button, Group, Menu, NumberInput, Text, Tooltip } from '@mantine/core';
 import { useState, type ReactNode, type Ref } from 'react';
 import type { SupplierSuggestion } from '@/api/procurement/talepLines';
 import { formatQuantity } from '@/lib/format';
@@ -155,7 +155,7 @@ export function TalepPanel(props: TalepPanelProps) {
         </Group>
       </header>
 
-      <ScrollArea className={classes.body} type="auto" offsetScrollbars>
+      <div className={classes.body} data-testid="talep-panel-body">
         <section className={classes.section}>
           <TalepFields
             compact
@@ -239,7 +239,7 @@ export function TalepPanel(props: TalepPanelProps) {
           addedNames={addedNames}
           onAdd={props.onAddSuggested}
         />
-      </ScrollArea>
+      </div>
 
       <footer className={classes.foot}>
         <Button variant="default" size="sm" leftSection={<FaIcon icon="fas fa-floppy-disk" />} onClick={props.onSaveDraft}>

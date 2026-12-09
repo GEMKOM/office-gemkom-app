@@ -49,6 +49,8 @@ export interface TalepFullViewProps {
   onDeleteSupplier: (supplier: PrSupplier) => void;
   onClearSuppliers: () => void;
   onAddSuggested: (suggestion: SupplierSuggestion) => void;
+  /** Actions on the talep's planning lines (assign, attach to a PR, files). */
+  lineActions?: ReactNode;
 }
 
 export function TalepFullView({ comparisonRef, titleRef, ...props }: TalepFullViewProps) {
@@ -101,6 +103,7 @@ export function TalepFullView({ comparisonRef, titleRef, ...props }: TalepFullVi
             icon="fas fa-boxes"
             toolbar={
               <Group gap="xs">
+                {props.lineActions}
                 <Button size="xs" variant="outline" color="green" leftSection={<FaIcon icon="fas fa-object-group" />} onClick={props.onMerge}>
                   Birleştir
                 </Button>
