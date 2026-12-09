@@ -528,6 +528,7 @@ export function WeldingDetailsModal({ jobNo, onClose }: DrillModalProps) {
                       </Accordion.Control>
                       <Accordion.Panel>
                         <DataTable
+                          columnsKey="analytics-welding-detail-rows"
                           data={group.rows}
                           columns={weldingColumns}
                           getRowId={(row, index) => `${row.id ?? index}`}

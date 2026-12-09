@@ -407,6 +407,7 @@ export function BulkCreateModal({ users, allUsers, jobOrders, onClose }: BulkCre
           </div>
 
           <DataTable
+            columnsKey="welding-bulk-time-entries"
             data={rows}
             columns={columns}
             getRowId={(row) => row._key}

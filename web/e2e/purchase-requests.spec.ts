@@ -6,6 +6,7 @@ import { expect, mockBackend, paginated, seedSession, test } from './fixtures';
 //   GET  /procurement/purchase-requests/<id>/                                    the details modal
 //   POST /procurement/purchase-requests/<id>/approve/                            Onayla
 //   POST /procurement/purchase-requests/ + <id>/submit/                          create → Gönder
+//   GET  /users/me/table-preferences/ · PUT <key>/                               column widths per user
 
 const ROW = {
   id: 5,
@@ -168,5 +169,131 @@ test('create: builds a request and sends it', async ({ page, consoleErrors }) =>
   expect(body.planning_request_item_ids).toEqual([21]);
   // Sent: the talep is cleared and the panel closes.
   await expect(page.getByRole('complementary', { name: 'Talep Oluştur' })).toHaveCount(0);
+  consoleErrors.expectNone();
+});
+
+test('create: both tables resize by dragging a header edge, saved per user', async ({
+  page,
+  consoleErrors,
+}) => {
+  const session = await seedSession(page, { admin: true });
+  const LINES = '/users/me/table-preferences/procurement-talep-lines/';
+  const ITEMS = '/users/me/table-preferences/procurement-talep-items/';
+  const backend = await mockBackend(
+    page,
+    {
+      'GET /currency-rates/': { json: { rates: { TRY: 1, EUR: 0.025 } } },
+      'GET /planning/items/available_count/': { json: { count: 1 } },
+      'GET /planning/items/': {
+        json: paginated([
+          {
+            id: 21,
+            item_code: 'A1',
+            item_name: 'e2e Flanş',
+            job_no: '254-01',
+            quantity: '4.00',
+            quantity_to_purchase: '4.00',
+            unit: 'adet',
+            status: 'ready',
+            is_available_for_purchase: true,
+          },
+        ]),
+      },
+      'GET /planning/items/procurement_assignees/': { json: [] },
+      'GET /procurement/supplier-suggestions/': { json: { items: [], suppliers: [], total: 0 } },
+      'GET /procurement/payment-terms/': { json: [] },
+      'PUT /procurement/purchase-request-draft/autosave/': { json: { id: 1 } },
+      // Saved earlier by this user: Malzeme 300 px wide in the planning lines.
+      'GET /users/me/table-preferences/': {
+        json: { 'procurement-talep-lines': { columns: [{ key: 'item_name', width: 300 }] } },
+      },
+      [`PUT ${LINES}`]: { json: {} },
+      [`PUT ${ITEMS}`]: { json: {} },
+    },
+    { session },
+  );
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('e2e-seeded')) return;
+    sessionStorage.setItem('e2e-seeded', '1');
+    localStorage.setItem(
+      'purchaseRequestDraft',
+      JSON.stringify({
+        title: 'e2e talep',
+        description: '',
+        priority: 'normal',
+        needed_date: '2026-12-20',
+        items: [
+          {
+            id: 'i1',
+            code: 'A1',
+            name: 'e2e Flanş',
+            job_no: '254-01',
+            quantity: 4,
+            unit: 'adet',
+            specs: '',
+            specifications: '',
+            item_description: '',
+            source_planning_request_item_id: 21,
+          },
+        ],
+        planning_request_item_ids: [21],
+        suppliers: [],
+        offers: {},
+        itemRecommendations: {},
+        timestamp: new Date().toISOString(),
+      }),
+    );
+  });
+  await page.goto('/procurement/purchase-requests/create/');
+
+  /** Drags the right edge of `header` in `table` by `dx` px. */
+  async function dragEdge(table: import('@playwright/test').Locator, header: string, dx: number) {
+    const box = (await table.locator(`[data-resize-handle="${header}"]`).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + dx / 2, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.up();
+  }
+  const widthOf = async (table: import('@playwright/test').Locator, header: string) =>
+    Math.round((await table.getByRole('columnheader', { name: header, exact: true }).boundingBox())!.width);
+
+  // The planning lines open with the user's saved width.
+  const lines = page
+    .locator('table')
+    .filter({ has: page.getByRole('columnheader', { name: 'Planlama Talebi' }) });
+  await expect(lines.getByRole('cell', { name: 'A1' }).first()).toBeVisible();
+  await expect.poll(() => widthOf(lines, 'Malzeme')).toBe(300);
+
+  // Drag Malzeme 80 px narrower: on screen at once, then saved to the account.
+  await dragEdge(lines, 'Malzeme', -80);
+  await expect.poll(() => widthOf(lines, 'Malzeme')).toBe(220);
+  await expect.poll(() => backend.callsTo(LINES, 'PUT').length).toBe(1);
+  const saved = (backend.callsTo(LINES, 'PUT')[0]!.body as { columns: object[] }).columns;
+  expect(saved).toContainEqual({ key: 'item_name', width: 220 });
+  await page.screenshot({ path: 'test-results/pr-create-lines-resized.png' });
+
+  // Malzeme Listesi in the full view resizes and saves under its own key.
+  await page
+    .getByRole('complementary', { name: 'Talep Oluştur' })
+    .getByRole('button', { name: 'Talebi genişlet' })
+    .click();
+  const items = page
+    .getByRole('dialog')
+    .locator('table')
+    .filter({ has: page.getByRole('columnheader', { name: 'Malzeme Açıklaması' }) });
+  const before = await widthOf(items, 'Malzeme Adı');
+  await dragEdge(items, 'Malzeme Adı', 120);
+  await expect.poll(() => widthOf(items, 'Malzeme Adı')).toBe(before + 120);
+  await expect.poll(() => backend.callsTo(ITEMS, 'PUT').length).toBe(1);
+  expect((backend.callsTo(ITEMS, 'PUT')[0]!.body as { columns: object[] }).columns).toContainEqual({
+    key: 'name',
+    width: before + 120,
+  });
+  await page.screenshot({ path: 'test-results/pr-create-items-resized.png' });
+
+  // Double-clicking the edge gives the column its own width back.
+  await items.locator('[data-resize-handle="Malzeme Adı"]').dblclick();
+  await expect.poll(() => widthOf(items, 'Malzeme Adı')).toBe(before);
   consoleErrors.expectNone();
 });

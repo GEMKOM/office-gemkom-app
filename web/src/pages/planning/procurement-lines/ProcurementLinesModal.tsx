@@ -372,6 +372,7 @@ export function ProcurementLinesModal({
         <ApplyExcelContext.Provider value={applyExcel}>
           <BreakdownContext.Provider value={setBreakdown}>
             <DataTable
+              columnsKey="procurement-lines-edit"
               data={rows}
               columns={columns}
               getRowId={(row) => row.key}

@@ -118,6 +118,7 @@ function linearSections(task: LinearCuttingTask): DetailSection[] {
       hidden: layout.length === 0,
       content: (
         <DataTable
+          columnsKey="linear-planning-task-layout"
           data={layout}
           columns={layoutColumns}
           getRowId={(_, i) => String(i)}

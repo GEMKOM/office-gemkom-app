@@ -56,7 +56,9 @@ import tableClasses from './DataTable.module.css';
 import {
   arrangeColumns,
   buildLayout,
+  clampWidth,
   layoutChoices,
+  layoutWidths,
   moveKey,
   useColumnLayout,
   type ColumnLayout,
@@ -294,6 +296,94 @@ function useNarrowerThan(widths: readonly number[]): ReadonlySet<number> {
   return useMemo(() => new Set(matched ? matched.split(',').map(Number) : []), [matched]);
 }
 
+/** Horizontal cell padding (horizontalSpacing 8, both sides). */
+const CELL_PADDING = 16;
+
+/**
+ * A column at the width the user dragged it to: the header and cells take that
+ * width and longer content ends in "…" (shown in full on hover).
+ */
+function sizedColumn<T>(column: DataTableColumn<T>, width: number | undefined): DataTableColumn<T> {
+  if (width === undefined) return column;
+  return {
+    ...column,
+    width,
+    minWidth: width,
+    maxWidth: Math.max(width - CELL_PADDING, 16),
+  };
+}
+
+/**
+ * The grip on a header's right edge: drag to resize the column, double-click
+ * to go back to its own width. Pointer only and hidden from assistive tech: as
+ * a labelled control inside the header it would become part of the header's
+ * accessible name.
+ */
+function ResizeHandle({
+  label,
+  width,
+  onLive,
+  onCommit,
+  onReset,
+}: {
+  label: string;
+  /** The width the user set; undefined while the column has its own. */
+  width: number | undefined;
+  onLive: (width: number | null) => void;
+  onCommit: (width: number) => void;
+  onReset: () => void;
+}) {
+  const drag = useRef<{ startX: number; start: number; last: number; frame: number } | null>(null);
+  const currentWidth = (el: HTMLElement) =>
+    width ?? el.closest('th')?.getBoundingClientRect().width ?? 0;
+  const endDrag = (el: HTMLElement, pointerId: number, commit: boolean) => {
+    const state = drag.current;
+    if (!state) return;
+    drag.current = null;
+    cancelAnimationFrame(state.frame);
+    if (el.hasPointerCapture?.(pointerId)) el.releasePointerCapture(pointerId);
+    delete el.dataset.active;
+    document.body.classList.remove(tableClasses.resizing ?? '');
+    if (commit && state.last !== state.start) onCommit(state.last);
+    else onLive(null);
+  };
+  return (
+    <span
+      aria-hidden
+      data-resize-handle={label}
+      title="Genişliği değiştirmek için sürükleyin, eski haline döndürmek için çift tıklayın"
+      className={tableClasses.resizeHandle}
+      onClick={(event) => event.stopPropagation()}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const el = event.currentTarget;
+        const start = clampWidth(currentWidth(el));
+        drag.current = { startX: event.clientX, start, last: start, frame: 0 };
+        el.setPointerCapture?.(event.pointerId);
+        el.dataset.active = 'true';
+        document.body.classList.add(tableClasses.resizing ?? '');
+      }}
+      onPointerMove={(event) => {
+        const state = drag.current;
+        if (!state) return;
+        const next = clampWidth(state.start + event.clientX - state.startX);
+        if (next === state.last) return;
+        state.last = next;
+        cancelAnimationFrame(state.frame);
+        state.frame = requestAnimationFrame(() => onLive(next));
+      }}
+      onPointerUp={(event) => endDrag(event.currentTarget, event.pointerId, true)}
+      onPointerCancel={(event) => endDrag(event.currentTarget, event.pointerId, false)}
+      onDoubleClick={(event) => {
+        event.stopPropagation();
+        onReset();
+      }}
+    />
+  );
+}
+
 /**
  * The Sütunlar menu: a checkbox per column in the table's order, a handle to
  * drag a column to a new place and arrow buttons for the keyboard. The button
@@ -354,7 +444,8 @@ function ColumnMenu<T>({
       <Popover.Dropdown p={8} miw={orderable ? 260 : undefined}>
         {orderable ? (
           <Text size="xs" c="dimmed" px={4} pb={6}>
-            Sürükleyerek ya da oklarla sıralayın. Seçimleriniz hesabınıza kaydedilir.
+            Sürükleyerek ya da oklarla sıralayın; genişlik için başlığın kenarını sürükleyin.
+            Seçimleriniz hesabınıza kaydedilir.
           </Text>
         ) : null}
         <Stack
@@ -930,15 +1021,37 @@ export function DataTable<T extends RowData>(props: DataTableProps<T>) {
       !(column.hideBelow !== undefined && narrowerThan.has(column.hideBelow)),
     [columnChoice, narrowerThan],
   );
+  // Widths the user dragged columns to; `liveWidth` follows a drag in progress.
+  const savedWidths = useMemo(() => layoutWidths(layout), [layout]);
+  const [liveWidth, setLiveWidth] = useState<{ key: string; width: number } | null>(null);
+  const widthOf = useCallback(
+    (key: string): number | undefined =>
+      liveWidth?.key === key ? liveWidth.width : savedWidths[key],
+    [liveWidth, savedWidths],
+  );
   const visibleColumns = useMemo(
-    () => orderedColumns.filter(isColumnShown),
-    [orderedColumns, isColumnShown],
+    () =>
+      orderedColumns
+        .filter(isColumnShown)
+        .map((column) => sizedColumn(column, widthOf(column.key))),
+    [orderedColumns, isColumnShown, widthOf],
   );
   const hasColumnMenu = Boolean(columnsKey) || hideWidths.length > 0;
   const toggleColumn = (column: DataTableColumn<T>) => {
     storeLayout(
-      buildLayout(orderedColumns, { ...columnChoice, [column.key]: !isColumnShown(column) }),
+      buildLayout(
+        orderedColumns,
+        { ...columnChoice, [column.key]: !isColumnShown(column) },
+        savedWidths,
+      ),
     );
+  };
+  const setColumnWidth = (key: string, width: number | null) => {
+    const widths = { ...savedWidths };
+    if (width === null) delete widths[key];
+    else widths[key] = clampWidth(width);
+    setLiveWidth(null);
+    storeLayout(buildLayout(orderedColumns, columnChoice, widths));
   };
   const moveColumn = (key: string, to: number) => {
     const keys = moveKey(
@@ -950,6 +1063,7 @@ export function DataTable<T extends RowData>(props: DataTableProps<T>) {
       buildLayout(
         keys.map((k) => ({ key: k })),
         columnChoice,
+        savedWidths,
       ),
     );
   };
@@ -1857,12 +1971,17 @@ export function DataTable<T extends RowData>(props: DataTableProps<T>) {
                       style={{ marginLeft: 4 }}
                     />
                   ) : null;
+                  const userWidth = widthOf(column.key);
                   return (
                     <Table.Th
                       key={column.key}
+                      data-col={column.key}
+                      className={tableClasses.resizableTh}
+                      data-resized={userWidth !== undefined || undefined}
                       style={{
                         width: column.width,
                         minWidth: column.minWidth ?? column.width,
+                        maxWidth: userWidth,
                         textAlign: column.align,
                       }}
                       aria-sort={
@@ -1887,6 +2006,15 @@ export function DataTable<T extends RowData>(props: DataTableProps<T>) {
                           {pen}
                         </>
                       )}
+                      <ResizeHandle
+                        label={column.exportHeader ?? headerText(column.header)}
+                        width={userWidth}
+                        onLive={(width) =>
+                          setLiveWidth(width === null ? null : { key: column.key, width })
+                        }
+                        onCommit={(width) => setColumnWidth(column.key, width)}
+                        onReset={() => setColumnWidth(column.key, null)}
+                      />
                     </Table.Th>
                   );
                 })}

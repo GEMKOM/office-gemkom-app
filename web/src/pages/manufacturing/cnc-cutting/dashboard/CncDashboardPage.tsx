@@ -114,6 +114,7 @@ function taskSections(task: CncTask, runningSince: number | null): DetailSection
       icon: 'fas fa-puzzle-piece',
       content: (
         <DataTable
+          columnsKey="cnc-dashboard-task-parts"
           data={task.parts ?? []}
           columns={partColumns}
           getRowId={(p, i) => String(p.id ?? i)}

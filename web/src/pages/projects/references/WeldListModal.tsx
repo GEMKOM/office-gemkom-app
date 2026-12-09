@@ -410,6 +410,7 @@ function WeldView({ ws, onVersion }: { ws: WeldScheduleVersion; onVersion: (v: n
       ) : null}
       <div className={css.h}>Birleşimler ({joints.length})</div>
       <DataTable
+        columnsKey="references-weld-joints"
         data={joints}
         columns={columns}
         getRowId={(j, i) => `${j.joint_id ?? ''}-${i}`}

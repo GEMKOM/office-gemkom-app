@@ -360,6 +360,7 @@ export function CreateTaskPage() {
         }
       >
         <DataTable
+          columnsKey="machining-create-task-drafts"
           data={rows}
           columns={draftColumns}
           getRowId={(r) => r.id}
