@@ -98,7 +98,8 @@ function qtyColumn(
     header,
     align: 'right',
     accessor: (row) => num(row[key] as string),
-    render: (row) => qtyText(row[key] as string, row.item.unit),
+    // Numbers only, so the columns line up; the unit has its own column.
+    render: (row) => qtyText(row[key] as string, ''),
     exportValue: (row) => num(row[key] as string),
     ...extra,
   };
@@ -151,12 +152,17 @@ const lineColumns: DataTableColumn<RecipeLine>[] = [
     exportValue: (row) => row.item.name || row.description,
   },
   { key: 'size', header: 'Ölçü', accessor: 'size', exportOnly: true },
-  { key: 'unit', header: 'Birim', accessor: (row) => row.item.unit, exportOnly: true },
   qtyColumn('requested_qty', 'Talep'),
   qtyColumn('from_stock_qty', 'Stoktan', { hideBelow: 1400 }),
   qtyColumn('ordered_qty', 'Sipariş'),
   qtyColumn('received_qty', 'Gelen'),
   qtyColumn('given_qty', 'Atölyeye Verilen'),
+  {
+    key: 'unit',
+    header: 'Birim',
+    accessor: (row) => row.item.unit,
+    render: (row) => row.item.unit || '-',
+  },
   qtyColumn('pending_pull_qty', 'Çıkış Bekleyen', { exportOnly: true }),
   {
     key: 'status',
