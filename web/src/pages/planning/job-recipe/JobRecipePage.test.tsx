@@ -255,7 +255,10 @@ it('lists every material line of the job with its sub-jobs and links each docume
   expect(href('MK-2026-0088')).toBe('/warehouse/goods-receipts?view=kabuller&mk=88');
   expect(href('MPR-2026-0140')).toBe('/warehouse/pull-requests?talep=MPR-2026-0140');
   expect(within(row).getByText('Kısmen verildi')).toBeInTheDocument();
-  expect(within(row).getByText('6 adet')).toBeInTheDocument();
+  // Quantities are bare numbers; the unit sits once in its own column.
+  expect(within(row).getByText('6')).toBeInTheDocument();
+  expect(within(row).queryByText('6 adet')).not.toBeInTheDocument();
+  expect(within(row).getByText('adet')).toBeInTheDocument();
 });
 
 it('narrows by status from the URL', async () => {
