@@ -44,9 +44,15 @@
   color: var(--gk-red-700);
   margin-right: 4px;
 }
+/* Native scrolling: a Mantine ScrollArea here grew with its content (its
+   viewport's height: 100% has nothing definite to resolve against in a
+   max-height column), so the wheel scrolled nothing. */
 .body {
   flex: 1 1 auto;
   min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 .section {
   padding: 10px 14px;

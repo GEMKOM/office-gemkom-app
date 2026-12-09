@@ -1,7 +1,7 @@
 import { Button, Group, Menu, Modal, Select, Stack, Text } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { getPlanningItemsFiles } from '@/api/procurement/purchaseRequests';
+import { getPlanningLinesAllFiles, type RequestFile } from '@/api/procurement/purchaseRequests';
 import {
   assignTalepLines,
   procurementAssigneesQueryOptions,
@@ -124,18 +124,29 @@ export function TalepLineActions({
 
   const downloadFiles = async () => {
     try {
-      const items = await getPlanningItemsFiles([...lineIds]);
+      const { items, requests } = await getPlanningLinesAllFiles([...lineIds]);
       const done = new Set<string>();
       const files: { url: string; name: string }[] = [];
+      const add = (f: RequestFile, name: string) => {
+        const key = String(f.file_url || f.id);
+        if (done.has(key)) return;
+        done.add(key);
+        files.push({ url: f.file_url, name });
+      };
+      // A line's own files first: a line file copied from its request keeps
+      // the line's name.
       for (const item of items) {
         for (const f of item.files ?? []) {
-          const key = String(f.file_url || f.id);
-          if (done.has(key)) continue;
-          done.add(key);
-          files.push({
-            url: f.file_url,
-            name: `${sanitizeZipSegment(item.planning_request_number || 'Unknown')}_${sanitizeZipSegment(item.item_name || 'Bilinmeyen Malzeme')}_${toAttachment(f).name}`,
-          });
+          add(
+            f,
+            `${sanitizeZipSegment(item.planning_request_number || 'Unknown')}_${sanitizeZipSegment(item.item_name || 'Bilinmeyen Malzeme')}_${toAttachment(f).name}`,
+          );
+        }
+      }
+      // Then the files on the planning requests themselves.
+      for (const req of requests) {
+        for (const f of req.files ?? []) {
+          add(f, `${sanitizeZipSegment(req.planning_request_number || 'Unknown')}_Talep_${toAttachment(f).name}`);
         }
       }
       if (!files.length) {
