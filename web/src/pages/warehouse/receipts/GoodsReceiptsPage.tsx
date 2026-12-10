@@ -216,17 +216,24 @@ function OrderLinesTable({
                 </Table.Td>
                 <Table.Td>
                   {max > 0 ? (
-                    <NumberInput
-                      size="xs"
-                      min={0}
-                      max={max}
-                      decimalScale={3}
-                      hideControls
-                      aria-label={`Bu teslimat ${line.item_code}`}
-                      error={num(value) > max ? `En fazla ${formatQuantity(max)}` : undefined}
-                      value={value}
-                      onChange={(v) => onChange(line.po_line, v)}
-                    />
+                    <>
+                      <NumberInput
+                        size="xs"
+                        min={0}
+                        max={max}
+                        decimalScale={3}
+                        hideControls
+                        aria-label={`Bu teslimat ${line.item_code}`}
+                        error={num(value) > max ? `En fazla ${formatQuantity(max)}` : undefined}
+                        value={value}
+                        onChange={(v) => onChange(line.po_line, v)}
+                      />
+                      {line.note ? (
+                        <Text size="xs" c="orange.8" mt={2}>
+                          {line.note}
+                        </Text>
+                      ) : null}
+                    </>
                   ) : (
                     <Text size="xs" c={line.reason ? 'red.8' : 'dimmed'}>
                       {line.reason || 'Tamamı alındı'}
