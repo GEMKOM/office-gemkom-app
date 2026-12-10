@@ -133,8 +133,8 @@ beforeEach(() => {
     if (path === '/fason/workshop/given/') return json({ count: 1, results: [GIVEN] });
     if (path === '/teams/' || path.startsWith('/welding'))
       return json({ count: 1, results: [{ id: 3, name: 'Kaynak Ekibi A' }] });
-    if (path.startsWith('/subcontracting'))
-      return json({ count: 1, results: [{ id: 4, name: 'Taşeron B', is_active: true }] });
+    if (path === '/fason/workshop/subcontractors/')
+      return json({ results: [{ id: 4, name: 'Taşeron B', short_name: null }] });
     if (path === '/fason/jobs/') return json({ count: 0, results: [] });
     return json({ count: 0, results: [] });
   });
