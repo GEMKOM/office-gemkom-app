@@ -85,12 +85,16 @@ function partyOf(option: RfqSupplierOption | undefined): RfqParty {
 }
 
 /** Blank fields take the supplier card's values; what the buyer typed stays. */
-function fillFrom(party: RfqParty, supplier: Supplier): RfqParty {
+function fillFrom(
+  party: RfqParty,
+  supplier: Supplier,
+  touched: ReadonlySet<keyof RfqParty>,
+): RfqParty {
   return {
-    name: party.name || supplier.name || '',
-    contact: party.contact || supplier.contact_person || '',
-    phone: party.phone || supplier.phone || '',
-    email: party.email || supplier.email || '',
+    name: touched.has('name') ? party.name : party.name || supplier.name || '',
+    contact: touched.has('contact') ? party.contact : party.contact || supplier.contact_person || '',
+    phone: touched.has('phone') ? party.phone : party.phone || supplier.phone || '',
+    email: touched.has('email') ? party.email : party.email || supplier.email || '',
   };
 }
 
@@ -127,7 +131,14 @@ export function RfqDialog({ source, initialSupplierKey, onClose }: RfqDialogProp
   const [buyer, setBuyer] = useState(readBuyer);
   const [notes, setNotes] = useState('');
   const [customTerms, setCustomTerms] = useState<string | null>(null);
-  const [lines, setLines] = useState<RfqLine[]>(() => source.lines.map((l) => ({ ...l })));
+  const [lines, setLines] = useState<(Omit<RfqLine, 'quantity'> & { quantity: number | string })[]>(
+    () => source.lines.map((l) => ({ ...l })),
+  );
+
+  const [touchedPartyFields, setTouchedPartyFields] = useState<Set<keyof RfqParty>>(new Set());
+
+  const numericQuantity = (v: number | string): number =>
+    typeof v === 'number' ? v : parseFloat(String(v).replace(',', '.')) || 0;
 
   const supplierId = option?.supplierId ?? null;
   const detail = useQuery({
@@ -139,7 +150,7 @@ export function RfqDialog({ source, initialSupplierKey, onClose }: RfqDialogProp
   const [filledFor, setFilledFor] = useState<string | null>(null);
   if (detail.data && option && filledFor !== option.key) {
     setFilledFor(option.key);
-    setParty((p) => fillFrom(p, detail.data));
+    setParty((p) => fillFrom(p, detail.data, touchedPartyFields));
   }
   const supplierCard = option && detail.data ? detail.data : undefined;
   const terms =
@@ -159,7 +170,9 @@ export function RfqDialog({ source, initialSupplierKey, onClose }: RfqDialogProp
     supplier: party,
     notes,
     terms,
-    lines: lines.filter((l) => l.selected),
+    lines: lines
+      .filter((l) => l.selected)
+      .map((l) => ({ ...l, quantity: numericQuantity(l.quantity) })),
   };
   const { printing, print } = usePaperPrint(rfqFileName(doc));
 
@@ -167,8 +180,10 @@ export function RfqDialog({ source, initialSupplierKey, onClose }: RfqDialogProp
     setSupplierKey(key);
     setFilledFor(null);
     setParty(partyOf(source.suppliers.find((s) => s.key === key)));
+    setTouchedPartyFields(new Set());
   };
-  const setLine = (key: string, patch: Partial<RfqLine>) =>
+  type EditableLine = Omit<RfqLine, 'quantity'> & { quantity: number | string };
+  const setLine = (key: string, patch: Partial<EditableLine>) =>
     setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   // Lines still on the request's date follow a new header date.
   const changeNeededDate = (value: string) => {
@@ -179,7 +194,8 @@ export function RfqDialog({ source, initialSupplierKey, onClose }: RfqDialogProp
   };
 
   const ready = (): boolean => {
-    const problems = rfqProblems(lines);
+    const numericLines = lines.map((l) => ({ ...l, quantity: numericQuantity(l.quantity) }));
+    const problems = rfqProblems(numericLines);
     if (!number.trim()) problems.unshift('Teklif isteme numarası boş olamaz.');
     if (problems.length) {
       notify.warning(
@@ -211,6 +227,7 @@ export function RfqDialog({ source, initialSupplierKey, onClose }: RfqDialogProp
     onChange: (e: ChangeEvent<HTMLInputElement>) => {
       const value = e.currentTarget.value;
       setParty((p) => ({ ...p, [key]: value }));
+      setTouchedPartyFields((prev) => new Set(prev).add(key));
     },
   });
   const buyer$ = (key: keyof RfqDoc['buyer']) => ({
@@ -411,14 +428,7 @@ export function RfqDialog({ source, initialSupplierKey, onClose }: RfqDialogProp
                             hideControls
                             aria-label={`${line.code} miktar`}
                             value={line.quantity}
-                            onChange={(v) =>
-                              setLine(line.key, {
-                                quantity:
-                                  typeof v === 'number'
-                                    ? v
-                                    : parseFloat(String(v).replace(',', '.')) || 0,
-                              })
-                            }
+                            onChange={(v) => setLine(line.key, { quantity: v })}
                           />
                         </Table.Td>
                         <Table.Td>
@@ -489,7 +499,7 @@ export function RfqDialog({ source, initialSupplierKey, onClose }: RfqDialogProp
               </Grid.Col>
             </Grid>
 
-            {lines.some((l) => l.selected && !(l.quantity > 0)) ? (
+            {lines.some((l) => l.selected && !(numericQuantity(l.quantity) > 0)) ? (
               <Alert color="yellow" p="xs">
                 Seçili kalemlerden birinin miktarı sıfır. Göndermeden önce miktarı girin ya da
                 kalemi çıkarın.
