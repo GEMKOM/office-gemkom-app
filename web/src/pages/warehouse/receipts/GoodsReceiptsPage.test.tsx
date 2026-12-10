@@ -108,6 +108,8 @@ const ORDER_LINES = [
     job_no: '254-01',
     destination: 'İş Emri · 254-01',
     reason: '',
+    extra_to_hammadde: '2.000',
+    note: "Planlama ihtiyacının üstündeki 2 adet Hammadde'ye girer.",
   },
   {
     po_line: 302,
@@ -422,6 +424,10 @@ it('receives a purchase order with the irsaliye, line by line', async () => {
   ).toBeInTheDocument();
   expect(within(dialog).getByText('Hammadde')).toBeInTheDocument();
   expect(within(dialog).getByText('Planlama kalemi yok')).toBeInTheDocument();
+  // Ordered above the planning need: the extra goes to Hammadde, and it says so.
+  expect(
+    within(dialog).getByText("Planlama ihtiyacının üstündeki 2 adet Hammadde'ye girer."),
+  ).toBeInTheDocument();
 
   // No irsaliye number, no receipt.
   fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve İşle' }));

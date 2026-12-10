@@ -100,6 +100,10 @@ export interface OrderLineState {
   /** "İş Emri · 254-01", "Hammadde", or both for a split direct line. */
   destination: string;
   reason: string;
+  /** Ordered above the planning line's need (rounded up): that part goes to Hammadde. */
+  extra_to_hammadde?: string;
+  /** Says so ("Planlama ihtiyacının üstündeki 2,4 metre Hammadde'ye girer."); '' otherwise. */
+  note?: string;
   /** Plate / boy lines are received with their pieces; null for other cards. */
   piece_kind?: 'plate' | 'boy' | null;
   plate_thickness_mm?: string | null;
