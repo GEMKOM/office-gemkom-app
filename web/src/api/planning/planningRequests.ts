@@ -69,9 +69,11 @@ export interface StockSwitchState {
   allowed: boolean;
   /** Why the button is off ('' when allowed). */
   reason: string;
+  /** 'boy': the form picks Hammadde bars instead of a quantity (missing on older backends). */
+  kind?: 'boy' | 'normal';
   /** What is still left to cover on the line, in the card's unit. */
   max_quantity: string;
-  /** The card's free stock (Hammadde). */
+  /** The card's free stock (Hammadde); for a bar card what its free bars come to. */
   hammadde_quantity: string;
 }
 
@@ -315,11 +317,12 @@ export function markReadyForProcurement(id: number, erpCode: string) {
 /**
  * Stoktan Karşıla: a line that went to procurement is given from Hammadde
  * instead (the same stock movement as a find at Depo › Stok Kontrolü). Without
- * a quantity the backend covers all that is left.
+ * a quantity the backend covers all that is left. A bar line sends the
+ * Hammadde bars picked (`pieces`) instead; they move to the line's job.
  */
 export function fillPlanningItemFromStock(
   itemId: number,
-  body: { quantity?: string; note?: string },
+  body: { quantity?: string; note?: string; pieces?: { piece: number; quantity: number }[] },
 ) {
   return apiFetch<{ detail?: string; item?: PlanningRequestItem }>(
     `/planning/items/${itemId}/fill_from_stock/`,
