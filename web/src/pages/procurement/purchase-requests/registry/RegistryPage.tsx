@@ -29,6 +29,8 @@ import {
 } from '@/ui';
 import { baseColumns, listOrdering } from '../shared/columns';
 import { RequestDetailsModal } from '../shared/RequestDetailsModal';
+import { rfqSourceFromRequest } from '../shared/rfq/rfq';
+import { RfqDialog } from '../shared/rfq/RfqDialog';
 import { useTalepDeepLink } from '../shared/useTalepDeepLink';
 import { EvaluationModal } from './EvaluationModal';
 import {
@@ -92,6 +94,7 @@ export function RegistryPage() {
       : `Talep ${talep} bulunamadı`,
   );
   const [evaluating, setEvaluating] = useState<number | null>(null);
+  const [quoting, setQuoting] = useState<PurchaseRequestDetail | null>(null);
 
   const counts = registryCounts(rows);
 
@@ -409,18 +412,32 @@ export function RegistryPage() {
           onClose={deepLink.close}
           showWorkflow
           loadErrorPrefix="Talep detayları açılırken hata oluştu"
-          footerActions={(request) =>
-            request.status === 'draft' || request.status === 'submitted' ? (
-              <Button
-                color="red"
-                leftSection={<FaIcon icon="fas fa-times" />}
-                onClick={() => void cancel(request)}
-              >
-                İptal Et
-              </Button>
-            ) : null
-          }
+          footerActions={(request) => (
+            <>
+              {request.status !== 'cancelled' && (request.request_items ?? []).length ? (
+                <Button
+                  variant="outline"
+                  leftSection={<FaIcon icon="fas fa-envelope-open-text" />}
+                  onClick={() => setQuoting(request)}
+                >
+                  Teklif İste
+                </Button>
+              ) : null}
+              {request.status === 'draft' || request.status === 'submitted' ? (
+                <Button
+                  color="red"
+                  leftSection={<FaIcon icon="fas fa-times" />}
+                  onClick={() => void cancel(request)}
+                >
+                  İptal Et
+                </Button>
+              ) : null}
+            </>
+          )}
         />
+      ) : null}
+      {quoting ? (
+        <RfqDialog source={rfqSourceFromRequest(quoting)} onClose={() => setQuoting(null)} />
       ) : null}
       {evaluating !== null ? (
         <EvaluationModal

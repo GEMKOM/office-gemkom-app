@@ -15,12 +15,14 @@ export function SupplierCards({
   onOffer,
   onEdit,
   onDelete,
+  onRequestQuote,
 }: {
   suppliers: readonly PrSupplier[];
   offers: Record<string, Record<string, PrOffer>>;
   onOffer: (s: PrSupplier) => void;
   onEdit: (s: PrSupplier) => void;
   onDelete: (s: PrSupplier) => void;
+  onRequestQuote?: (s: PrSupplier) => void;
 }) {
   const terms = useQuery({ ...activePaymentTermsQueryOptions(), enabled: suppliers.length > 0 }).data ?? [];
   if (!suppliers.length) {
@@ -63,6 +65,11 @@ export function SupplierCards({
               <Button size="xs" leftSection={<FaIcon icon="fas fa-dollar-sign" />} onClick={() => onOffer(s)}>
                 Teklif Gir
               </Button>
+              {onRequestQuote ? (
+                <Button size="xs" variant="outline" leftSection={<FaIcon icon="fas fa-envelope-open-text" />} onClick={() => onRequestQuote(s)}>
+                  Teklif İste
+                </Button>
+              ) : null}
               <Button size="xs" variant="outline" leftSection={<FaIcon icon="fas fa-edit" />} onClick={() => onEdit(s)}>
                 Düzenle
               </Button>
