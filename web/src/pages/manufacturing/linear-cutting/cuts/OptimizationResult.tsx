@@ -85,8 +85,15 @@ function BarCard({
               variant="light"
               tt="none"
               leftSection={<FaIcon icon="fas fa-recycle" />}
+              title={
+                bar.stock_piece?.heat_number ? `Şarj ${bar.stock_piece.heat_number}` : undefined
+              }
             >
-              Stoktan
+              {bar.stock_piece
+                ? `Stoktan · ${bar.stock_piece.warehouse}${
+                    bar.stock_piece.location ? ` · ${bar.stock_piece.location}` : ''
+                  }`
+                : 'Stoktan'}
             </Badge>
           ) : null}
           <span>

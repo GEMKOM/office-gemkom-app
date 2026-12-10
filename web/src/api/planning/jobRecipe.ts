@@ -5,7 +5,7 @@ import { apiFetch } from '../client';
 // material line of a job (and its sub-jobs) with its documents along the
 // chain DR → GS → PR → PO → Mal Kabul → İmalata Çıkış (planning.job_recipe).
 
-export type RecipeSource = 'department' | 'planning' | 'order' | 'stock';
+export type RecipeSource = 'department' | 'planning' | 'cut_plan' | 'order' | 'stock';
 
 export type RecipeStatus =
   | 'request'

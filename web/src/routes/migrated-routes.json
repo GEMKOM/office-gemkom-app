@@ -87,6 +87,7 @@
   "/general/department-requests/pending",
   "/general/fason",
   "/warehouse/fason",
+  "/warehouse/cutting-plans",
   "/procurement/fason",
   "/general/overtime/pending",
   "/general/overtime/registry",

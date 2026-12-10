@@ -566,6 +566,16 @@ function buildColumns(compare: ExcelCompare | null): DataTableColumn<EditLine>[]
               </Text>
             ) : null}
           </Stack>
+        ) : line.from_bar_cuts ? (
+          // A bar card from the job's Lineer Kesim cutting plans: cut + loss share.
+          <Stack gap={2} align="flex-start">
+            <span className={uiClasses.code}>{line.item_code || '–'}</span>
+            <Text size="xs" c="dimmed">
+              {`Kesim planı${line.cut_count != null ? ` · ${line.cut_count} boy` : ''}${
+                line.flags?.includes('plan_not_handed_out') ? ' · çıkış bekleniyor' : ''
+              }`}
+            </Text>
+          </Stack>
         ) : (
           <span className={uiClasses.code}>{line.item_code || '–'}</span>
         ),

@@ -476,3 +476,129 @@ it('creates a plan and opens it', async () => {
   await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?session=LC-0003'));
   expect(await screen.findByText(/Optimizasyon henüz çalıştırılmadı/)).toBeInTheDocument();
 });
+
+describe('cutting plan flow (bars from stock, backend linear_cutting/plans.py)', () => {
+  const PLAN = {
+    ...SESSION,
+    uses_piece_stock: true,
+    stock_entry_complete: false,
+    confirmed_at: null,
+  };
+  const PREVIEW = {
+    preview: true,
+    stock: [{ piece_id: 7, count: 1, item_code: 'BR-40', length_mm: 6000, warehouse: 'Hammadde' }],
+    lines: [
+      {
+        item_id: 5,
+        item_code: 'BR-40',
+        item_name: 'Boru 40x40',
+        unit: 'metre',
+        stock_length_mm: 6000,
+        length_label: '6 m',
+        job_no: '254-01',
+        count: 2,
+        quantity: '12.000',
+        specs: 'Dikme 1000mm ×2',
+      },
+    ],
+  };
+
+  function plan(session: object) {
+    extra = ({ method, path, body }) => {
+      if (method === 'GET' && path === '/linear_cutting/sessions/LC-0001/') return json(session);
+      if (method === 'GET' && path === '/linear_cutting/sessions/') {
+        return json({ count: 1, results: [session] });
+      }
+      if (method === 'POST' && path === '/linear_cutting/sessions/LC-0001/confirm/') {
+        return (body as { preview?: boolean }).preview
+          ? json(PREVIEW)
+          : json({ ...PREVIEW, planning_request_number: 'GR-0099', created_tasks: ['LC-0001-B1'] });
+      }
+      if (method === 'GET' && path === '/linear_cutting/sessions/LC-0001/readiness/') {
+        return json({
+          key: 'LC-0001',
+          title: 'Korkuluk',
+          planning_request_number: 'GR-0099',
+          confirmed_at: '2026-12-10T10:00:00Z',
+          handed_out_at: null,
+          handed_out_by: null,
+          jobs: ['254-01'],
+          readiness: {
+            ready: false,
+            bars: 3,
+            items: [
+              {
+                item_id: 5,
+                item_code: 'BR-40',
+                item_name: 'Boru',
+                length_mm: 6000,
+                length_label: '6 m',
+                needed: 3,
+                ready: 1,
+                missing: 2,
+              },
+            ],
+          },
+        });
+      }
+      if (method === 'POST' && path === '/linear_cutting/sessions/LC-0001/unconfirm/')
+        return json({ ok: true });
+      if (method === 'GET' && path === '/linear_cutting/settings/')
+        return json({ min_remnant_mm: 500 });
+      if (method === 'POST' && path === '/linear_cutting/sessions/LC-0001/optimize/') {
+        return json(SESSION.optimization_result);
+      }
+      return null;
+    };
+  }
+
+  it('optimizes from stock, previews what it holds and buys, and confirms with the date', async () => {
+    plan(PLAN);
+    renderPage();
+    await screen.findByDisplayValue('Korkuluk');
+    expect(
+      await screen.findByDisplayValue(/LC-0001 — Korkuluk · 2 bar · Taslak/),
+    ).toBeInTheDocument();
+    // The warehouse no longer declares stock bars for a plan.
+    expect(screen.queryByRole('button', { name: /Stok Barlar/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: 'Stoktaki boyları kullan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Optimize Et' }));
+    await waitFor(() =>
+      expect(callsTo('POST', '/linear_cutting/sessions/LC-0001/optimize/')).toHaveLength(1),
+    );
+    expect(callsTo('POST', '/linear_cutting/sessions/LC-0001/optimize/')[0]!.body).toMatchObject({
+      use_stock: false,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Planı Onayla' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Hammadde')).toBeInTheDocument();
+    expect(within(dialog).getByText('254-01')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('6 m')).toHaveLength(2);
+    fireEvent.change(within(dialog).getByLabelText('İhtiyaç Tarihi'), {
+      target: { value: '2026-12-24' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Onayla' }));
+    await waitFor(() =>
+      expect(notify.success).toHaveBeenCalledWith(
+        'Plan onaylandı; planlama talebi GR-0099 satın almaya hazır.',
+      ),
+    );
+    const sent = callsTo('POST', '/linear_cutting/sessions/LC-0001/confirm/').map((c) => c.body);
+    expect(sent).toEqual([{ preview: true }, { needed_date: '2026-12-24', priority: 'normal' }]);
+  });
+
+  it('shows a confirmed plan waiting for its bars and undoes the confirm', async () => {
+    plan({ ...PLAN, confirmed_at: '2026-12-10T10:00:00Z', tasks_created: true });
+    renderPage();
+    expect(await screen.findByText('Boylar bekleniyor')).toBeInTheDocument();
+    expect(screen.getByText('Planlama Talebi GR-0099')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Planı Onayla' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Optimize Et' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Onayı Geri Al' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Evet, Geri Al' }));
+    await waitFor(() =>
+      expect(callsTo('POST', '/linear_cutting/sessions/LC-0001/unconfirm/')).toHaveLength(1),
+    );
+  });
+});

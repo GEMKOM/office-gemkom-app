@@ -1,8 +1,15 @@
 import { Button, Menu, Text, UnstyledButton } from '@mantine/core';
 import { departmentLabel } from '@/api/human_resources/organization';
+import { downloadLinearSessionPdf } from '@/api/manufacturing/linearCuttingSessions';
 import type { ProcurementAssignee, TalepLine } from '@/api/procurement/talepLines';
 import { formatDate, formatDateTime, formatQuantity } from '@/lib/format';
-import { SizedQuantity, SizeNote, StatusBadge, type DataTableColumn, type StatusFamily } from '@/ui';
+import {
+  SizedQuantity,
+  SizeNote,
+  StatusBadge,
+  type DataTableColumn,
+  type StatusFamily,
+} from '@/ui';
 import { DueDate } from '../../../shared/dueDates';
 import { truncate } from '../../shared/columns';
 import { PRIORITY_LABELS } from './linesFilters';
@@ -72,7 +79,11 @@ function AssigneeCell({ row, handlers }: { row: TalepLine; handlers: LineColumnH
         {handlers.assignees.map((user) => (
           <Menu.Item
             key={user.id}
-            leftSection={<i className={user.id === row.procurement_assignee ? 'fas fa-check' : 'fas fa-user'} />}
+            leftSection={
+              <i
+                className={user.id === row.procurement_assignee ? 'fas fa-check' : 'fas fa-user'}
+              />
+            }
             disabled={user.id === row.procurement_assignee}
             onClick={() => handlers.onAssign(row, user.id)}
           >
@@ -82,7 +93,11 @@ function AssigneeCell({ row, handlers }: { row: TalepLine; handlers: LineColumnH
         {row.procurement_assignee ? (
           <>
             <Menu.Divider />
-            <Menu.Item color="red" leftSection={<i className="fas fa-user-slash" />} onClick={() => handlers.onAssign(row, null)}>
+            <Menu.Item
+              color="red"
+              leftSection={<i className="fas fa-user-slash" />}
+              onClick={() => handlers.onAssign(row, null)}
+            >
               Atamayı kaldır
             </Menu.Item>
           </>
@@ -124,12 +139,28 @@ export function lineColumns(handlers: LineColumnHandlers): DataTableColumn<Talep
           <span className={classes.code}>{row.item_code || '-'}</span>
           <span>
             {row.is_critical ? (
-              <span title="Kritik: imalat bu kalem teslim edilmeden devam edemez" style={{ marginRight: 4 }}>
+              <span
+                title="Kritik: imalat bu kalem teslim edilmeden devam edemez"
+                style={{ marginRight: 4 }}
+              >
                 <StatusBadge color="red">Kritik</StatusBadge>
               </span>
             ) : null}
             {row.item_name}
             {toBuyParts(row) ? null : <SizeNote text={row.size_summary} />}
+            {row.linear_session ? (
+              <Button
+                size="compact-xs"
+                variant="subtle"
+                title="Bu boyların hangi parçalara kesileceği (kesim listesi PDF)"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void downloadLinearSessionPdf(row.linear_session!);
+                }}
+              >
+                Kesim planı {row.linear_session}
+              </Button>
+            ) : null}
           </span>
         </div>
       ),
@@ -188,7 +219,9 @@ export function lineColumns(handlers: LineColumnHandlers): DataTableColumn<Talep
       render: (row) =>
         row.request_priority ? (
           <StatusBadge color={PRIORITY_COLORS[row.request_priority] ?? 'grey'}>
-            {row.request_priority_label || PRIORITY_LABELS[row.request_priority] || row.request_priority}
+            {row.request_priority_label ||
+              PRIORITY_LABELS[row.request_priority] ||
+              row.request_priority}
           </StatusBadge>
         ) : (
           '-'
@@ -250,7 +283,11 @@ export function lineColumns(handlers: LineColumnHandlers): DataTableColumn<Talep
       sortable: true,
       hideBelow: 1800,
       render: (row) => (
-        <SizedQuantity sizeParts={toBuyParts(row)} quantity={row.quantity_to_purchase || 0} unit={row.item_unit || 'adet'} />
+        <SizedQuantity
+          sizeParts={toBuyParts(row)}
+          quantity={row.quantity_to_purchase || 0}
+          unit={row.item_unit || 'adet'}
+        />
       ),
     },
     {

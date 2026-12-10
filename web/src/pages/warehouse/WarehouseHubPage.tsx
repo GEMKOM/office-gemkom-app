@@ -74,6 +74,11 @@ export function WarehouseHubPage() {
         { label: 'Stok Kontrolü', icon: 'fas fa-clipboard-check', link: '/warehouse/stock-check' },
         { label: 'Mal Kabul', icon: 'fas fa-truck-loading', link: RECEIPTS },
         { label: 'İmalata Çıkış Talepleri', icon: 'fas fa-dolly', link: PULLS },
+        {
+          label: 'Kesim Planı Çıkışı',
+          icon: 'fas fa-ruler-horizontal',
+          link: '/warehouse/cutting-plans',
+        },
         { label: 'İmalattan İade', icon: 'fas fa-undo', link: SLIPS },
         { label: 'Fason Sevkiyatı', icon: 'fas fa-people-carry', link: FASON },
         { label: 'Depo Transferi', icon: 'fas fa-exchange-alt', link: TRANSFERS },
