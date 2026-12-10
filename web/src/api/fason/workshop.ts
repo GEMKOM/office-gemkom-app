@@ -97,7 +97,29 @@ export const fasonWorkshopKeys = {
   all: ['fason', 'workshop'] as const,
   toGive: (params: FasonToGiveParams) => ['fason', 'workshop', 'to-give', params] as const,
   given: (params: FasonGivenParams) => ['fason', 'workshop', 'given', params] as const,
+  subcontractors: () => ['fason', 'workshop', 'subcontractors'] as const,
 };
+
+/** One active subcontractor for Atölyeye Ver's Taşeron choice. */
+export interface FasonSubcontractor {
+  id: number;
+  name: string;
+  short_name?: string | null;
+}
+
+/**
+ * GET /fason/workshop/subcontractors/: the active subcontractors (names only)
+ * under the fason permission. /subcontracting/subcontractors/ is closed to the
+ * warehouse, so the fason pages read their list here.
+ */
+export function fasonSubcontractorsQueryOptions() {
+  return queryOptions({
+    queryKey: fasonWorkshopKeys.subcontractors(),
+    queryFn: ({ signal }) =>
+      apiFetch<{ results: FasonSubcontractor[] }>('/fason/workshop/subcontractors/', { signal }),
+    staleTime: 5 * 60_000,
+  });
+}
 
 export function fasonToGiveQueryOptions(params: FasonToGiveParams) {
   return queryOptions({

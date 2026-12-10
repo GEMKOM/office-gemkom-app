@@ -15,13 +15,13 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { materialTrackingErrorMessage } from '@/api/materialTracking/errors';
 import {
   fasonGivenQueryOptions,
+  fasonSubcontractorsQueryOptions,
   fasonToGiveQueryOptions,
   useFasonHandOut,
   useInvalidateFasonWorkshop,
   type FasonGivenLine,
   type FasonToGiveLine,
 } from '@/api/fason/workshop';
-import { subcontractorsQueryOptions } from '@/api/subcontracting/subcontractors';
 import { weldingTeamsQueryOptions } from '@/api/welding/teams';
 import { useAuth } from '@/auth/AuthProvider';
 import { formatDate, formatDateTime, formatQuantity } from '@/lib/format';
@@ -419,7 +419,6 @@ export function WorkshopGivenTab({ values, apply, tabs }: TabProps) {
   );
 }
 
-const SUBCONTRACTOR_PARAMS = { page_size: 1000, ordering: 'name' };
 const TEAM_PARAMS = { is_active: true, ordering: 'name', page_size: 1000 };
 
 /**
@@ -435,7 +434,7 @@ export function HandOutModal({
   onClose: () => void;
   onDone: () => void;
 }) {
-  const subcontractors = useQuery(subcontractorsQueryOptions(SUBCONTRACTOR_PARAMS));
+  const subcontractors = useQuery(fasonSubcontractorsQueryOptions());
   const teams = useQuery(weldingTeamsQueryOptions(TEAM_PARAMS));
   const handOut = useFasonHandOut();
   const [kind, setKind] = useState<'team' | 'subcontractor'>('team');
@@ -456,9 +455,10 @@ export function HandOutModal({
   );
   const subcontractorOptions = useMemo(
     () =>
-      (subcontractors.data?.results ?? [])
-        .filter((s) => s.is_active !== false)
-        .map((s) => ({ value: String(s.id), label: s.name || s.short_name || `#${s.id}` })),
+      (subcontractors.data?.results ?? []).map((s) => ({
+        value: String(s.id),
+        label: s.name || s.short_name || `#${s.id}`,
+      })),
     [subcontractors.data],
   );
 
