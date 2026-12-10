@@ -158,7 +158,7 @@ const RECIPE: JobRecipe = {
       { status: 'received', label: 'Depoda', count: 1 },
       { status: 'partly_given', label: 'Kısmen verildi', count: 1 },
     ],
-    by_source: { department: 0, planning: 2, order: 1, stock: 0 },
+    by_source: { department: 0, planning: 2, cut_plan: 0, order: 1, stock: 0 },
   },
   lines: [line({}), PLATE, ORDERED],
   cuts: [

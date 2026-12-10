@@ -667,6 +667,14 @@ export const appRoutes: RouteObject[] = [
     }),
   },
   {
+    // Depo → Kesim Planı Çıkışı: Lineer Kesim plans handed to the workshop.
+    path: '/warehouse/cutting-plans',
+    lazy: async () => ({
+      Component: (await import('@/pages/warehouse/cutting-plans/CuttingPlanHandOutPage'))
+        .CuttingPlanHandOutPage,
+    }),
+  },
+  {
     // The warehouse's view of the fason jobs (Depo → Fason Sevkiyatı).
     path: '/warehouse/fason',
     lazy: async () => ({

@@ -19,6 +19,8 @@ export interface TalepLine extends ProcurementPlanningItem {
   requestor_name?: string | null;
   quantity_in_active_prs?: string | number | null;
   purchase_request_number?: string | null;
+  /** The Lineer Kesim cutting plan that made the line (whole bars; its cut list explains them). */
+  linear_session?: string | null;
 }
 
 export const talepLineKeys = {

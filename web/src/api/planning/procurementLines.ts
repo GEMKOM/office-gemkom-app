@@ -66,7 +66,8 @@ export interface ProcurementLine {
  * no_weight (a part without weight), cut_no_weight (no part on the cut has a
  * weight), partly_priced (lines: some kg has no price).
  */
-export type CutFlag = 'fire_unknown' | 'no_weight' | 'cut_no_weight' | 'partly_priced' | (string & {});
+export type CutFlag =
+  'fire_unknown' | 'no_weight' | 'cut_no_weight' | 'partly_priced' | (string & {});
 
 /** One preview line (pre-filled from planning and purchase history, not saved). */
 export interface ProcurementLinePreview {
@@ -89,7 +90,8 @@ export interface ProcurementLinePreview {
    * 'cuts': a plate card's kg from the job's finished CNC cuts (its parts + their
    * share of the fire); plate is not suggested from the plates bought for the job.
    */
-  source?: 'planning' | 'cuts';
+  /** 'bar_cuts': a bar card from the job's Lineer Kesim cutting plans (cut + loss share). */
+  source?: 'planning' | 'cuts' | 'bar_cuts';
   cut_count?: number | null;
   /** Some cut was finished before its fire was booked: the fire is estimated from its size. */
   fire_estimated?: boolean;
@@ -139,8 +141,8 @@ export interface ProcurementLineInput {
   unit_price: string;
   planning_request_item?: number;
   order: number;
-  /** A line from cuts keeps its source and breakdown key. */
-  source?: 'cuts';
+  /** A line from cuts (plate) or cutting plans (bar) keeps its source and breakdown key. */
+  source?: 'cuts' | 'bar_cuts';
   cut_group?: string;
 }
 

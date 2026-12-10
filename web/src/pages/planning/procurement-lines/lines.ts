@@ -42,6 +42,8 @@ export interface EditLine {
   price_date: string | null;
   /** A plate card's kg from the job's finished cuts (preview, or saved from one). */
   from_cuts?: boolean;
+  /** From the job's Lineer Kesim cutting plans (bar cut + loss share). */
+  from_bar_cuts?: boolean;
   /** Its breakdown key (cut-breakdown ?group=). */
   cut_group?: string | null;
   cut_count?: number | null;
@@ -93,6 +95,7 @@ export function fromSavedLines(lines: ProcurementLine[]): EditLine[] {
     price_source: line.price_source ?? null,
     price_date: line.price_date ?? null,
     from_cuts: line.source === 'cuts',
+    from_bar_cuts: line.source === 'bar_cuts',
     cut_group: line.cut_group || null,
   }));
 }
@@ -118,6 +121,7 @@ export function fromPreviewLines(preview: ProcurementLinePreview[]): EditLine[] 
     price_source: p.price_source ?? null,
     price_date: p.price_date ?? null,
     from_cuts: p.source === 'cuts',
+    from_bar_cuts: p.source === 'bar_cuts',
     cut_group: p.cut_group || null,
     cut_count: p.cut_count ?? null,
     fire_estimated: Boolean(p.fire_estimated),
@@ -235,7 +239,9 @@ export function linesForSubmit(lines: EditLine[]): ProcurementLineInput[] {
       order: typeof line.order === 'number' ? line.order : idx,
       ...(line.from_cuts && line.cut_group
         ? { source: 'cuts' as const, cut_group: line.cut_group }
-        : {}),
+        : line.from_bar_cuts && line.cut_group
+          ? { source: 'bar_cuts' as const, cut_group: line.cut_group }
+          : {}),
     });
   });
   return payload;

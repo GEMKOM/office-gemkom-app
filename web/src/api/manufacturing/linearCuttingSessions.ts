@@ -55,6 +55,14 @@ export interface LinearOptimizedBar {
   stock_length_mm?: number | null;
   waste_mm?: number | null;
   is_remnant?: boolean;
+  /** A cutting plan's bar taken from stock: the lot and where it is. */
+  stock_piece?: {
+    id: number;
+    length_mm: number;
+    warehouse: string;
+    location?: string | null;
+    heat_number?: string | null;
+  } | null;
   cuts?: LinearCut[] | null;
   passes?: LinearPass[] | null;
   [key: string]: unknown;
@@ -94,6 +102,11 @@ export interface LinearCuttingSession {
   parts?: LinearPart[] | null;
   optimization_summary?: LinearOptimizationSummary[] | null;
   optimization_result?: LinearOptimizationResult | null;
+  /** On the cutting-plan flow (bars from real stock; backend linear_cutting/plans.py). */
+  uses_piece_stock?: boolean;
+  confirmed_at?: string | null;
+  handed_out_at?: string | null;
+  min_remnant_mm?: number | null;
   [key: string]: unknown;
 }
 
@@ -186,7 +199,7 @@ export function patchLinearSession(key: string, data: LinearSessionInput) {
 
 export function optimizeLinearSession(
   key: string,
-  data: { stock_length_mm: number | null; kerf_mm: number | null },
+  data: { stock_length_mm: number | null; kerf_mm: number | null; use_stock?: boolean },
 ) {
   return apiFetch<LinearOptimizationResult>(`${sessionPath(key)}optimize/`, {
     method: 'POST',

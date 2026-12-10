@@ -66,6 +66,8 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
   ],
   // Their own views of the fason jobs: the warehouse's and procurement's.
   '/warehouse/fason': ['access_warehouse'],
+  // Kesim Planı Çıkışı: the warehouse hands Lineer Kesim plans to the workshop.
+  '/warehouse/cutting-plans': ['access_warehouse'],
   '/procurement/fason': ['access_procurement'],
   // Özel gün önizlemesi: the backend honours a previewed date for manage_hr
   // (and staff/superusers), so the page opens for the same people.

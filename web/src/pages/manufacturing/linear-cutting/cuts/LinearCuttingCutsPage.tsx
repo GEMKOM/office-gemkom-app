@@ -7,6 +7,7 @@ import {
   Loader,
   NumberInput,
   Select,
+  Switch,
   Text,
   TextInput,
 } from '@mantine/core';
@@ -35,6 +36,7 @@ import {
 import { BAR_METRES_INPUT, metresToMm, mmToMetres } from '@/lib/format';
 import { confirm, FaIcon, notify, PageHeader, Panel } from '@/ui';
 import { ConfirmResultModal, CreatePlanModal, StockBarsModal } from './CutsModals';
+import { isPlanFlow, MinRemnantSetting, PlanConfirmModal, PlanStatus } from './CuttingPlanControls';
 import { EmptyState, OptimizationResult } from './OptimizationResult';
 import {
   castNumber,
@@ -68,7 +70,16 @@ function planDetails(session: LinearCuttingSession): PlanDetails {
 function sessionLabel(s: LinearCuttingSession) {
   const summary = Array.isArray(s.optimization_summary) ? s.optimization_summary : [];
   const bars = summary.reduce((acc, g) => acc + (Number(g.bars_needed ?? 0) || 0), 0);
-  const stock = s.stock_entry_complete ? 'Stok: Tamam' : 'Stok: Eksik';
+  // A cutting plan cuts from real stock; the old flow waited for the warehouse's declared bars.
+  const stock = isPlanFlow(s)
+    ? s.handed_out_at
+      ? 'Çıkış yapıldı'
+      : s.confirmed_at
+        ? 'Onaylı'
+        : 'Taslak'
+    : s.stock_entry_complete
+      ? 'Stok: Tamam'
+      : 'Stok: Eksik';
   return `${s.key}  —  ${s.title || ''}${bars ? ` · ${bars} bar` : ''} · ${stock}`;
 }
 
@@ -102,6 +113,7 @@ export function LinearCuttingCutsPage() {
     enabled: Boolean(sessionKey),
   });
   const session = sessionKey ? sessionQuery.data : undefined;
+  const planFlow = isPlanFlow(session);
 
   useEffect(() => {
     if (sessions.isError) notify.error(sessions.error);
@@ -161,6 +173,8 @@ export function LinearCuttingCutsPage() {
   const [creating, setCreating] = useState(false);
   const [stockBarsOpen, setStockBarsOpen] = useState(false);
   const [confirmResult, setConfirmResult] = useState<LinearConfirmResult | null>(null);
+  const [planConfirmOpen, setPlanConfirmOpen] = useState(false);
+  const [useStock, setUseStock] = useState(true);
   const [busy, setBusy] = useState<null | 'save' | 'pdf' | 'optimize' | 'confirm' | 'bulk'>(null);
   const [savingRow, setSavingRow] = useState<string | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
@@ -217,6 +231,7 @@ export function LinearCuttingCutsPage() {
       const res = await optimizeLinearSession(sessionKey, {
         stock_length_mm: castNumber(metresToMm(details.stock), null),
         kerf_mm: castNumber(details.kerf, null),
+        ...(planFlow ? { use_stock: useStock } : {}),
       });
       setOptimized({ key: sessionKey, result: res, at: Date.now() });
       void queryClient.invalidateQueries({ queryKey: lcSessionKeys.list() });
@@ -230,6 +245,11 @@ export function LinearCuttingCutsPage() {
 
   const confirmPlan = async () => {
     if (!sessionKey) return;
+    if (planFlow) {
+      // A cutting plan: the preview shows what it holds from stock and buys.
+      setPlanConfirmOpen(true);
+      return;
+    }
     const ok = await confirm({
       title: 'Planı Onayla',
       message: 'Bar görevleri ve planlama talebi oluşturulacak. Bu işlem geri alınamaz.',
@@ -386,7 +406,9 @@ export function LinearCuttingCutsPage() {
   };
 
   // ---- render ----
-  const confirmed = Boolean(session?.tasks_created || session?.planning_request_created);
+  const confirmed = planFlow
+    ? Boolean(session?.confirmed_at)
+    : Boolean(session?.tasks_created || session?.planning_request_created);
   const stockBars = Array.isArray(session?.stock_bars) ? session.stock_bars : [];
   const declaredBars = stockBars.reduce((acc, bar) => acc + (Number(bar?.quantity ?? 0) || 0), 0);
 
@@ -459,15 +481,17 @@ export function LinearCuttingCutsPage() {
               fullWidth
               color="green"
               leftSection={<FaIcon icon="fas fa-check-circle" />}
-              disabled={!sessionKey}
+              disabled={!sessionKey || (planFlow && confirmed)}
               loading={busy === 'confirm'}
               onClick={() => void confirmPlan()}
             >
-              Onayla &amp; Görevler
+              {planFlow ? 'Planı Onayla' : <>Onayla &amp; Görevler</>}
             </Button>
           </Grid.Col>
         </Grid>
-        {confirmed ? (
+        {planFlow && session?.confirmed_at ? (
+          <PlanStatus session={session} onChanged={reloadSession} />
+        ) : confirmed ? (
           <Text c="dimmed" size="sm" mt="xs">
             <FaIcon icon="fas fa-info-circle" style={{ marginRight: 4 }} />
             Bu plan daha önce onaylanmış.
@@ -509,16 +533,18 @@ export function LinearCuttingCutsPage() {
                 >
                   Kaydet
                 </Button>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  color="cyan"
-                  leftSection={<FaIcon icon="fas fa-bars-staggered" />}
-                  disabled={!stockBars.length}
-                  onClick={() => setStockBarsOpen(true)}
-                >
-                  Stok Barlar{stockBars.length ? ` (${declaredBars})` : ''}
-                </Button>
+                {planFlow ? null : (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    color="cyan"
+                    leftSection={<FaIcon icon="fas fa-bars-staggered" />}
+                    disabled={!stockBars.length}
+                    onClick={() => setStockBarsOpen(true)}
+                  >
+                    Stok Barlar{stockBars.length ? ` (${declaredBars})` : ''}
+                  </Button>
+                )}
                 <Button
                   size="xs"
                   variant="default"
@@ -625,18 +651,40 @@ export function LinearCuttingCutsPage() {
             title="Optimizasyon Sonucu"
             icon="fas fa-chart-bar"
             actions={
-              <Button
-                size="xs"
-                variant="outline"
-                color="green"
-                leftSection={<FaIcon icon="fas fa-play" />}
-                loading={busy === 'optimize'}
-                onClick={() => void optimize()}
-              >
-                Optimize Et
-              </Button>
+              <Group gap="sm">
+                {planFlow ? (
+                  <Switch
+                    size="xs"
+                    label="Stoktaki boyları kullan"
+                    checked={useStock}
+                    disabled={confirmed}
+                    onChange={(e) => setUseStock(e.currentTarget.checked)}
+                  />
+                ) : null}
+                <Button
+                  size="xs"
+                  variant="outline"
+                  color="green"
+                  leftSection={<FaIcon icon="fas fa-play" />}
+                  loading={busy === 'optimize'}
+                  disabled={planFlow && confirmed}
+                  onClick={() => void optimize()}
+                >
+                  Optimize Et
+                </Button>
+              </Group>
             }
           >
+            {planFlow ? (
+              <Group justify="space-between" align="flex-end" mb="sm">
+                <Text size="sm" c="dimmed" maw={640}>
+                  Boy malzemeler buradan talep edilir: plan önce Hammadde&apos;deki ve işlerin İş
+                  Emri stoğundaki boyları kullanır, eksik boylar tam boy olarak planlama talebine
+                  girer.
+                </Text>
+                <MinRemnantSetting />
+              </Group>
+            ) : null}
             <Alert color="gray" p="xs" mb="md" icon={<FaIcon icon="fas fa-circle-info" />}>
               Boylar uzun kenardan (en uzun nokta) girilir. Açı işareti: <strong>+</strong> alt
               kenar uzun, <strong>&minus;</strong> üst kenar uzun. Şekil sütunu parçanın gerçek
@@ -654,6 +702,18 @@ export function LinearCuttingCutsPage() {
       )}
 
       <ConfirmResultModal result={confirmResult} onClose={() => setConfirmResult(null)} />
+      {planConfirmOpen ? (
+        <PlanConfirmModal
+          sessionKey={sessionKey}
+          opened
+          onClose={() => setPlanConfirmOpen(false)}
+          onDone={(res) => {
+            setPlanConfirmOpen(false);
+            setConfirmResult({ ...res });
+            void reloadSession();
+          }}
+        />
+      ) : null}
 
       {creating ? (
         <CreatePlanModal

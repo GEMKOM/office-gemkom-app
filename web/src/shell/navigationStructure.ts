@@ -592,6 +592,12 @@ export const NAVIGATION_STRUCTURE: NavTree = {
             icon: 'fas fa-undo',
             children: {},
           },
+          // Lineer Kesim plans: their bars handed to the workshop (the plan counts as cut).
+          '/warehouse/cutting-plans': {
+            label: 'Kesim Planı Çıkışı',
+            icon: 'fas fa-ruler-horizontal',
+            children: {},
+          },
           // Fason material: taken in from manufacturing, sent to the supplier.
           '/warehouse/fason': {
             label: 'Fason Sevkiyatı',

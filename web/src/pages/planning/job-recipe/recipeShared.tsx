@@ -44,6 +44,7 @@ export const STATUS_COLORS: Record<RecipeStatus, StatusFamily> = {
 export const SOURCE_LABELS: Record<RecipeSource, string> = {
   department: 'Departman talebi',
   planning: 'Planlama',
+  cut_plan: 'Kesim planı',
   order: 'Planlamasız sipariş',
   stock: 'İş Emri stoğundan',
 };
