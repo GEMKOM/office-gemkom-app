@@ -141,11 +141,13 @@ export function LinearCuttingCutsPage() {
   // ---- parts: saved rows from the server, new rows and the row in edit here ----
   const [drafts, setDrafts] = useState<PartRow[]>([]);
   const [editing, setEditing] = useState<PartRow | null>(null);
+  const [useStock, setUseStock] = useState(true);
   const [rowsFor, setRowsFor] = useState(sessionKey);
   if (rowsFor !== sessionKey) {
     setRowsFor(sessionKey);
     setDrafts([]);
     setEditing(null);
+    setUseStock(true);
   }
   const serverParts = useMemo(() => partsQuery.data ?? [], [partsQuery.data]);
   const rows = useMemo(() => {
@@ -174,7 +176,6 @@ export function LinearCuttingCutsPage() {
   const [stockBarsOpen, setStockBarsOpen] = useState(false);
   const [confirmResult, setConfirmResult] = useState<LinearConfirmResult | null>(null);
   const [planConfirmOpen, setPlanConfirmOpen] = useState(false);
-  const [useStock, setUseStock] = useState(true);
   const [busy, setBusy] = useState<null | 'save' | 'pdf' | 'optimize' | 'confirm' | 'bulk'>(null);
   const [savingRow, setSavingRow] = useState<string | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
@@ -189,6 +190,7 @@ export function LinearCuttingCutsPage() {
   const reloadSession = async () => {
     if (!sessionKey) return;
     await queryClient.refetchQueries({ queryKey: lcSessionKeys.detail(sessionKey) });
+    void queryClient.invalidateQueries({ queryKey: lcSessionKeys.list() });
   };
 
   // ---- plan actions ----
@@ -481,7 +483,7 @@ export function LinearCuttingCutsPage() {
               fullWidth
               color="green"
               leftSection={<FaIcon icon="fas fa-check-circle" />}
-              disabled={!sessionKey || (planFlow && confirmed)}
+              disabled={!sessionKey || !session || (planFlow && confirmed)}
               loading={busy === 'confirm'}
               onClick={() => void confirmPlan()}
             >

@@ -61,7 +61,11 @@ const PRIORITIES = [
 ];
 
 function today() {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 function StockTable({ stock }: { stock: PlanSummary['stock'] }) {
@@ -299,6 +303,7 @@ export function PlanStatus({
   });
   const [busy, setBusy] = useState(false);
   const row = readiness.data;
+  const handedOutAt = row?.handed_out_at || session.handed_out_at;
 
   const undo = async () => {
     const ok = await confirm({
@@ -321,10 +326,10 @@ export function PlanStatus({
     }
   };
 
-  if (session.handed_out_at) {
+  if (handedOutAt) {
     return (
       <Alert color="green" icon={<FaIcon icon="fas fa-check-double" />} mt="sm">
-        İmalata çıkışı yapıldı ({formatDateTime(session.handed_out_at)}). Kesilen boylar işlere,
+        İmalata çıkışı yapıldı ({formatDateTime(handedOutAt)}). Kesilen boylar işlere,
         kullanılabilir artıklar ({session.min_remnant_mm ?? '-'} mm ve üzeri) Hammadde&apos;ye
         işlendi.
       </Alert>
