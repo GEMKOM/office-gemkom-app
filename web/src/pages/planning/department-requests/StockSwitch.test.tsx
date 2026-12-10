@@ -167,3 +167,125 @@ it('marks a line given from stock with who, when and the note', async () => {
   expect(tip).toHaveTextContent('8 adet · Pelin Plan · 09.12.2026');
   expect(tip).toHaveTextContent('Satın almadan stoğa çevrildi: Rafta bulundu');
 });
+
+describe('bar (boy) lines', () => {
+  const lot = (id: number, length_mm: string, available: number) => ({
+    id,
+    item: 77,
+    item_code: '0010 0610 0030',
+    length_mm,
+    quantity: available,
+    available_quantity: available,
+    unit_kg: null,
+  });
+  const LOTS = [lot(1, '6000.0', 2), lot(2, '870.0', 1), lot(3, '280.0', 1)];
+  const PIPE: PlanningRequestItem = {
+    id: 21,
+    item: 77,
+    item_code: '0010 0610 0030',
+    item_name: '610*30 BORU',
+    item_unit: 'metre',
+    item_material_class: 'boy',
+    job_no: '035-172',
+    quantity: '0.870',
+    quantity_from_inventory: '0',
+    quantity_to_purchase: '0.870',
+    size_mode: 'custom',
+    piece_length_mm: '870.0',
+    piece_count: 1,
+    stock_switch: {
+      allowed: true,
+      reason: '',
+      kind: 'boy',
+      max_quantity: '0.870',
+      hammadde_quantity: '13.150',
+    },
+    stock_fills: [],
+  };
+
+  function routes(fill: () => Response = () => new Response(JSON.stringify({ detail: 'ok' }))) {
+    fetchMock.mockImplementation((url) => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/warehouse/pieces/') {
+        return Promise.resolve(new Response(JSON.stringify({ count: 3, results: LOTS })));
+      }
+      return Promise.resolve(fill());
+    });
+  }
+  const fillCall = () =>
+    fetchMock.mock.calls.find(([url]) => String(url).includes('/fill_from_stock/'));
+
+  async function openForm(item: PlanningRequestItem) {
+    render([item]);
+    await screen.findByTestId('item-name');
+    fireEvent.click(button(item.item_code!));
+    const dialog = await screen.findByRole('dialog', { name: /Stoktan Karşıla/ });
+    await within(dialog).findByTestId('bar-picks');
+    return dialog;
+  }
+
+  it('lists free Hammadde bars, greys out the too short, and pre-picks the shortest that covers', async () => {
+    routes();
+    const dialog = await openForm(PIPE);
+    const params = new URL(String(fetchMock.mock.calls[0]![0])).searchParams;
+    expect(params.get('item')).toBe('77');
+    expect(params.get('warehouse')).toBe('HAMMADDE');
+    expect(within(dialog).getByText(/parça boyu 0,87 m/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox', { name: 'Seçilen 0,28 m' })).toBeDisabled();
+    expect(within(dialog).getByRole('textbox', { name: 'Seçilen 0,87 m' })).toHaveValue('1');
+    expect(within(dialog).getByRole('textbox', { name: 'Seçilen 6 m' })).toHaveValue('');
+    expect(within(dialog).getByTestId('bar-total')).toHaveTextContent('= 0,87 metre');
+    expect(within(dialog).queryByRole('textbox', { name: /Miktar/ })).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Stoktan Karşıla' }));
+    await waitFor(() => expect(fillCall()).toBeTruthy());
+    expect(JSON.parse(String(fillCall()![1]?.body))).toEqual({
+      pieces: [{ piece: 2, quantity: 1 }],
+    });
+  });
+
+  it('refuses a bar more than needed and says the extra of a whole bar goes to the job', async () => {
+    routes();
+    const metres = {
+      ...PIPE,
+      size_mode: null,
+      piece_length_mm: null,
+      quantity: '5',
+      quantity_to_purchase: '5',
+      stock_switch: { ...PIPE.stock_switch!, max_quantity: '5.000' },
+    };
+    const dialog = await openForm(metres);
+    const six = within(dialog).getByRole('textbox', { name: 'Seçilen 6 m' });
+    expect(six).toHaveValue('1');
+    expect(within(dialog).getByTestId('bar-total')).toHaveTextContent(
+      '= 6 metre (kalemin tamamı; fazla 1 metre iş emrine gider)',
+    );
+    fireEvent.change(six, { target: { value: '2' } });
+    expect(within(dialog).getByTestId('bar-total')).toHaveTextContent('gerekenden fazla');
+    expect(within(dialog).getByRole('button', { name: 'Stoktan Karşıla' })).toBeDisabled();
+  });
+
+  it('shows what stays to buy when the bars cover only part', async () => {
+    routes();
+    const long = {
+      ...PIPE,
+      size_mode: null,
+      piece_length_mm: null,
+      quantity: '20',
+      quantity_to_purchase: '20',
+      stock_switch: { ...PIPE.stock_switch!, max_quantity: '20.000' },
+    };
+    const dialog = await openForm(long);
+    // Nothing alone covers 20 m: no pre-pick.
+    expect(within(dialog).getByRole('button', { name: 'Stoktan Karşıla' })).toBeDisabled();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Seçilen 6 m' }), {
+      target: { value: '2' },
+    });
+    expect(within(dialog).getByTestId('bar-total')).toHaveTextContent(
+      '= 12 metre · kalan 8 metre satın almada kalır',
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Stoktan Karşıla' }));
+    await waitFor(() => expect(fillCall()).toBeTruthy());
+    expect(JSON.parse(String(fillCall()![1]?.body)).pieces).toEqual([{ piece: 1, quantity: 2 }]);
+  });
+});
