@@ -270,6 +270,28 @@ describe('CreatePurchaseRequestPage', () => {
     expect(within(panel()).getAllByTestId('talep-item')).toHaveLength(1);
   }, 15_000);
 
+  it('Teklif İste opens the RFQ form on the talep lines, without changing the talep', async () => {
+    localStorage.setItem(STORAGE_KEY, toStorage(readyState()));
+    renderPage();
+    fireEvent.click(await within(panel()).findByRole('button', { name: 'Acme menüsü' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Teklif İste' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Teklif İste' });
+    expect(within(dialog).getByLabelText('Firma')).toHaveValue('Acme');
+    expect(within(dialog).getByLabelText('A1 teklife dahil')).toBeChecked();
+    expect(within(dialog).getByLabelText('İstenen teslim')).toHaveValue('2026-11-20');
+    fireEvent.change(within(dialog).getByLabelText('A1 miktar'), { target: { value: '9' } });
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Kapat' }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Teklif İste' })).toBeNull());
+    expect(within(panel()).getByLabelText('A1 miktar')).toHaveValue('4');
+
+    // The full view asks for one too, addressed to no one until a supplier is picked.
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Talebi genişlet' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Teklif İste' }))[0]!);
+    dialog = await screen.findByRole('dialog', { name: 'Teklif İste' });
+    expect(within(dialog).getByLabelText('Firma')).toHaveValue('');
+    expect(within(dialog).getByLabelText('A1 miktar')).toHaveValue('4');
+  }, 15_000);
+
   it('a sized plate line goes on the talep in whole sheets', async () => {
     renderPage();
     await tick('SAC 10 mm');

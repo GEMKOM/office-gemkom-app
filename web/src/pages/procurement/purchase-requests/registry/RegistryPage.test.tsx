@@ -183,6 +183,28 @@ describe('RegistryPage', () => {
     expect(notify.success).toHaveBeenCalledWith('Talep başarıyla iptal edildi');
   });
 
+  it('Teklif İste turns the request into an RFQ form', async () => {
+    const base = vi.mocked(authedFetch).getMockImplementation()!;
+    vi.mocked(authedFetch).mockImplementation((url, init) =>
+      new URL(String(url)).pathname === '/procurement/purchase-requests/1/'
+        ? json({
+            ...DETAIL,
+            needed_date: '2027-01-15',
+            request_items: [{ id: 11, quantity: '12.5', item: { code: 'B1', name: 'Boru', unit: 'm' }, specifications: 'Ø48' }],
+          })
+        : base(url, init),
+    );
+    renderPage('/procurement/purchase-requests/registry/?talep=SAT-1');
+    const details = await screen.findByRole('dialog', { name: 'Talep Detayları - SAT-1' });
+    fireEvent.click(within(details).getByRole('button', { name: 'Teklif İste' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Teklif İste' });
+    expect((within(dialog).getByLabelText('Teklif isteme no') as HTMLInputElement).value).toMatch(/^TI-SAT-1-\d{6}$/);
+    expect(within(dialog).getByLabelText('İstenen teslim')).toHaveValue('2027-01-15');
+    expect(within(dialog).getByLabelText('B1 teklife dahil')).toBeChecked();
+    expect(within(dialog).getByLabelText('B1 miktar')).toHaveValue('12,5');
+    expect(within(dialog).getByLabelText('B1 teknik özellik')).toHaveValue('Ø48');
+  });
+
   it('revises from the row after confirming', async () => {
     renderPage();
     const row = (await screen.findByText('Konveyör')).closest('tr')!;

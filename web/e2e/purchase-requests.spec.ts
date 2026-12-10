@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import type { Page } from '@playwright/test';
+import * as XLSX from 'xlsx';
 import { expect, mockBackend, paginated, seedSession, test } from './fixtures';
 
 // The three purchase-request pages (React since this port). Contracts:
@@ -7,6 +10,7 @@ import { expect, mockBackend, paginated, seedSession, test } from './fixtures';
 //   POST /procurement/purchase-requests/<id>/approve/                            Onayla
 //   POST /procurement/purchase-requests/ + <id>/submit/                          create → Gönder
 //   GET  /users/me/table-preferences/ · PUT <key>/                               column widths per user
+//   (none)                                                                       Teklif İste: Excel / print, in the browser
 
 const ROW = {
   id: 5,
@@ -179,6 +183,117 @@ test('create: builds a request and sends it', async ({ page, consoleErrors }) =>
   expect(body.planning_request_item_ids).toEqual([21]);
   // Sent: the talep is cleared and the panel closes.
   await expect(page.getByRole('complementary', { name: 'Talep Oluştur' })).toHaveCount(0);
+  consoleErrors.expectNone();
+});
+
+/** A talep restored from the browser's autosave copy, once per test. */
+async function seedTalep(page: Page, items: { code: string; name: string; quantity: number }[]) {
+  await page.addInitScript((rows) => {
+    if (sessionStorage.getItem('e2e-seeded')) return;
+    sessionStorage.setItem('e2e-seeded', '1');
+    const supplier = (id: string, name: string) => ({
+      id,
+      name,
+      contact_person: 'e2e Kişi',
+      phone: '',
+      email: 'teklif@example.test',
+      default_currency: 'TRY',
+      default_payment_terms: '3',
+      default_tax_rate: 20,
+    });
+    localStorage.setItem(
+      'purchaseRequestDraft',
+      JSON.stringify({
+        title: 'e2e talep',
+        description: '',
+        priority: 'normal',
+        needed_date: '2026-11-20',
+        items: rows.map((r, i) => ({
+          id: `i${i + 1}`,
+          ...r,
+          job_no: '254-01',
+          unit: 'adet',
+          specs: '',
+          specifications: 'DN100',
+          item_description: '',
+          source_planning_request_item_id: 21 + i,
+        })),
+        planning_request_item_ids: rows.map((_, i) => 21 + i),
+        suppliers: [supplier('s1', 'Acme')],
+        offers: {},
+        itemRecommendations: {},
+        timestamp: new Date().toISOString(),
+      }),
+    );
+  }, items);
+}
+
+test('create: Teklif İste exports the picked lines as the company RFQ, Excel and print', async ({
+  page,
+  consoleErrors,
+}) => {
+  const session = await seedSession(page, { admin: true });
+  await mockBackend(
+    page,
+    {
+      'GET /currency-rates/': { json: { rates: { TRY: 1, EUR: 0.025 } } },
+      'GET /planning/items/available_count/': { json: { count: 0 } },
+      'GET /planning/items/': { json: paginated([]) },
+      'GET /planning/items/procurement_assignees/': { json: [] },
+      'GET /procurement/supplier-suggestions/': { json: { items: [], suppliers: [], total: 0 } },
+      'GET /procurement/payment-terms/': { json: [{ id: 3, name: '30 gün' }] },
+      'PUT /procurement/purchase-request-draft/autosave/': { json: { id: 1 } },
+    },
+    { session },
+  );
+  await seedTalep(page, [
+    { code: 'A1', name: 'e2e Flanş', quantity: 4 },
+    { code: 'A2', name: 'e2e Conta', quantity: 10 },
+  ]);
+  // The print dialog would block a headless run; count the calls instead.
+  await page.addInitScript(() => {
+    window.print = () => {
+      const w = window as unknown as { e2ePrinted?: number };
+      w.e2ePrinted = (w.e2ePrinted ?? 0) + 1;
+    };
+  });
+  await page.goto('/procurement/purchase-requests/create/');
+  const panel = page.getByRole('complementary', { name: 'Talep Oluştur' });
+  await panel.getByRole('button', { name: 'Acme menüsü' }).click();
+  await page.getByRole('menuitem', { name: 'Teklif İste' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Teklif İste' });
+  await expect(dialog.getByLabel('Firma', { exact: true })).toHaveValue('Acme');
+  await expect(dialog.getByLabel('A1 teklife dahil')).toBeChecked();
+  await expect(dialog.getByLabel('A2 teklife dahil')).toBeChecked();
+  await dialog.getByLabel('A2 teklife dahil').uncheck();
+  await dialog.getByLabel('A1 miktar').fill('6');
+
+  const downloading = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Excel İndir' }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toMatch(/^TI-.+ Acme\.xlsx$/);
+  const book = XLSX.read(await readFile(await download.path()));
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[book.SheetNames[0]!]!, { header: 1 });
+  expect(rows[0]).toEqual(['GEMKOM Makina Sanayi ve Ticaret A.Ş.']);
+  expect(rows).toContainEqual(['Firma', 'Acme']);
+  expect(rows.find((r) => r[1] === 'A1')!.slice(0, 7)).toEqual([1, 'A1', 'e2e Flanş', 'DN100', 6, 'adet', '20.11.2026']);
+  expect(JSON.stringify(rows)).not.toContain('e2e Conta');
+  expect(rows).toContainEqual(['6. Ödeme koşulu: 30 gün.']);
+
+  // PDF / Yazdır prints only the form, landscape.
+  await dialog.getByRole('button', { name: 'PDF / Yazdır' }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { e2ePrinted?: number }).e2ePrinted)).toBe(1);
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByText('Teklif İsteme Formu')).toBeVisible();
+  await expect(page.getByText('Firma tarafından doldurulacaktır')).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await page.emulateMedia({ media: 'screen' });
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await expect(page.getByText('Teklif İsteme Formu')).toHaveCount(0);
+  // The talep itself is untouched.
+  await page.keyboard.press('Escape');
+  await expect(panel.getByLabel('A1 miktar')).toHaveValue('4');
   consoleErrors.expectNone();
 });
 

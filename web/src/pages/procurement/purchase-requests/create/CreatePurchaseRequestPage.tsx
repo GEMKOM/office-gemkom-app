@@ -19,6 +19,8 @@ import {
 import { talepLineKeys, type SupplierSuggestion, type TalepLine } from '@/api/procurement/talepLines';
 import { confirm, FaIcon, notify, PageHeader, type CellEdit } from '@/ui';
 import { truncate } from '../shared/columns';
+import { rfqSourceFromTalep } from '../shared/rfq/rfq';
+import { RfqDialog } from '../shared/rfq/RfqDialog';
 import classes from './CreatePurchaseRequest.module.css';
 import { DraftsModal, SaveDraftModal } from './dialogs/DraftDialogs';
 import { MergeModal } from './dialogs/MergeModal';
@@ -76,7 +78,8 @@ type Dialog =
   | { kind: 'supplier'; editing: PrSupplier | null; pick?: number | null }
   | { kind: 'offer'; supplier: PrSupplier }
   | { kind: 'drafts' }
-  | { kind: 'save-draft'; payload: DraftPayload };
+  | { kind: 'save-draft'; payload: DraftPayload }
+  | { kind: 'rfq'; supplierKey: string | null };
 
 /** docked: beside the table; min: a bar at the bottom right; full: the whole screen. */
 type PanelMode = 'docked' | 'min' | 'full';
@@ -542,6 +545,13 @@ export function CreatePurchaseRequestPage() {
     onEditSupplier: (supplier: PrSupplier) => setDialog({ kind: 'supplier', editing: supplier }),
     onDeleteSupplier: (supplier: PrSupplier) => void deleteSupplier(supplier),
     onAddSuggested: (s: SupplierSuggestion) => void addSuggested(s),
+    onRequestQuote: (supplier?: PrSupplier) => {
+      if (!state.items.length) {
+        notify.warning('Teklif istemek için önce talebe kalem ekleyin.');
+        return;
+      }
+      setDialog({ kind: 'rfq', supplierKey: supplier?.id ?? null });
+    },
   };
 
   // Lines that went onto an existing purchase request leave the talep.
@@ -660,6 +670,13 @@ export function CreatePurchaseRequestPage() {
           existing={state.offers[dialog.supplier.id]}
           onClose={() => setDialog(null)}
           onSave={(offers) => update((s) => ({ ...s, offers: { ...s.offers, [dialog.supplier.id]: offers } }))}
+        />
+      ) : null}
+      {dialog?.kind === 'rfq' ? (
+        <RfqDialog
+          source={rfqSourceFromTalep(state)}
+          initialSupplierKey={dialog.supplierKey}
+          onClose={() => setDialog(null)}
         />
       ) : null}
       {dialog?.kind === 'drafts' ? (

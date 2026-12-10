@@ -26,6 +26,8 @@ export interface PurchaseRequestRow {
   priority?: PurchaseRequestPriority | null;
   total_amount_eur?: string | number | null;
   created_at?: string | null;
+  /** İhtiyaç tarihi (YYYY-MM-DD). */
+  needed_date?: string | null;
   item_type?: string | null;
   total_files?: number | null;
   files_count?: number | null;

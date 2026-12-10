@@ -1,0 +1,93 @@
+/* The Teklif İsteme Formu (RFQ): the paper form's item table and the dialog. */
+
+.buyerContact {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--gk-muted);
+}
+
+.row td {
+  height: 30px;
+  vertical-align: top;
+}
+
+.num {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.code,
+.date {
+  font-family: var(--gk-font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.qty {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.name {
+  min-width: 150px;
+}
+
+.specs {
+  min-width: 160px;
+  font-size: 12px;
+  overflow-wrap: break-word;
+}
+
+.lineNote {
+  min-width: 110px;
+  font-size: 12px;
+  overflow-wrap: break-word;
+}
+
+/* On paper the form is set a little smaller, so a short RFQ fits one landscape page. */
+@media print {
+  .paperScale {
+    zoom: 0.8;
+  }
+}
+
+/* The supplier's empty columns: tinted and ruled so they read as boxes to fill. */
+.supplierCol {
+  background: var(--gk-red-050);
+  border-left: 1px solid var(--gk-line);
+  min-width: 80px;
+}
+
+.supplierHead {
+  text-align: center;
+  color: var(--gk-red-700) !important;
+  font-size: 11px;
+}
+
+.terms {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.stampSpace {
+  height: 48px;
+}
+
+/* Dialog: the editable item table. */
+.lines td {
+  vertical-align: top;
+}
+
+.lines tr[data-off] td:not(:first-child) {
+  opacity: 0.45;
+}
+
+.lineCode {
+  font-family: var(--gk-font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+  padding-top: 8px;
+}

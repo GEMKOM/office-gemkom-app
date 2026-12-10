@@ -33,6 +33,8 @@ export interface TalepPanelProps {
   onEditSupplier: (supplier: PrSupplier) => void;
   onDeleteSupplier: (supplier: PrSupplier) => void;
   onAddSuggested: (suggestion: SupplierSuggestion) => void;
+  /** Teklif İste: the RFQ form, addressed to a supplier when one is given. */
+  onRequestQuote?: (supplier?: PrSupplier) => void;
   /** Actions on the talep's planning lines (assign, attach to a PR, files). */
   lineActions?: ReactNode;
 }
@@ -190,9 +192,21 @@ export function TalepPanel(props: TalepPanelProps) {
             <Text className={classes.sectionTitle}>
               <FaIcon icon="fas fa-handshake" /> Tedarikçiler <Badge size="sm" variant="light">{state.suppliers.length}</Badge>
             </Text>
-            <Button size="compact-xs" variant="subtle" leftSection={<FaIcon icon="fas fa-plus" />} onClick={props.onAddSupplier}>
-              Tedarikçi Ekle
-            </Button>
+            <Group gap={2} wrap="nowrap">
+              {props.onRequestQuote ? (
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  leftSection={<FaIcon icon="fas fa-envelope-open-text" />}
+                  onClick={() => props.onRequestQuote?.()}
+                >
+                  Teklif İste
+                </Button>
+              ) : null}
+              <Button size="compact-xs" variant="subtle" leftSection={<FaIcon icon="fas fa-plus" />} onClick={props.onAddSupplier}>
+                Tedarikçi Ekle
+              </Button>
+            </Group>
           </Group>
           {state.suppliers.map((s) => (
             <div key={s.id} className={classes.supplierRow} data-offer={offered(s) || undefined}>
@@ -210,6 +224,11 @@ export function TalepPanel(props: TalepPanelProps) {
                   </ActionIcon>
                 </Menu.Target>
                 <Menu.Dropdown>
+                  {props.onRequestQuote ? (
+                    <Menu.Item leftSection={<i className="fas fa-envelope-open-text" />} onClick={() => props.onRequestQuote?.(s)}>
+                      Teklif İste
+                    </Menu.Item>
+                  ) : null}
                   <Menu.Item leftSection={<i className="fas fa-edit" />} onClick={() => props.onEditSupplier(s)}>
                     Düzenle
                   </Menu.Item>
