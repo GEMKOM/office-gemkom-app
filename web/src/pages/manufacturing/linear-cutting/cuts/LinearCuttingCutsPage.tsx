@@ -248,7 +248,28 @@ export function LinearCuttingCutsPage() {
   const confirmPlan = async () => {
     if (!sessionKey) return;
     if (planFlow) {
-      // A cutting plan: the preview shows what it holds from stock and buys.
+      // Preview POSTs to /confirm/. The backend only treats {preview:true} as
+      // a dry-run when uses_piece_stock is set; otherwise the same POST runs
+      // the legacy confirm (tasks + planning request) with no dialog. An old
+      // unconfirmed session is plan-flow in the UI (!planning_request_created)
+      // but still uses_piece_stock=false until Optimize Et.
+      let fresh = session;
+      if (!fresh?.uses_piece_stock) {
+        setBusy('confirm');
+        try {
+          await queryClient.refetchQueries({ queryKey: lcSessionKeys.detail(sessionKey) });
+          fresh = queryClient.getQueryData<LinearCuttingSession>(lcSessionKeys.detail(sessionKey));
+        } catch (error) {
+          notify.error(error);
+          setBusy(null);
+          return;
+        }
+        setBusy(null);
+      }
+      if (!fresh?.uses_piece_stock) {
+        notify.warning('Önce "Optimize Et" ile planı stoktan hesaplayın.');
+        return;
+      }
       setPlanConfirmOpen(true);
       return;
     }
