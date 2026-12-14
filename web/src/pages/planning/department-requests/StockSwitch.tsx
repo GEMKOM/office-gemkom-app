@@ -190,7 +190,7 @@ function BarPicks({
                     {short ? (
                       <Text span size="xs" c="dimmed">
                         {' '}
-                        · parça için kısa
+                        · {barMetres(pieceMm ?? 0)}&apos;lik parça çıkmaz
                       </Text>
                     ) : null}
                   </Table.Td>
