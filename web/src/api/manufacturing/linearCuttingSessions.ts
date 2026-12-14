@@ -107,6 +107,9 @@ export interface LinearCuttingSession {
   confirmed_at?: string | null;
   handed_out_at?: string | null;
   min_remnant_mm?: number | null;
+  planning_request_number?: string | null;
+  /** The plan's planning request status ('cancelled': confirm again); missing on older backends. */
+  planning_request_status?: string | null;
   [key: string]: unknown;
 }
 

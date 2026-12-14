@@ -601,4 +601,47 @@ describe('cutting plan flow (bars from stock, backend linear_cutting/plans.py)',
       expect(callsTo('POST', '/linear_cutting/sessions/LC-0001/unconfirm/')).toHaveLength(1),
     );
   });
+
+  it('shows a plan whose planning request was cancelled and how to confirm again', async () => {
+    plan({
+      ...PLAN,
+      confirmed_at: '2026-12-10T10:00:00Z',
+      tasks_created: true,
+      planning_request_number: 'GR-0099',
+      planning_request_status: 'cancelled',
+    });
+    const base = extra;
+    extra = (call) => {
+      if (call.method === 'GET' && call.path === '/linear_cutting/sessions/LC-0001/readiness/') {
+        return json({
+          key: 'LC-0001',
+          title: 'Korkuluk',
+          planning_request_number: 'GR-0099',
+          planning_request_status: 'cancelled',
+          request_cancelled: true,
+          confirmed_at: '2026-12-10T10:00:00Z',
+          handed_out_at: null,
+          handed_out_by: null,
+          jobs: ['254-01'],
+          readiness: { ready: false, bars: 3, items: [], request_cancelled: true },
+        });
+      }
+      return base(call);
+    };
+    renderPage();
+    expect(await screen.findByText('Planlama talebi iptal edildi')).toBeInTheDocument();
+    expect(
+      await screen.findByDisplayValue(/LC-0001 — Korkuluk · 2 bar · Talep iptal/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Onaylandı')).not.toBeInTheDocument();
+    expect(screen.queryByText('Boylar bekleniyor')).not.toBeInTheDocument();
+    const link = screen.getByRole('link', { name: /Planlama Talebi GR-0099/ });
+    expect(link).toHaveAttribute(
+      'href',
+      '/planning/department-requests?tab=planning&pr_request_number=GR-0099&talep=GR-0099',
+    );
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(screen.getByText(/yeniden onaylamak için/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Onayı Geri Al' })).toBeEnabled();
+  });
 });

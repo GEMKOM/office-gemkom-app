@@ -65,6 +65,15 @@ export function shareSizeParts(
   return piecesParts(Math.round(count), size, qty, unit);
 }
 
+/**
+ * A cutting plan's bar line buys whole bars: its pieces read "3 boy × 6 m", not
+ * "3 adet × 6 m" (planning lines with linear_session).
+ */
+export function wholeBarParts(parts: SizeParts | null): SizeParts | null {
+  if (!parts) return parts;
+  return { ...parts, pieces: parts.pieces.replace(/^(\d+) adet ×/, '$1 boy ×') };
+}
+
 /** The parts as one line, for Excel and CSV: "3 adet × 0,05 m (toplam 0,15 m · 2,3 kg)". */
 export function sizePartsText(parts: SizeParts | null | undefined): string {
   if (!parts) return '';

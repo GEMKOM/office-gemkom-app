@@ -120,3 +120,30 @@ it('shows a short name as is, without a hover', async () => {
   fireEvent.mouseEnter(shown);
   expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
 });
+
+it('shows a cutting plan line as whole bars with its plan and parts, without the note icon', async () => {
+  const plan: PlanningRequestItem = {
+    ...BAR,
+    id: 3,
+    item_code: '0005 0040 0000',
+    item_name: 'KARE PROFİL 40x40x3',
+    item_description: '3 boy 6 m (kesim planı LC-0028)',
+    specifications: 'P1 1100.00mm ×10, P2 700.00mm ×4',
+    quantity: '18.000',
+    quantity_to_purchase: '18.000',
+    piece_length_mm: '6000.00',
+    piece_quantity: '6.000',
+    size_parts: { pieces: '3 adet × 6 m', total: 'toplam 18 m · 269 kg' },
+    linear_session: 'LC-0028',
+  };
+  renderWithProviders(
+    <PlanningRequestDetailModal request={request([plan])} loading={false} onClose={() => {}} />,
+  );
+  const name = await screen.findByTestId('item-name');
+  const link = within(name).getByRole('link', { name: 'Kesim planı LC-0028' });
+  expect(link).toHaveAttribute('href', '/planning/linear-cutting/cuts/?session=LC-0028');
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(name).toHaveTextContent('P1 1100 mm ×10 · P2 700 mm ×4');
+  expect(document.querySelector('.fa-comment-dots')).toBeNull();
+  expect(cell(rows()[0]!, 5)).toHaveTextContent('3 boy × 6 mtoplam 18 m · 269 kg');
+});
