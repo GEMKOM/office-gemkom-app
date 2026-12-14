@@ -1,8 +1,10 @@
 import { Button, Menu, Text, UnstyledButton } from '@mantine/core';
 import { departmentLabel } from '@/api/human_resources/organization';
+import { cutPartsText } from '@/api/manufacturing/cuttingPlans';
 import { downloadLinearSessionPdf } from '@/api/manufacturing/linearCuttingSessions';
 import type { ProcurementAssignee, TalepLine } from '@/api/procurement/talepLines';
 import { formatDate, formatDateTime, formatQuantity } from '@/lib/format';
+import { wholeBarParts } from '@/lib/sizeParts';
 import {
   SizedQuantity,
   SizeNote,
@@ -15,6 +17,10 @@ import { truncate } from '../../shared/columns';
 import { PRIORITY_LABELS } from './linesFilters';
 import { daysWaiting, maxQty, remainingParts, toBuyParts } from './lineQuantities';
 import classes from './TalepLines.module.css';
+
+/** A cutting plan's line buys whole bars: "3 boy × 6 m". */
+const asBought = (row: TalepLine, parts: ReturnType<typeof toBuyParts>) =>
+  row.linear_session ? wholeBarParts(parts) : parts;
 
 const PRIORITY_COLORS: Record<string, StatusFamily> = {
   normal: 'grey',
@@ -198,7 +204,7 @@ export function lineColumns(handlers: LineColumnHandlers): DataTableColumn<Talep
       header: 'Kalan',
       sortable: true,
       render: (row) => {
-        const parts = remainingParts(row);
+        const parts = asBought(row, remainingParts(row));
         return parts ? (
           <SizedQuantity sizeParts={parts} />
         ) : (
@@ -284,7 +290,7 @@ export function lineColumns(handlers: LineColumnHandlers): DataTableColumn<Talep
       hideBelow: 1800,
       render: (row) => (
         <SizedQuantity
-          sizeParts={toBuyParts(row)}
+          sizeParts={asBought(row, toBuyParts(row))}
           quantity={row.quantity_to_purchase || 0}
           unit={row.item_unit || 'adet'}
         />
@@ -294,7 +300,11 @@ export function lineColumns(handlers: LineColumnHandlers): DataTableColumn<Talep
       key: 'specifications',
       header: 'Teknik Özellikler',
       hideBelow: 1900,
-      render: (row) => (row.specifications ? truncate(row.specifications, 50) : ''),
+      render: (row) => {
+        // A cutting plan's line: the parts its bars are cut into, read cleanly.
+        const specs = row.linear_session ? cutPartsText(row.specifications) : row.specifications;
+        return specs ? truncate(specs, 50) : '';
+      },
     },
     {
       key: 'files_count',

@@ -51,15 +51,20 @@ export interface PlanReadinessItem {
 }
 
 export interface PlanReadiness {
+  /** False also when the plan's planning request was cancelled. */
   ready: boolean;
   bars: number;
   items: PlanReadinessItem[];
+  request_cancelled?: boolean;
 }
 
 export interface PlanRow {
   key: string;
   title: string;
   planning_request_number: string | null;
+  /** The planning request's status ('cancelled': its bars won't be bought); missing on older backends. */
+  planning_request_status?: string | null;
+  request_cancelled?: boolean;
   confirmed_at: string | null;
   handed_out_at: string | null;
   handed_out_by: string | null;
@@ -73,6 +78,39 @@ export const cuttingPlanKeys = {
   queue: (done: boolean) => ['cuttingPlans', 'queue', done] as const,
   settings: () => ['cuttingPlans', 'settings'] as const,
 };
+
+/** The Lineer Kesim page with this plan open. */
+export function cuttingPlanHref(key: string) {
+  return `/planning/linear-cutting/cuts/?session=${encodeURIComponent(key)}`;
+}
+
+/**
+ * Departman Talepleri → Planlama Talepleri, filtered to this request with its details open
+ * (`talep` opens the modal, `pr_request_number` filters the list behind it).
+ */
+export function planningRequestHref(requestNumber: string) {
+  const n = encodeURIComponent(requestNumber);
+  return `/planning/department-requests?tab=planning&pr_request_number=${n}&talep=${n}`;
+}
+
+/**
+ * The parts a plan's bar line is cut into, as its specifications hold them
+ * ("P1 1100.00mm ×10, P2 700.00mm ×4"), read cleanly: "P1 1100 mm ×10 · P2 700 mm ×4".
+ */
+export function cutPartsText(specifications: string | null | undefined) {
+  const text = (specifications || '').trim();
+  if (!text) return '';
+  return text
+    .split(/,\s+/)
+    .map((part) =>
+      part.replace(
+        /(\d+(?:\.\d+)?)\s*mm\b/g,
+        (_m, mm: string) =>
+          `${Number(mm).toLocaleString('tr-TR', { useGrouping: false, maximumFractionDigits: 1 })} mm`,
+      ),
+    )
+    .join(' · ');
+}
 
 const sessionPath = (key: string) => `/linear_cutting/sessions/${encodeURIComponent(key)}/`;
 

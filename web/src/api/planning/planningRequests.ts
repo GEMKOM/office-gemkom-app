@@ -62,6 +62,8 @@ export interface PlanningRequestItem {
   stock_switch?: StockSwitchState | null;
   /** Stock given to the line so far, newest first. */
   stock_fills?: StockFill[] | null;
+  /** The Lineer Kesim cutting plan (its key) that made the line: whole bars; missing on older backends. */
+  linear_session?: string | null;
   [key: string]: unknown;
 }
 

@@ -20,6 +20,7 @@ import {
   cuttingPlanReadinessQueryOptions,
   cuttingSettingsQueryOptions,
   patchCuttingSettings,
+  planningRequestHref,
   previewCuttingPlan,
   unconfirmCuttingPlan,
   type PlanConfirmResult,
@@ -304,6 +305,12 @@ export function PlanStatus({
   const [busy, setBusy] = useState(false);
   const row = readiness.data;
   const handedOutAt = row?.handed_out_at || session.handed_out_at;
+  const requestNumber = row?.planning_request_number ?? session.planning_request_number ?? null;
+  // Its planning request was cancelled: the new bars won't be bought, the warehouse can't hand
+  // it out; undo the confirm and confirm again (a new request).
+  const cancelled = row
+    ? Boolean(row.request_cancelled)
+    : session.planning_request_status === 'cancelled';
 
   const undo = async () => {
     const ok = await confirm({
@@ -339,20 +346,37 @@ export function PlanStatus({
     <Stack gap="xs" mt="sm">
       <Group justify="space-between">
         <Group gap="xs">
-          <Badge
-            color="green"
-            variant="light"
-            tt="none"
-            leftSection={<FaIcon icon="fas fa-check-circle" />}
-          >
-            Onaylandı
-          </Badge>
-          {row?.planning_request_number ? (
-            <Badge variant="light" tt="none">
-              Planlama Talebi {row.planning_request_number}
+          {cancelled ? (
+            <Badge color="red" variant="light" tt="none" leftSection={<FaIcon icon="fas fa-ban" />}>
+              Planlama talebi iptal edildi
+            </Badge>
+          ) : (
+            <Badge
+              color="green"
+              variant="light"
+              tt="none"
+              leftSection={<FaIcon icon="fas fa-check-circle" />}
+            >
+              Onaylandı
+            </Badge>
+          )}
+          {requestNumber ? (
+            <Badge
+              component="a"
+              href={planningRequestHref(requestNumber)}
+              target="_blank"
+              rel="noopener"
+              title="Planlama talebini yeni sekmede aç"
+              color={cancelled ? 'red' : undefined}
+              variant="light"
+              tt="none"
+              style={{ cursor: 'pointer' }}
+              rightSection={<FaIcon icon="fas fa-external-link-alt" />}
+            >
+              Planlama Talebi {requestNumber}
             </Badge>
           ) : null}
-          {row?.readiness ? (
+          {cancelled ? null : row?.readiness ? (
             row.readiness.ready ? (
               <Badge color="teal" variant="light" tt="none">
                 Boylar depoda · çıkış yapılabilir
@@ -375,15 +399,24 @@ export function PlanStatus({
           Onayı Geri Al
         </Button>
       </Group>
-      {readiness.isPending ? (
+      {cancelled ? (
+        <Alert color="orange" icon={<FaIcon icon="fas fa-exclamation-triangle" />}>
+          Planın planlama talebi{requestNumber ? ` (${requestNumber})` : ''} iptal edildi: yeni
+          boylar satın alınmayacak ve depo bu planın çıkışını yapamaz; stoktan ayrılan boylar
+          serbest bırakıldı. Planı düzenleyip yeniden onaylamak için <b>Onayı Geri Al</b>&apos;a
+          basın; yeni onay yeni bir planlama talebi açar.
+        </Alert>
+      ) : readiness.isPending ? (
         <Loader size="xs" />
       ) : row?.readiness ? (
         <ReadinessTable readiness={row.readiness} />
       ) : null}
-      <Text size="xs" c="dimmed">
-        Depo, boylar geldikten sonra Depo → Kesim Planı Çıkışı&apos;ndan planı imalata verir; o anda
-        plan kesilmiş sayılır.
-      </Text>
+      {cancelled ? null : (
+        <Text size="xs" c="dimmed">
+          Depo, boylar geldikten sonra Depo → Kesim Planı Çıkışı&apos;ndan planı imalata verir; o
+          anda plan kesilmiş sayılır.
+        </Text>
+      )}
     </Stack>
   );
 }

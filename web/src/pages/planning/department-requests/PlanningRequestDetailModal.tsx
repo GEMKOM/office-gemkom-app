@@ -1,7 +1,19 @@
-import { Badge, Box, Button, Group, Stack, Table, Text, TextInput, Tooltip } from '@mantine/core';
+import {
+  Anchor,
+  Badge,
+  Box,
+  Button,
+  Group,
+  Stack,
+  Table,
+  Text,
+  TextInput,
+  Tooltip,
+} from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { cutPartsText, cuttingPlanHref } from '@/api/manufacturing/cuttingPlans';
 import {
   markReadyForProcurement,
   planningRequestKeys,
@@ -11,7 +23,7 @@ import {
 } from '@/api/planning/planningRequests';
 import type { SizeParts } from '@/api/types';
 import { clip, formatQuantity } from '@/lib/format';
-import { shareSizeParts } from '@/lib/sizeParts';
+import { shareSizeParts, wholeBarParts } from '@/lib/sizeParts';
 import {
   DetailModal,
   errorMessage,
@@ -58,6 +70,7 @@ export const ITEM_NAME_LIMIT = 40;
  * screen. A note icon marks a line that has either.
  */
 function ItemNameCell({ item }: { item: PlanningRequestItem }) {
+  if (item.linear_session) return <CuttingPlanNameCell item={item} plan={item.linear_session} />;
   const name = (item.item_name || '').trim();
   const description = (item.item_description || '').trim();
   const specs = (item.specifications || '').trim();
@@ -88,6 +101,37 @@ function ItemNameCell({ item }: { item: PlanningRequestItem }) {
         ) : null}
       </Box>
     </Tooltip>
+  );
+}
+
+/**
+ * A line a Lineer Kesim cutting plan made (whole bars): under the name, a link to the plan and
+ * the parts its bars are cut into, instead of the note icon.
+ */
+function CuttingPlanNameCell({ item, plan }: { item: PlanningRequestItem; plan: string }) {
+  const name = (item.item_name || item.item_description || '').trim();
+  const parts = cutPartsText(item.specifications);
+  return (
+    <Box data-testid="item-name">
+      <Tooltip label={name} disabled={name.length <= ITEM_NAME_LIMIT} maw={360} withArrow>
+        <Box component="span" style={{ whiteSpace: 'nowrap' }}>
+          {name ? clip(name, ITEM_NAME_LIMIT) : '-'}
+        </Box>
+      </Tooltip>
+      <Text size="xs" c="dimmed">
+        <Anchor
+          href={cuttingPlanHref(plan)}
+          target="_blank"
+          rel="noopener"
+          size="xs"
+          title="Kesim planını yeni sekmede aç"
+          style={{ whiteSpace: 'nowrap' }}
+        >
+          Kesim planı {plan}
+        </Anchor>
+        {parts ? ` · ${parts}` : null}
+      </Text>
+    </Box>
   );
 }
 
@@ -170,14 +214,20 @@ function ItemsTable({
             const files = item.files?.length ?? 0;
             // A plate / boy line: each share in pieces first ("3 adet × 0,05 m").
             const unit = item.item_unit || 'adet';
-            const fromStock = shareSizeParts(item, item.quantity_from_inventory, {
-              lineQuantity: item.quantity,
-              unit,
-            });
-            const toBuy = shareSizeParts(item, item.quantity_to_purchase, {
-              lineQuantity: item.quantity,
-              unit,
-            });
+            // A cutting plan's line buys whole bars: "3 boy × 6 m".
+            const bars = item.linear_session ? wholeBarParts : (parts: SizeParts | null) => parts;
+            const fromStock = bars(
+              shareSizeParts(item, item.quantity_from_inventory, {
+                lineQuantity: item.quantity,
+                unit,
+              }),
+            );
+            const toBuy = bars(
+              shareSizeParts(item, item.quantity_to_purchase, {
+                lineQuantity: item.quantity,
+                unit,
+              }),
+            );
             return (
               <Table.Tr key={item.id ?? index}>
                 <Table.Td c="dimmed">{index + 1}</Table.Td>

@@ -75,7 +75,9 @@ function sessionLabel(s: LinearCuttingSession) {
     ? s.handed_out_at
       ? 'Çıkış yapıldı'
       : s.confirmed_at
-        ? 'Onaylı'
+        ? s.planning_request_status === 'cancelled'
+          ? 'Talep iptal'
+          : 'Onaylı'
         : 'Taslak'
     : s.stock_entry_complete
       ? 'Stok: Tamam'
