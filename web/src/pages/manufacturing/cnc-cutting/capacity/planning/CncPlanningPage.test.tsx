@@ -80,6 +80,9 @@ beforeAll(() => {
 afterAll(() => restoreLayout());
 
 beforeEach(() => {
+  // The plan opens on the current month: freeze the clock in the fixtures' week.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(T0);
   saveStatus = 200;
   planTasks = TASKS;
   backend = mockBackend((url, method) => {
@@ -98,7 +101,10 @@ beforeEach(() => {
   vi.spyOn(notify, 'error');
   vi.spyOn(notify, 'info');
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 function renderPage(route = '/planning/cnc-cutting/capacity/?machine=3') {
   return renderWithProviders(

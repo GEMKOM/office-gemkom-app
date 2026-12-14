@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { apiFetch, type QueryParams } from '../client';
-import { toPaginated } from '../types';
+import { toPaginated, type SizeParts } from '../types';
 
 // Port of apis/planning/planningRequests.js and the release_inventory call of
 // apis/planning/planningRequestItems.js, the parts the planning
@@ -50,11 +50,38 @@ export interface PlanningRequestItem {
   piece_length_mm?: string | null;
   piece_count?: number | null;
   size_label?: string | null;
+  /** One piece in the card's unit, when the line's quantity is its pieces (null otherwise). */
+  piece_quantity?: string | null;
   /** Plate / bar lines: the size as one text ("1500×6000 mm × 2 adet · 1.413 kg"); '' otherwise. */
   size_summary?: string | null;
+  /** The same size, pieces first (two lines); null without a size, missing on older backends. */
+  size_parts?: SizeParts | null;
   files?: PlanningRequestFile[];
   purchase_request_info?: PurchaseRequestInfo[] | null;
+  /** Stoktan Karşıla: whether planning can move the line from procurement to stock now. */
+  stock_switch?: StockSwitchState | null;
+  /** Stock given to the line so far, newest first. */
+  stock_fills?: StockFill[] | null;
   [key: string]: unknown;
+}
+
+export interface StockSwitchState {
+  allowed: boolean;
+  /** Why the button is off ('' when allowed). */
+  reason: string;
+  /** 'boy': the form picks Hammadde bars instead of a quantity (missing on older backends). */
+  kind?: 'boy' | 'normal';
+  /** What is still left to cover on the line, in the card's unit. */
+  max_quantity: string;
+  /** The card's free stock (Hammadde); for a bar card what its free bars come to. */
+  hammadde_quantity: string;
+}
+
+export interface StockFill {
+  quantity: string;
+  by: string | null;
+  at: string;
+  note: string;
 }
 
 export interface PlanningRequest {
@@ -138,6 +165,8 @@ export interface PlanningRequestInput {
   check_inventory?: boolean;
   items?: PlanningRequestItemInput[];
   files?: PlanningRequestFileInput[];
+  /** Sending a draft (Taslak): the backend deletes it with the create. */
+  draft_id?: number;
 }
 
 const keys = {
@@ -202,7 +231,7 @@ export function planningRequestQueryOptions(id: number | string) {
 }
 
 /** `files[i].file` / `files[i].asset_id` / `.description` / `.attach_to` (JSON), as legacy sends them. */
-function appendFiles(form: FormData, files: PlanningRequestFileInput[]) {
+export function appendFiles(form: FormData, files: PlanningRequestFileInput[]) {
   files.forEach((file, index) => {
     if (!file.file && !file.asset_id) {
       throw new Error(`File at index ${index} must have either 'file' or 'asset_id'`);
@@ -237,6 +266,7 @@ export function createPlanningRequest(input: PlanningRequestInput): Promise<Plan
     form.append('request_number', input.request_number);
   }
   append('check_inventory', input.check_inventory);
+  append('draft_id', input.draft_id);
   if (input.items && input.items.length > 0) form.append('items', JSON.stringify(input.items));
   if (input.files && input.files.length > 0) appendFiles(form, input.files);
   return apiFetch<PlanningRequest>(BASE, { method: 'POST', body: form });
@@ -282,6 +312,22 @@ export function markReadyForProcurement(id: number, erpCode: string) {
     method: 'POST',
     body: { erp_code: code, request_number: code },
   });
+}
+
+/**
+ * Stoktan Karşıla: a line that went to procurement is given from Hammadde
+ * instead (the same stock movement as a find at Depo › Stok Kontrolü). Without
+ * a quantity the backend covers all that is left. A bar line sends the
+ * Hammadde bars picked (`pieces`) instead; they move to the line's job.
+ */
+export function fillPlanningItemFromStock(
+  itemId: number,
+  body: { quantity?: string; note?: string; pieces?: { piece: number; quantity: number }[] },
+) {
+  return apiFetch<{ detail?: string; item?: PlanningRequestItem }>(
+    `/planning/items/${itemId}/fill_from_stock/`,
+    { method: 'POST', body },
+  );
 }
 
 /** Port of releasePlanningRequestItemInventory: gives the line's stock back. */

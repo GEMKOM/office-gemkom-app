@@ -234,3 +234,73 @@ describe('DataTable hideBelow and the Sütunlar menu', () => {
     expect(screen.queryByRole('button', { name: /sütununu yukarı taşı/ })).not.toBeInTheDocument();
   });
 });
+
+describe('DataTable column resizing', () => {
+  const columns: DataTableColumn<Part>[] = [
+    { key: 'name', header: 'Ad' },
+    { key: 'note', header: 'Not' },
+    { key: 'weight', header: 'Ağırlık' },
+  ];
+
+  const handle = (label: string) =>
+    document.querySelector<HTMLElement>(`[data-resize-handle="${label}"]`)!;
+  const header = (name: string) => screen.getByRole('columnheader', { name });
+
+  function drag(label: string, by: number) {
+    const el = handle(label);
+    fireEvent.pointerDown(el, { button: 0, clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(el, { clientX: 100 + by, pointerId: 1 });
+    fireEvent.pointerUp(el, { clientX: 100 + by, pointerId: 1 });
+  }
+
+  // jsdom lays nothing out: a header measures 0 px, so a drag starts at the
+  // narrowest width, 40 px.
+  beforeEach(() => viewport(1920));
+
+  it('every table can drag a column to a width, even without a columnsKey', () => {
+    renderWithProviders(<DataTable data={parts} columns={columns} getRowId={getRowId} />);
+    drag('Not', 180);
+    expect(header('Not')).toHaveStyle({ width: '220px', minWidth: '220px', maxWidth: '220px' });
+    // Longer text ends in "…" inside the narrower cell.
+    expect(screen.getByText('Sertleştirme sonrası taşlama yapılacak').closest('div')).toHaveStyle({
+      maxWidth: '204px',
+    });
+    // Double-click goes back to the column's own width.
+    fireEvent.doubleClick(handle('Not'));
+    expect(header('Not').style.maxWidth).toBe('');
+  });
+
+  it('remembers widths under columnsKey and keeps them through other changes', async () => {
+    const { unmount } = renderWithProviders(
+      <DataTable data={parts} columns={columns} getRowId={getRowId} columnsKey="test-parts" />,
+    );
+    drag('Ağırlık', 50);
+    expect(header('Ağırlık')).toHaveStyle({ width: '90px' });
+    fireEvent.click(screen.getByRole('button', { name: 'Sütunlar' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ağırlık sütununu yukarı taşı' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ad' }));
+    expect(headers()).toEqual(['Ağırlık', 'Not']);
+    expect(header('Ağırlık')).toHaveStyle({ width: '90px' });
+    unmount();
+
+    renderWithProviders(
+      <DataTable data={parts} columns={columns} getRowId={getRowId} columnsKey="test-parts" />,
+    );
+    expect(headers()).toEqual(['Ağırlık', 'Not']);
+    expect(header('Ağırlık')).toHaveStyle({ width: '90px' });
+    // Varsayılana dön clears widths too.
+    fireEvent.click(screen.getByRole('button', { name: 'Sütunlar (1 gizli)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Varsayılana dön' }));
+    expect(headers()).toEqual(['Ad', 'Not', 'Ağırlık']);
+    expect(header('Ağırlık').style.width).toBe('');
+  });
+
+  it('a click without moving changes nothing', () => {
+    renderWithProviders(
+      <DataTable data={parts} columns={columns} getRowId={getRowId} columnsKey="test-parts" />,
+    );
+    drag('Ad', 0);
+    expect(header('Ad').style.width).toBe('');
+    expect(localStorage.getItem('gk.tableLayouts.anon')).toBeNull();
+  });
+});

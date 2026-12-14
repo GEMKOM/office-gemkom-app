@@ -9,7 +9,7 @@ import {
   type PolicyInput,
 } from '@/api/it/approvalPolicies';
 import { FormModal, ModalSection, notify } from '@/ui';
-import { PURCHASE_REQUEST } from './approvalsMeta';
+import { isPurchaseSubject } from './approvalsMeta';
 
 const REQUIRED = 'Bu alan gereklidir';
 
@@ -18,6 +18,8 @@ export const policySchema = z.object({
   name: z.string().refine((v) => v.trim() !== '', 'Ad gereklidir.'),
   min_amount_eur: z.string(),
   max_amount_eur: z.string(),
+  max_amount_try: z.string(),
+  stage_deadline_workdays: z.string(),
   selection_priority: z.string(),
   is_active: z.boolean(),
 });
@@ -29,9 +31,11 @@ const asText = (value: unknown) => (value === null || value === undefined ? '' :
 /** Port of the payload openPolicyModal's save callback built. */
 export function policyPayload(values: PolicyFormValues): PolicyInput {
   const subjectType = values.subject_type.trim();
-  const purchase = subjectType === PURCHASE_REQUEST;
+  const purchase = isPurchaseSubject(subjectType);
   const min = values.min_amount_eur.trim();
   const max = values.max_amount_eur.trim();
+  const maxTry = values.max_amount_try.trim();
+  const days = Number.parseInt(values.stage_deadline_workdays, 10);
   return {
     name: values.name.trim(),
     subject_type: subjectType || null,
@@ -39,6 +43,8 @@ export function policyPayload(values: PolicyFormValues): PolicyInput {
     selection_priority: Number.parseInt(values.selection_priority, 10) || 100,
     min_amount_eur: purchase && min !== '' ? Number(min) : null,
     max_amount_eur: purchase && max !== '' ? Number(max) : null,
+    max_amount_try: purchase && maxTry !== '' ? Number(maxTry) : null,
+    stage_deadline_workdays: purchase && days > 0 ? days : null,
   };
 }
 
@@ -57,6 +63,8 @@ export function PolicyFormModal({ policy, onClose }: PolicyFormModalProps) {
       name: policy?.name || '',
       min_amount_eur: asText(policy?.min_amount_eur),
       max_amount_eur: asText(policy?.max_amount_eur),
+      max_amount_try: asText(policy?.max_amount_try),
+      stage_deadline_workdays: asText(policy?.stage_deadline_workdays),
       selection_priority: asText(policy?.selection_priority ?? 100),
       is_active: policy?.is_active !== false,
     },
@@ -66,7 +74,7 @@ export function PolicyFormModal({ policy, onClose }: PolicyFormModalProps) {
   const options = (subjectTypes.data ?? [])
     .map((x) => ({ value: asText(x.value), label: asText(x.label) }))
     .filter((x) => x.value && x.label);
-  const showBounds = form.values.subject_type === PURCHASE_REQUEST;
+  const showBounds = isPurchaseSubject(form.values.subject_type);
 
   const submit = async (values: PolicyFormValues) => {
     try {
@@ -104,9 +112,11 @@ export function PolicyFormModal({ policy, onClose }: PolicyFormModalProps) {
               onChange={(value) => {
                 form.setFieldValue('subject_type', value ?? '');
                 // Bounds belong to purchase requests only; legacy emptied them on switch.
-                if (value !== PURCHASE_REQUEST) {
+                if (!isPurchaseSubject(value)) {
                   form.setFieldValue('min_amount_eur', '');
                   form.setFieldValue('max_amount_eur', '');
+                  form.setFieldValue('max_amount_try', '');
+                  form.setFieldValue('stage_deadline_workdays', '');
                 }
               }}
             />
@@ -132,6 +142,26 @@ export function PolicyFormModal({ policy, onClose }: PolicyFormModalProps) {
                   min={0}
                   step={0.01}
                   {...form.getInputProps('max_amount_eur')}
+                />
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, sm: 6 }}>
+                <TextInput
+                  label="Maks. Tutar (₺)"
+                  type="number"
+                  min={0}
+                  step={0.01}
+                  description="Tüm teklifler TL ise € sınırı yerine bu kullanılır."
+                  {...form.getInputProps('max_amount_try')}
+                />
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, sm: 6 }}>
+                <TextInput
+                  label="Aşama Süresi (iş günü)"
+                  type="number"
+                  min={1}
+                  step={1}
+                  description="Her aşama bu kadar iş gününde karar vermeli; boş = süre yok."
+                  {...form.getInputProps('stage_deadline_workdays')}
                 />
               </Grid.Col>
             </>

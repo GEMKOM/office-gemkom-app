@@ -39,6 +39,12 @@ const TREE = {
   ],
 };
 
+// A freshly converted tree: the parent has no tasks yet either, so it is the
+// job the right side opens on.
+const FRESH_TREE = {
+  job_orders: TREE.job_orders.map((job) => (job.job_no === '900' ? { ...job, tasks: [] } : job)),
+};
+
 const TEMPLATE = {
   id: 2,
   name: 'Standart Üretim Akışı',
@@ -62,15 +68,17 @@ const TEMPLATE = {
 type Handler = (path: string, options: ApiFetchOptions) => unknown;
 let bulkPlan: Handler;
 let treeFails = false;
+let tree: typeof TREE = TREE;
 
 beforeEach(() => {
   treeFails = false;
+  tree = TREE;
   bulkPlan = () => ({ message: '3 görev oluşturuldu' });
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (path: string, options: ApiFetchOptions = {}) => {
     if (path === '/projects/job-orders/900/task-planner/') {
       if (treeFails) throw new ApiError(500, {}, 'HTTP 500');
-      return TREE;
+      return tree;
     }
     if (path === '/projects/department-tasks/department_choices/') {
       return [
@@ -325,4 +333,103 @@ it('filters and searches the job list', async () => {
   expect(document.querySelectorAll('[role="listitem"]')).toHaveLength(1);
   fireEvent.change(screen.getByPlaceholderText('İş emri no veya başlık ara'), { target: { value: 'yok' } });
   expect(screen.getByText('Filtreye uyan iş emri yok.')).toBeInTheDocument();
+});
+
+const bulkBar = () => document.querySelector('aside')!;
+const sentJobs = () => (bulkPlanCalls()[0]![1]!.body as { plans: { job_order: string }[] }).plans.map((p) => p.job_order);
+
+async function addDetailTemplate() {
+  fireEvent.change(within(detail()).getByLabelText('Şablon'), { target: { value: '2' } });
+  fireEvent.click(within(detail()).getByRole('button', { name: 'Şablonu ekle' }));
+  await waitFor(() => expect(planRows()).toHaveLength(3));
+}
+
+it('ticking children on a fresh tree opens a ticked child, not the parent', async () => {
+  tree = FRESH_TREE;
+  const { onClose } = renderPlanner();
+  await loaded();
+  // Nothing picked yet: the parent is open.
+  expect(jobRow('900')).toHaveAttribute('aria-current', 'true');
+
+  fireEvent.click(within(jobRow('900-01')).getByLabelText('900-01 seç'));
+  fireEvent.click(within(jobRow('900-02')).getByLabelText('900-02 seç'));
+  // The first tick took the right side along; the next ones leave it there.
+  expect(jobRow('900-01')).toHaveAttribute('aria-current', 'true');
+  expect(detail().querySelector('[data-tp-not-ticked]')).toBeNull();
+
+  await addDetailTemplate();
+  expect(within(jobRow('900-01')).getByText('+3')).toBeInTheDocument();
+  expect(within(jobRow('900')).queryByText('+3')).not.toBeInTheDocument();
+  fireEvent.click(within(detail()).getByRole('button', { name: 'Seçililere kopyala (1)' }));
+  expect(screen.getByText(/görev eklenecek: 900-01, 900-02/).textContent).toBe(
+    '2 iş emrine toplam 6 görev eklenecek: 900-01, 900-02',
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet (6)' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(sentJobs()).toEqual(['900-01', '900-02']);
+});
+
+it('asks before saving rows on a job that is not ticked', async () => {
+  tree = FRESH_TREE;
+  const { onClose } = renderPlanner();
+  await loaded();
+  // The parent opened on purpose and used as the source list.
+  fireEvent.click(jobRow('900'));
+  await addDetailTemplate();
+  fireEvent.click(within(jobRow('900-01')).getByLabelText('900-01 seç'));
+  fireEvent.click(within(jobRow('900-02')).getByLabelText('900-02 seç'));
+  expect(jobRow('900')).toHaveAttribute('aria-current', 'true');
+  expect(detail().querySelector('[data-tp-not-ticked]')).toHaveTextContent(
+    'Bu iş emri seçili değil: buraya eklenen görevler yalnızca 900 için kaydedilir.',
+  );
+  fireEvent.click(within(detail()).getByRole('button', { name: 'Seçililere kopyala (2)' }));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet (9)' }));
+  const prompt = await screen.findByText(/Seçili olmayan iş emirlerine de görev eklenecek/);
+  expect(prompt).toHaveTextContent('Seçili olmayan iş emirlerine de görev eklenecek: 900 (3 görev).');
+  expect(bulkPlanCalls()).toHaveLength(0);
+
+  // Vazgeç keeps everything as it was.
+  fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(screen.queryByText(/Seçili olmayan iş emirlerine/)).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet (9)' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Yalnızca seçililere kaydet' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(sentJobs()).toEqual(['900-01', '900-02']);
+});
+
+it('"Hepsini kaydet" keeps the rows on the job that is not ticked', async () => {
+  tree = FRESH_TREE;
+  const { onClose } = renderPlanner();
+  await loaded();
+  // The template went to the parent the modal opened on; ticking afterwards
+  // leaves the right side there, and Kaydet asks.
+  await addDetailTemplate();
+  fireEvent.click(within(jobRow('900-01')).getByLabelText('900-01 seç'));
+  expect(jobRow('900')).toHaveAttribute('aria-current', 'true');
+  expect(detail().querySelector('[data-tp-not-ticked]')).not.toBeNull();
+  fireEvent.click(within(detail()).getByRole('button', { name: 'Seçililere kopyala (1)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet (6)' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Hepsini kaydet' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(sentJobs()).toEqual(['900', '900-01']);
+});
+
+it('a ticked parent gets its tasks without a question', async () => {
+  tree = FRESH_TREE;
+  const { onClose } = renderPlanner();
+  await loaded();
+  fireEvent.click(within(jobRow('900')).getByLabelText('900 seç'));
+  fireEvent.click(within(jobRow('900-01')).getByLabelText('900-01 seç'));
+  fireEvent.change(within(bulkBar()).getByLabelText('Şablon'), { target: { value: '2' } });
+  fireEvent.click(within(bulkBar()).getByRole('button', { name: /Seçililere uygula/ }));
+  await waitFor(() => expect(within(jobRow('900-01')).getByText('+3')).toBeInTheDocument());
+  expect(within(jobRow('900')).getByText('+3')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet (6)' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(screen.queryByText(/Seçili olmayan iş emirlerine/)).not.toBeInTheDocument();
+  expect(sentJobs()).toEqual(['900', '900-01']);
 });

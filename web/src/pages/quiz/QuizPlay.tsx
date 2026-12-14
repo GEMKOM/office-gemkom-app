@@ -1,6 +1,6 @@
 import { Button, TextInput } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import {
   answerQuiz,
   nextQuizQuestion,
@@ -123,8 +123,11 @@ export function QuizPlay({ today }: { today: QuizToday }) {
     [question, locked, run],
   );
 
-  // 1–4 or A–D answers a choice question from the keyboard.
-  useEffect(() => {
+  // 1–4 or A–D answers a choice question from the keyboard. A layout effect,
+  // so the listener is on in the same commit that shows the question: a
+  // passive effect runs some time after the paint, and a key pressed in
+  // between (or fired by a test as soon as the question is on screen) was lost.
+  useLayoutEffect(() => {
     if (!question || question.kind !== 'choice') return undefined;
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;

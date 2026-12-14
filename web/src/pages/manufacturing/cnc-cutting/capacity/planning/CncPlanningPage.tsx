@@ -195,6 +195,7 @@ function cncSections(task: CncTask): DetailSection[] {
       icon: 'fas fa-puzzle-piece',
       content: (
         <DataTable
+          columnsKey="cnc-planning-task-parts"
           data={task.parts ?? []}
           columns={partColumns}
           getRowId={(p, i) => String(p.id ?? i)}
@@ -570,6 +571,7 @@ export function CncPlanningPage() {
             >
               <Stack gap="md">
                 <DataTable
+                  columnsKey="cnc-planning-planned"
                   title="Planlanmış Görevler"
                   icon="fas fa-tasks"
                   data={machineId ? planned : EMPTY}
@@ -587,6 +589,7 @@ export function CncPlanningPage() {
                 />
                 {showUnplanned ? (
                   <DataTable
+                    columnsKey="cnc-planning-unplanned"
                     title="Planlanmamış Görevler"
                     icon="fas fa-exclamation-triangle"
                     data={machineId ? unplanned : EMPTY}

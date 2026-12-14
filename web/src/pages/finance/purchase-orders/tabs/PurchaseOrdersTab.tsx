@@ -5,6 +5,7 @@ import {
   deletePurchaseOrder,
   purchaseOrderKeys,
   purchaseOrdersQueryOptions,
+  purchaseOrderSuppliersQueryOptions,
   type PaymentSchedule,
   type PurchaseOrder,
   type PurchaseOrdersParams,
@@ -22,11 +23,12 @@ import {
   useUrlFilters,
   type DataTableColumn,
   type FilterConfig,
+  type FilterOption,
   type RowAction,
 } from '@/ui';
 import { FinanceHeader } from '../FinanceOperationsPage';
 import classes from '../FinanceOperations.module.css';
-import { CurrencyBadge, money, parseMoney } from '../shared';
+import { CURRENCY_OPTIONS, CurrencyBadge, money, parseMoney } from '../shared';
 import { exportPurchaseOrders } from '../po/exportOrders';
 import { MarkPaidModal } from '../po/MarkPaidModal';
 import {
@@ -39,24 +41,84 @@ import { PurchaseOrderDetailModal } from '../po/PurchaseOrderDetailModal';
 
 // `order` is the deep link from notification e-mails, Neo and the payment
 // lists (?order=<id>): it opens the order's details.
-const URL_DEFAULTS = {
+const FILTER_DEFAULTS = {
+  q: '',
+  supplier: '',
+  job_no: '',
   status: 'awaiting_payment',
+  created: { start: '', end: '' },
+  currency: '',
+  amount_min: '',
+  amount_max: '',
+};
+const URL_DEFAULTS = {
+  ...FILTER_DEFAULTS,
   page: '1',
   page_size: '20',
   ordering: '',
   order: '',
 };
 
-const filterConfig: FilterConfig<'status'>[] = [
-  {
-    type: 'select',
-    key: 'status',
-    label: 'Durum',
-    placeholder: 'Tümü',
-    searchable: false,
-    options: ORDER_STATUS_OPTIONS,
-  },
-];
+type FilterKey = keyof typeof FILTER_DEFAULTS;
+
+function filterConfig(supplierOptions: FilterOption[]): FilterConfig<FilterKey>[] {
+  return [
+    {
+      type: 'text',
+      key: 'q',
+      label: 'Arama',
+      placeholder: 'Sipariş no, tedarikçi, talep no, malzeme, iş emri…',
+    },
+    {
+      type: 'select',
+      key: 'supplier',
+      label: 'Tedarikçi',
+      placeholder: 'Tümü',
+      searchable: true,
+      options: supplierOptions,
+    },
+    {
+      type: 'text',
+      key: 'job_no',
+      label: 'İş Emri',
+      placeholder: 'İş emri no',
+      suggestions: 'jobOrders',
+    },
+    {
+      type: 'select',
+      key: 'status',
+      label: 'Durum',
+      placeholder: 'Tümü',
+      searchable: false,
+      options: ORDER_STATUS_OPTIONS,
+    },
+    { type: 'dateRange', key: 'created', label: 'Sipariş Tarihi' },
+    {
+      type: 'select',
+      key: 'currency',
+      label: 'Para Birimi',
+      placeholder: 'Tümü',
+      searchable: false,
+      options: CURRENCY_OPTIONS,
+    },
+    { type: 'text', key: 'amount_min', label: 'En Az Tutar', inputType: 'number' },
+    { type: 'text', key: 'amount_max', label: 'En Çok Tutar', inputType: 'number' },
+  ];
+}
+
+/** A typed amount as the API wants it ("1.500,50" → "1500.50"); undefined when not a number. */
+function amountParam(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const normalized = trimmed.includes(',') ? trimmed.replace(/\./g, '').replace(',', '.') : trimmed;
+  return Number.isFinite(Number(normalized)) ? normalized : undefined;
+}
+
+/** The jobs of a row: the first three, then "+N". */
+function jobSummary(jobs: string[] | undefined): string {
+  if (!jobs?.length) return '-';
+  return jobs.length > 3 ? `${jobs.slice(0, 3).join(', ')} +${jobs.length - 3}` : jobs.join(', ');
+}
 
 const EMPTY: PurchaseOrder[] = [];
 
@@ -75,13 +137,35 @@ export function PurchaseOrdersTab() {
   const sort = fromOrdering(values.ordering);
   const ordering = toOrdering(sort.sortBy, sort.sortDir);
 
-  const params: PurchaseOrdersParams = {
+  // Everything but paging: the list and Dışa Aktar ask the same.
+  const filterParams: Omit<PurchaseOrdersParams, 'page' | 'page_size'> = {
+    q: values.q.trim() || undefined,
+    supplier: values.supplier || undefined,
+    job_no: values.job_no.trim() || undefined,
     status: values.status || undefined,
+    created_after: values.created.start || undefined,
+    created_before: values.created.end || undefined,
+    currency: values.currency || undefined,
+    amount_min: amountParam(values.amount_min),
+    amount_max: amountParam(values.amount_max),
     ordering: ordering || undefined,
-    page,
-    page_size: pageSize,
   };
+  const params: PurchaseOrdersParams = { ...filterParams, page, page_size: pageSize };
   const list = useQuery(purchaseOrdersQueryOptions(params));
+  const suppliers = useQuery(purchaseOrderSuppliersQueryOptions());
+  const filters = useMemo(
+    () =>
+      filterConfig(
+        (suppliers.data ?? []).map((s) => ({
+          value: String(s.id),
+          label: `${s.name} (${s.count})`,
+        })),
+      ),
+    [suppliers.data],
+  );
+  const filtered = (Object.keys(FILTER_DEFAULTS) as FilterKey[]).some(
+    (key) => JSON.stringify(values[key]) !== JSON.stringify(FILTER_DEFAULTS[key]),
+  );
   const rows = list.data?.results ?? EMPTY;
 
   useEffect(() => {
@@ -139,7 +223,40 @@ export function PurchaseOrdersTab() {
   const columns = useMemo<DataTableColumn<PurchaseOrder>[]>(
     () => [
       { key: 'id', header: 'Sipariş No', sortable: true, render: (o) => <strong>{o.id}</strong> },
-      { key: 'supplier_name', header: 'Tedarikçi', render: (o) => o.supplier_name || '-' },
+      {
+        key: 'supplier_name',
+        header: 'Tedarikçi',
+        sortable: true,
+        sortKey: 'supplier__name',
+        render: (o) => o.supplier_name || '-',
+      },
+      {
+        key: 'purchase_request_number',
+        header: 'Talep',
+        maxWidth: 'clamp(160px, 16vw, 280px)',
+        cellTitle: (o) =>
+          [o.purchase_request_number, o.purchase_request_title].filter(Boolean).join(' — '),
+        render: (o) =>
+          o.purchase_request_number ? (
+            <span className={classes.nowrap}>
+              {o.purchase_request_number}
+              {o.purchase_request_title ? (
+                <Text span c="dimmed" size="xs">
+                  {' '}
+                  {o.purchase_request_title}
+                </Text>
+              ) : null}
+            </span>
+          ) : (
+            '-'
+          ),
+      },
+      {
+        key: 'job_nos',
+        header: 'İş Emri',
+        cellTitle: (o) => (o.job_nos ?? []).join(', '),
+        render: (o) => <span className={classes.nowrap}>{jobSummary(o.job_nos)}</span>,
+      },
       { key: 'status', header: 'Durum', render: (o) => <OrderStatusBadge order={o} /> },
       {
         key: 'total_amount',
@@ -157,6 +274,7 @@ export function PurchaseOrdersTab() {
       {
         key: 'currency',
         header: 'Para Birimi',
+        sortable: true,
         render: (o) => <CurrencyBadge currency={o.currency || 'TRY'} />,
       },
       {
@@ -184,10 +302,7 @@ export function PurchaseOrdersTab() {
   const runExport = async () => {
     setExporting(true);
     try {
-      const count = await exportPurchaseOrders({
-        status: params.status,
-        ordering: params.ordering,
-      });
+      const count = await exportPurchaseOrders(filterParams);
       if (count === 0) notify.warning('Dışa aktarılacak sipariş bulunamadı.');
     } catch (error) {
       console.error('Error exporting purchase orders:', error);
@@ -218,14 +333,24 @@ export function PurchaseOrdersTab() {
         filters={
           <FilterBar
             inline
-            filters={filterConfig}
-            values={{ status: values.status }}
+            filters={filters}
+            values={{
+              q: values.q,
+              supplier: values.supplier,
+              job_no: values.job_no,
+              status: values.status,
+              created: values.created,
+              currency: values.currency,
+              amount_min: values.amount_min,
+              amount_max: values.amount_max,
+            }}
             onApply={(next) => apply({ ...next, page: '1' })}
             onClear={() => reset()}
           />
         }
         data={rows}
         columns={columns}
+        columnsKey="finance-purchase-orders"
         getRowId={(o) => String(o.id)}
         loading={list.isFetching}
         sort={{
@@ -245,7 +370,10 @@ export function PurchaseOrdersTab() {
         extraData={isAdmin}
         emptyMessage={
           <Text c="dimmed">
-            <FaIcon icon="fas fa-inbox" /> Henüz satın alma siparişi bulunmamaktadır.
+            <FaIcon icon="fas fa-inbox" />{' '}
+            {filtered
+              ? 'Filtrelere uyan sipariş bulunamadı.'
+              : 'Henüz satın alma siparişi bulunmamaktadır.'}
           </Text>
         }
         onRefresh={() => void list.refetch()}

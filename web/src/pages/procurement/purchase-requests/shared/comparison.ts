@@ -3,7 +3,8 @@ import type {
   PurchaseRequestDetail,
   RequestFile,
 } from '@/api/procurement/purchaseRequests';
-import { formatNumber } from '@/lib/format';
+import type { SizeParts } from '@/api/types';
+import { formatNumber, formatQuantity } from '@/lib/format';
 
 // Pure model of components/comparison-table (and the pages' Mali Özet). The
 // legacy table keyed offers and recommendations by item position; here they
@@ -27,6 +28,8 @@ export interface ComparisonItem {
   files?: RequestFile[];
   /** Plate / bar lines: the pieces, as one text ("1500×6000 mm × 2 adet · 1.413 kg"). */
   size?: string | null;
+  /** The same pieces first ("2 adet × 1500×6000 mm" / "toplam 1.413 kg"); shown under Miktar. */
+  sizeParts?: SizeParts | null;
 }
 
 export interface ComparisonSupplier {
@@ -97,11 +100,6 @@ export function supplierTotals(
   return { originalTotal, unitPriceTotal };
 }
 
-const trNumber = new Intl.NumberFormat('tr-TR', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
 export interface ComparisonSummary {
   itemCount: number;
   totalQuantity: string;
@@ -123,7 +121,7 @@ export function comparisonSummary(
   }
   const totalQuantity =
     byUnit.size > 0
-      ? [...byUnit].map(([unit, qty]) => `${trNumber.format(qty)} ${unit}`).join(', ')
+      ? [...byUnit].map(([unit, qty]) => `${formatQuantity(qty)} ${unit}`).join(', ')
       : '-';
   const recommended = new Set(Object.values(recommendations).filter(Boolean));
   let totalAmountEUR = 0;
@@ -207,6 +205,7 @@ export function comparisonFromRequest(request: PurchaseRequestDetail): Compariso
         : '-',
     files: ri.files || [],
     size: ri.size_summary || null,
+    sizeParts: ri.size_parts ?? null,
   }));
   const suppliers: ComparisonSupplier[] = (request.offers ?? []).map((offer) => ({
     id: String(offer.supplier.id),

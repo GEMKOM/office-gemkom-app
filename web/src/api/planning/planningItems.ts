@@ -7,7 +7,7 @@ import {
   type ApiFetchOptions,
   type QueryParams,
 } from '../client';
-import { toPaginated, type Paginated } from '../types';
+import { toPaginated, type Paginated, type SizeParts } from '../types';
 
 // GET /planning/items/ and its actions, for Planlama Kalemleri, Kritik
 // Malzemeler and Malzeme Takibi: the list, consumed / critical / delivered.
@@ -83,6 +83,8 @@ export interface PlanningItem {
   size_label?: string | null;
   /** Plate / bar lines: the size as one text ("1500×6000 mm × 2 adet · 1.413 kg"); '' otherwise. */
   size_summary?: string | null;
+  /** The same size, pieces first (two lines); null without a size, missing on older backends. */
+  size_parts?: SizeParts | null;
   /** One piece in the card's unit (a PR buys whole sheets / bars of a sized line). */
   piece_quantity?: string | null;
   /** Talep Edilen Sac (fields=simple, sized plate lines): sheets through Mal kabul / free to cut. */
@@ -105,7 +107,35 @@ export interface PlanningItem {
   request_priority_label?: string | null;
   /** Only with include_procurement=true. */
   procurement?: PlanningItemProcurement | null;
+  /** The planning request's state and who asked (Departman Talepleri's line view). */
+  request_status?: string | null;
+  request_status_label?: string | null;
+  request_created_at?: string | null;
+  department_request_number?: string | null;
+  /** The department request's requestor; null without a department request. */
+  requestor_name?: string | null;
+  created_by_name?: string | null;
+  /** Department code: the department request's, else the creator's position. */
+  department?: string | null;
+  /** The card's family (ItemCategory). */
+  item_category_code?: string | null;
+  item_category_name?: string | null;
+  /** One status per line (planning.line_status); list only. */
+  line_status?: PlanningLineStatus | null;
+  line_status_label?: string | null;
 }
+
+/** planning.line_status.LINE_STATUS_CHOICES keys. */
+export type PlanningLineStatus =
+  | 'cancelled'
+  | 'stock_check'
+  | 'erp'
+  | 'from_stock'
+  | 'received'
+  | 'partially_received'
+  | 'ordered'
+  | 'in_pr'
+  | 'to_buy';
 
 /** Query params of GET /planning/items/; unset ones ('' / undefined) are left out. */
 export type PlanningItemsParams = QueryParams & {
@@ -132,6 +162,31 @@ export type PlanningItemsParams = QueryParams & {
   include_procurement?: boolean;
   has_po?: string;
   request_priority?: string;
+  needed_date_after?: string;
+  needed_date_before?: string;
+  /** Line view filters (gemkom-backend#225). */
+  department_request_number?: string;
+  /** Family codes, comma list. */
+  item_category?: string;
+  item_category_id?: string;
+  requestor?: string;
+  created_by?: string;
+  department?: string;
+  /** Comma list of PlanningLineStatus. */
+  line_status?: string;
+  request_created_after?: string;
+  request_created_before?: string;
+  ready_after?: string;
+  ready_before?: string;
+  delivered_after?: string;
+  delivered_before?: string;
+  quantity_to_purchase_min?: string;
+  quantity_to_purchase_max?: string;
+  conversion?: string;
+  purchase_request_number?: string;
+  has_pr?: string;
+  po?: string;
+  supplier?: string;
   ordering?: string;
   page?: number;
   page_size?: number;

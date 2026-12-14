@@ -93,7 +93,7 @@ describe('comparison model', () => {
   it('summarizes quantities per unit and the recommended EUR total', () => {
     const data = comparisonFromRequest(REQUEST);
     const s = comparisonSummary(data.items, data.suppliers, data.offers, { '11': '1' }, RATES);
-    expect(s).toEqual({ itemCount: 2, totalQuantity: '10,00 adet, 2,00 kg', recommendedSupplierCount: 1, totalAmountEUR: 25 });
+    expect(s).toEqual({ itemCount: 2, totalQuantity: '10 adet, 2 kg', recommendedSupplierCount: 1, totalAmountEUR: 25 });
   });
 });
 
@@ -117,5 +117,29 @@ describe('the size of plate / bar lines', () => {
     const rows = comparisonRows(data, [], null, false);
     expect(rows[0]!.slice(0, 2)).toEqual(['Malzeme', 'Ölçü']);
     expect(rows[1]!.slice(0, 2)).toEqual(['10 mm SAC', '1500×6000 mm × 2 adet · 1.413 kg']);
+  });
+
+  it('reads pieces first when the line sends size_parts', async () => {
+    const { comparisonFromRequest } = await import('./comparison');
+    const { comparisonRows } = await import('./comparisonExport');
+    const data = comparisonFromRequest({
+      id: 1,
+      request_items: [
+        {
+          id: 5,
+          quantity: '1413.00',
+          item: { code: '0100', name: '10 mm SAC', unit: 'kg' },
+          size_summary: '1500×6000 mm × 2 adet · 1.413 kg',
+          size_parts: { pieces: '2 adet × 1500×6000 mm', total: 'toplam 1.413 kg' },
+        },
+      ],
+      offers: [],
+    } as never);
+    expect(data.items[0]!.sizeParts).toEqual({
+      pieces: '2 adet × 1500×6000 mm',
+      total: 'toplam 1.413 kg',
+    });
+    const rows = comparisonRows(data, [], null, false);
+    expect(rows[1]!.slice(0, 2)).toEqual(['10 mm SAC', '2 adet × 1500×6000 mm (toplam 1.413 kg)']);
   });
 });

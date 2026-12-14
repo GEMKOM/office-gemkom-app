@@ -38,3 +38,15 @@ export function toPaginated<T>(data: unknown): Paginated<T> {
   const results = extractResults<T>(data);
   return { count: results.length, next: null, previous: null, results };
 }
+
+/**
+ * A plate / bar line's size in two parts, pieces first (backend planning.sizes.size_parts):
+ * bar `{pieces: '3 adet × 0,05 m', total: 'toplam 0,15 m · 2,3 kg'}`, plate
+ * `{pieces: '2 adet × 1500×6000 mm', total: 'toplam 1.413 kg'}`, a share that isn't whole
+ * pieces `{pieces: '0,05 m boy', total: 'toplam 0,125 metre'}`. null for lines without a size;
+ * missing until the backend sends it.
+ */
+export interface SizeParts {
+  pieces: string;
+  total: string;
+}

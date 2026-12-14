@@ -114,6 +114,7 @@ function taskSections(task: CncTask, runningSince: number | null): DetailSection
       icon: 'fas fa-puzzle-piece',
       content: (
         <DataTable
+          columnsKey="cnc-dashboard-task-parts"
           data={task.parts ?? []}
           columns={partColumns}
           getRowId={(p, i) => String(p.id ?? i)}
@@ -269,6 +270,7 @@ export function CncDashboardPage() {
       <DashboardGrid
         timers={
           <DataTable
+            columnsKey="cnc-dashboard-timers"
             title="Aktif Zamanlayıcılar"
             icon="fas fa-clock"
             data={timers}
@@ -283,6 +285,7 @@ export function CncDashboardPage() {
         }
         machines={
           <DataTable
+            columnsKey="cnc-dashboard-machines"
             title="Makine Durumları"
             icon="fas fa-industry"
             data={machines}

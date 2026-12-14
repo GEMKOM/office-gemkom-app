@@ -195,6 +195,7 @@ export function StaffDetailModal({ userId, period, onClose }: StaffDetailModalPr
           </Tabs.List>
           <Tabs.Panel value="faults" pt="sm">
             <DataTable
+              columnsKey="maintenance-staff-faults"
               data={data.resolved_faults}
               columns={faultColumns}
               getRowId={(row) => String(row.id)}
@@ -203,6 +204,7 @@ export function StaffDetailModal({ userId, period, onClose }: StaffDetailModalPr
           </Tabs.Panel>
           <Tabs.Panel value="timers" pt="sm">
             <DataTable
+              columnsKey="maintenance-staff-timers"
               data={data.timers}
               columns={timerColumns}
               getRowId={(row) => String(row.id)}

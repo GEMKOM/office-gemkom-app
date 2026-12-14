@@ -19,14 +19,23 @@ export function normalizeAccountingRows(payload: unknown): AccountingExportRow[]
   return [];
 }
 
-/** GET /subcontracting/statements/accounting-export/?year=&month= */
-export function accountingExportQueryOptions(year: number, month: number) {
+/**
+ * GET /subcontracting/statements/accounting-export/?year=&month=
+ *
+ * `distribute`: the month's paint cost as one row per job (by painted weight)
+ * instead of a single DEPO1 row — what Hakediş ve Boya Düşüşleri asks for.
+ */
+export function accountingExportQueryOptions(
+  year: number,
+  month: number,
+  { distribute = false }: { distribute?: boolean } = {},
+) {
   return queryOptions({
-    queryKey: ['subcontractingStatements', 'accountingExport', year, month] as const,
+    queryKey: ['subcontractingStatements', 'accountingExport', year, month, distribute] as const,
     queryFn: async ({ signal }) =>
       normalizeAccountingRows(
         await apiFetch<unknown>('/subcontracting/statements/accounting-export/', {
-          params: { year, month },
+          params: distribute ? { year, month, distribute: 'true' } : { year, month },
           signal,
         }),
       ),

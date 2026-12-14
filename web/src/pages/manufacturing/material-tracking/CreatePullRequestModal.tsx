@@ -11,7 +11,7 @@ import {
 import { subcontractorsQueryOptions } from '@/api/subcontracting/subcontractors';
 import type { MaterialPiece } from '@/api/warehouse/pieces';
 import { weldingTeamsQueryOptions } from '@/api/welding/teams';
-import { barMetres } from '@/lib/format';
+import { barMetres, round3 } from '@/lib/format';
 import { FormModal, ModalSection, notify } from '@/ui';
 import uiClasses from '@/ui/ui.module.css';
 import { fmtQty } from './deliveryState';
@@ -51,7 +51,7 @@ export function pickedText(
     mm += lot ? Number(lot.length_mm) * n : 0;
   }
   if (!bars) return 'Boy seçilmedi';
-  return `${bars} boy · ${fmtQty(Math.round(mm / 10) / 100)} m`;
+  return `${bars} boy · ${fmtQty(round3(mm / 1000))} m`;
 }
 
 /** What is typed for a group: the bars picked over its lots ('' for none). */
@@ -339,10 +339,10 @@ export function CreatePullRequestModal({
               <NumberInput
                 id={`pull-qty-${row.key}`}
                 aria-label={`Miktar: ${row.item_code}`}
-                min={0.01}
+                min={0.001}
                 max={row.available || undefined}
-                step={0.01}
-                decimalScale={2}
+                step={0.001}
+                decimalScale={3}
                 clampBehavior="none"
                 hideControls
                 rightSection={

@@ -3,10 +3,22 @@ import { ModalsProvider } from '@mantine/modals';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
+import { saveBlob } from '@/ui/files';
+import type { WorkBook } from 'xlsx';
 import { StockCheckPage } from './StockCheckPage';
 
 vi.mock('@/auth/authService', () => ({ authedFetch: vi.fn() }));
 vi.mock('@/lib/backend', () => ({ backendBase: 'https://api.test' }));
+vi.mock('@/ui/files', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/files')>()),
+  saveBlob: vi.fn(),
+}));
+
+const writeFile = vi.fn<(book: WorkBook, name: string) => void>();
+vi.mock('xlsx', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('xlsx')>();
+  return { ...actual, writeFile: (book: WorkBook, name: string) => writeFile(book, name) };
+});
 
 const fetchMock = vi.mocked(authedFetch);
 
@@ -70,6 +82,9 @@ const REQUEST = {
       job_no: '304-01',
       quantity: '10.00',
       quantity_from_inventory: '0.00',
+      piece_length_mm: '5000.00',
+      piece_count: 2,
+      size_parts: { pieces: '2 adet × 5 m', total: 'toplam 10 m · 480 kg' },
     },
   ],
 };
@@ -167,9 +182,9 @@ it('shows Hammadde per line, fills what is in stock and finishes the check', asy
   renderPage('/warehouse/stock-check?request=41');
   const dialog = await screen.findByRole('dialog', { name: /Stok Kontrolü · GS-10380/ });
   await waitFor(() =>
-    expect(within(dialog).getByTestId('hammadde-1')).toHaveTextContent('12,00 adet'),
+    expect(within(dialog).getByTestId('hammadde-1')).toHaveTextContent('12 adet'),
   );
-  expect(within(dialog).getByTestId('hammadde-2')).toHaveTextContent('50,00 adet');
+  expect(within(dialog).getByTestId('hammadde-2')).toHaveTextContent('50 adet');
   // Plate lines are stocked as pieces: not filled from stock here.
   expect(within(dialog).getByText('Sac stoktan karşılanmaz')).toBeInTheDocument();
 
@@ -182,7 +197,7 @@ it('shows Hammadde per line, fills what is in stock and finishes the check', asy
   expect(lots.url.searchParams.get('warehouse')).toBe('HAMMADDE');
   fireEvent.change(within(dialog).getByLabelText('Boy 4 6 m'), { target: { value: '2' } });
   expect(within(dialog).getByTestId('bars-total-4')).toHaveTextContent(
-    '= 10,00 metre (talebin tamamı)',
+    '= 10 metre (talebin tamamı)',
   );
 
   // Fill takes what Hammadde has, never more than requested.
@@ -204,12 +219,12 @@ it('shows Hammadde per line, fills what is in stock and finishes the check', asy
   )!;
   expect(post.body).toEqual({
     items: [
-      { planning_request_item_id: 1, quantity_found: '12.00' },
-      { planning_request_item_id: 2, quantity_found: '6.00' },
-      { planning_request_item_id: 3, quantity_found: '0.00' },
+      { planning_request_item_id: 1, quantity_found: '12.000' },
+      { planning_request_item_id: 2, quantity_found: '6.000' },
+      { planning_request_item_id: 3, quantity_found: '0.000' },
       {
         planning_request_item_id: 4,
-        quantity_found: '0.00',
+        quantity_found: '0.000',
         pieces: [{ piece: 50, quantity: 2 }],
       },
     ],
@@ -258,9 +273,74 @@ it('books bars found on the rack into Hammadde (Kontrol) and picks what the line
   )!;
   expect(post.body.items[3]).toEqual({
     planning_request_item_id: 4,
-    quantity_found: '0.00',
+    quantity_found: '0.000',
     pieces: [{ piece: 60, quantity: 2 }],
   });
+});
+
+it("exports the request's lines as the planning request window does (CSV)", async () => {
+  renderPage('/warehouse/stock-check?request=41');
+  const dialog = await screen.findByRole('dialog', { name: /Stok Kontrolü · GS-10380/ });
+  fireEvent.click(await within(dialog).findByRole('button', { name: 'CSV Dışa Aktar' }));
+  expect(vi.mocked(saveBlob)).toHaveBeenCalledTimes(1);
+  const [blob, name] = vi.mocked(saveBlob).mock.calls[0]!;
+  expect(name).toMatch(/^planlama_talebi_urunleri_.*\.csv$/);
+  const text = await (blob as Blob).text();
+  expect(text.split('\n')).toHaveLength(REQUEST.items.length);
+  expect(text).toContain(';30.11.2026;');
+});
+
+it('exports the check as Excel with the Hammadde figures and what was found', async () => {
+  writeFile.mockReset();
+  renderPage('/warehouse/stock-check?request=41');
+  const dialog = await screen.findByRole('dialog', { name: /Stok Kontrolü · GS-10380/ });
+  await waitFor(() =>
+    expect(within(dialog).getByTestId('hammadde-1')).toHaveTextContent('12 adet'),
+  );
+  fireEvent.change(within(dialog).getByLabelText('Bulunan 2'), { target: { value: '6,5' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Excel' }));
+  await waitFor(() => expect(writeFile).toHaveBeenCalledTimes(1));
+  const [book, name] = writeFile.mock.calls[0]!;
+  expect(name).toBe('stok-kontrolu_GS-10380.xlsx');
+  const ws = book.Sheets['Stok Kontrolü']!;
+  expect(ws['B1']?.v).toBe('GS-10380');
+  expect(ws['B3']?.v).toBe('304-01');
+  expect(ws['B6']?.v).toBe('Acil');
+  // Rows 10–13 are the lines: pieces in E, Talep in F, Hammadde in H, Stoktan Bulunan in I.
+  expect([ws['B10']?.v, ws['E10']?.v, ws['F10']?.v, ws['H10']?.v]).toEqual(['BOLT', '', 20, 12]);
+  expect([ws['B11']?.v, ws['H11']?.v, ws['I11']?.v]).toEqual(['NUT', 50, 6.5]);
+  expect(ws['H12']?.v).toBe('');
+  expect(ws['J12']?.v).toBe('Sac stoktan karşılanmaz');
+  // A bar line: its pieces first, next to the total in the card's unit.
+  expect([ws['E13']?.v, ws['F13']?.v]).toEqual(['2 adet × 5 m (toplam 10 m · 480 kg)', 10]);
+  expect(ws['J13']?.v).toBe('Boy seçilmedi');
+});
+
+it('shows a bar line requested pieces first, other lines as before', async () => {
+  renderPage('/warehouse/stock-check?request=41');
+  const dialog = await screen.findByRole('dialog', { name: /Stok Kontrolü · GS-10380/ });
+  const bar = await within(dialog).findByTestId('talep-4');
+  expect(within(bar).getByTestId('sized-quantity')).toHaveTextContent(
+    '2 adet × 5 mtoplam 10 m · 480 kg',
+  );
+  expect(bar).not.toHaveTextContent('10 metre');
+  expect(within(dialog).getByTestId('talep-1')).toHaveTextContent('20 adet');
+  expect(within(within(dialog).getByTestId('talep-1')).queryByTestId('sized-quantity')).toBeNull();
+});
+
+it('prints the check as a GEMKOM form (Yazdır / PDF)', async () => {
+  const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
+  renderPage('/warehouse/stock-check?request=41');
+  const dialog = await screen.findByRole('dialog', { name: /Stok Kontrolü · GS-10380/ });
+  await waitFor(() =>
+    expect(within(dialog).getByTestId('hammadde-1')).toHaveTextContent('12 adet'),
+  );
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Yazdır / PDF' }));
+  await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
+  expect(document.body).toHaveTextContent('GEMKOM · Stok Kontrolü GS-10380');
+  expect(document.body).toHaveTextContent('CIVATA M12x40');
+  // The bar line's Talep is printed pieces first.
+  expect(document.body).toHaveTextContent('2 adet × 5 m');
 });
 
 it('refuses more than requested', async () => {

@@ -11,7 +11,7 @@ import type {
   GridLink,
   GridTarget,
   GridTooltip,
-} from './grid/PlanningGrid';
+} from '@/features/plan-grid/PlanningGrid';
 import { EDITABLE_STATUS_OPTIONS, STATUS_META } from './model/constants';
 import { fmtDate, fmtDuration, fmtKg, round2, todayStr } from './model/format';
 import type { SheetRow } from './model/rowTypes';

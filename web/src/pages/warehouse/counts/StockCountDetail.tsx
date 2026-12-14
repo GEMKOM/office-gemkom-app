@@ -1,186 +1,70 @@
 import {
-  ActionIcon,
+  Alert,
+  Badge,
   Button,
-  Checkbox,
   Group,
-  NumberInput,
   Paper,
-  Select,
-  SimpleGrid,
+  Progress,
   Stack,
+  Tabs,
   Text,
-  TextInput,
   Tooltip,
 } from '@mantine/core';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
-import {
-  cardFromSearch,
-  itemCategoriesQueryOptions,
-  itemKeys,
-  searchStockCards,
-} from '@/api/procurement/items';
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import {
   cancelStockCount,
   countErrorMessage,
+  fetchAllCountLines,
   postStockCount,
-  prefillStockCount,
-  removeStockCountLines,
-  setStockCountLines,
-  stockCountLinesQueryOptions,
   stockCountQueryOptions,
+  submitStockCount,
   useCountMutation,
-  type PrefillInput,
-  type StockCountLine,
+  type StockCount,
 } from '@/api/warehouse/counts';
-import { hasPerm, isAdmin } from '@/auth/authService';
-import { formatDate, formatNumber, toNumber } from '@/lib/format';
+import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import {
   confirm,
-  DataTable,
   FaIcon,
-  FormModal,
   notify,
   PageHeader,
-  SelectRemote,
+  PaperPrintCopy,
   StatusBadge,
-  type DataTableColumn,
+  usePaperPrint,
 } from '@/ui';
-import { STATUS_COLOR } from './StockCountsPage';
+import { CountCardLines } from './CountCardLines';
+import { CountJobs } from './CountJobs';
+import { CountLocations } from './CountLocations';
+import { CountPieceLines } from './CountPieceLines';
+import { CountReview } from './CountReview';
+import { countSheetRows, exportCountExcel, type CountSheetRow } from './countSheet';
+import { CountSheetReport } from './CountSheetReport';
+import { CountSheets, SHEET_PARAM } from './CountSheets';
+import {
+  canWriteCounts,
+  countMode,
+  PARTIAL_TEXT,
+  scopeText,
+  STATUS_COLOR,
+  ZERO_UNCOUNTED_TEXT,
+} from './countShared';
 
-const PAGE_SIZE = 50;
-const EMPTY: StockCountLine[] = [];
-
-/** Who may change counts (the backend checks the same: access_warehouse, staff, superuser). */
-export function canWriteCounts(): boolean {
-  return isAdmin() || hasPerm('access_warehouse');
-}
-
-function Qty({ value }: { value: string | number | null | undefined }) {
-  const n = toNumber(value);
-  if (n === null) return <>-</>;
+/** Who did what so far: created, handed in, posted. */
+function CountTrail({ count }: { count: StockCount }) {
+  const steps = [
+    { label: 'Oluşturan', name: count.created_by_name, at: count.created_at },
+    { label: 'Kontrole gönderen', name: count.submitted_by_name, at: count.submitted_at },
+    { label: 'İşleyen', name: count.posted_by_name, at: count.posted_at },
+  ].filter((s) => s.at);
   return (
-    <Text span size="sm" fw={500} c={n < 0 ? 'red.8' : n > 0 ? 'green.8' : 'dimmed'}>
-      {n > 0 ? '+' : ''}
-      {formatNumber(value, 2)}
-    </Text>
-  );
-}
-
-const countedText = (line: StockCountLine) =>
-  line.counted_quantity === null ? '' : String(toNumber(line.counted_quantity));
-
-/**
- * The counted quantity of one line; saved on Enter or when the field is left.
- * Keyed on the saved value by its parent, so a fresh value from the server
- * remounts it instead of syncing state in an effect.
- */
-function CountedCell({
-  line,
-  disabled,
-  onSave,
-}: {
-  line: StockCountLine;
-  disabled: boolean;
-  onSave: (line: StockCountLine, value: string | null) => Promise<void>;
-}) {
-  const initial = countedText(line);
-  const [value, setValue] = useState<string | number>(initial);
-  if (disabled) return <>{initial === '' ? '-' : formatNumber(line.counted_quantity, 2)}</>;
-  const commit = () => {
-    const next = value === '' ? null : String(value);
-    if ((next ?? '') === initial) return;
-    void onSave(line, next);
-  };
-  return (
-    <NumberInput
-      size="xs"
-      w={110}
-      min={0}
-      decimalScale={3}
-      hideControls
-      aria-label={`Sayılan ${line.item_code}${line.job_no ? ` ${line.job_no}` : ''}`}
-      placeholder="Sayılan"
-      value={value}
-      onChange={setValue}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') commit();
-      }}
-    />
-  );
-}
-
-function PrefillModal({
-  perJob,
-  onClose,
-  onSubmit,
-  submitting,
-}: {
-  perJob: boolean;
-  onClose: () => void;
-  onSubmit: (data: PrefillInput) => void;
-  submitting: boolean;
-}) {
-  const categories = useQuery(itemCategoriesQueryOptions());
-  const [category, setCategory] = useState<string | null>(null);
-  const [prefix, setPrefix] = useState('');
-  const [jobNo, setJobNo] = useState('');
-  const options = useMemo(
-    () =>
-      (categories.data ?? [])
-        .filter((c) => c.material_class === 'normal' || c.material_class === 'review')
-        .map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` })),
-    [categories.data],
-  );
-  return (
-    <FormModal
-      opened
-      onClose={onClose}
-      title="Bakiyelerden Doldur"
-      icon="fas fa-fill-drip"
-      submitLabel="Doldur"
-      submitting={submitting}
-      onSubmit={(event) => {
-        event.preventDefault();
-        onSubmit({
-          ...(category ? { category_code: category } : {}),
-          ...(prefix.trim() ? { code_prefix: prefix.trim() } : {}),
-          ...(perJob && jobNo.trim() ? { job_no: jobNo.trim() } : {}),
-        });
-      }}
-    >
-      <Stack gap="sm">
-        <Text size="sm" c="dimmed">
-          Depoda bakiyesi olan her kart için sayılan miktarı boş bir satır eklenir. Boş bırakırsanız
-          deponun tamamı gelir.
+    <Group gap="lg">
+      {steps.map((s) => (
+        <Text key={s.label} size="sm" c="dimmed">
+          {s.label}: <b>{s.name || '-'}</b> · {formatDateTime(s.at)}
         </Text>
-        <Select
-          label="Aile"
-          placeholder="Tümü"
-          searchable
-          clearable
-          limit={50}
-          data={options}
-          value={category}
-          onChange={setCategory}
-        />
-        <TextInput
-          label="Kod öneki"
-          placeholder="Örn. 0018 0012"
-          value={prefix}
-          onChange={(e) => setPrefix(e.currentTarget.value)}
-        />
-        {perJob ? (
-          <TextInput
-            label="İş No"
-            placeholder="Boş: tüm işler"
-            value={jobNo}
-            onChange={(e) => setJobNo(e.currentTarget.value)}
-          />
-        ) : null}
-      </Stack>
-    </FormModal>
+      ))}
+    </Group>
   );
 }
 
@@ -188,77 +72,114 @@ export interface StockCountDetailProps {
   countId: number;
 }
 
-/** One count: its lines, the counted quantities, and posting. */
+type DetailTab = 'jobs' | 'cards' | 'plate' | 'boy' | 'review';
+const TAB_PARAM = 'sekme';
+// Hammadde: Kartlar / Sac / Boy. İş Emri: İş Kutuları, then all its lines (no plates there).
+const HAMMADDE_TABS: DetailTab[] = ['cards', 'plate', 'boy', 'review'];
+const JOB_TABS: DetailTab[] = ['jobs', 'cards', 'boy', 'review'];
+
+/**
+ * One count: header, its tabs and Kontrol, and the step its status allows.
+ * Hammadde counts cards shelf by shelf and plates / bars on printed föyler;
+ * İş Emri counts job box by job box, each on its own föy.
+ */
 export function StockCountDetail({ countId }: StockCountDetailProps) {
   const count = useQuery(stockCountQueryOptions(countId));
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState('');
-  const [uncounted, setUncounted] = useState(false);
-  const [prefilling, setPrefilling] = useState(false);
-  const [newCode, setNewCode] = useState<string | null>(null);
-  const [newJob, setNewJob] = useState('');
-  const lines = useQuery({
-    ...stockCountLinesQueryOptions(countId, {
-      page,
-      page_size: PAGE_SIZE,
-      ...(search.trim() ? { search: search.trim() } : {}),
-      ...(uncounted ? { uncounted: 'true' as const } : {}),
-    }),
-    placeholderData: keepPreviousData,
-  });
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [sheet, setSheet] = useState<CountSheetRow[] | null>(null);
+  const [loadingLines, setLoadingLines] = useState<'print' | 'excel' | null>(null);
 
-  const setLines = useCountMutation((rows: Parameters<typeof setStockCountLines>[1]) =>
-    setStockCountLines(countId, rows),
-  );
-  const remove = useCountMutation((ids: number[]) => removeStockCountLines(countId, ids));
-  const prefill = useCountMutation((data: PrefillInput) => prefillStockCount(countId, data));
+  const submit = useCountMutation(() => submitStockCount(countId));
   const post = useCountMutation(() => postStockCount(countId), { movesStock: true });
   const cancel = useCountMutation(() => cancelStockCount(countId));
 
   const c = count.data;
-  const perJob = c?.warehouse_code === 'IS_EMRI';
-  const editable = c?.status === 'draft' && canWriteCounts();
+  const mode = countMode(c);
+  const { printing, print } = usePaperPrint(c ? `Sayim-Foyu-${c.number}` : 'Sayim-Foyu');
+  const canCancel =
+    (c?.status === 'draft' && canWriteCounts()) || (c?.status === 'review' && c.can_approve);
 
-  const saveCounted = async (line: StockCountLine, value: string | null) => {
+  // The tab is kept in the address (?sekme=), so a computer stays on Sac or Boy.
+  const asked = searchParams.get(TAB_PARAM) as DetailTab | null;
+  const sheetId = Number.parseInt(searchParams.get(SHEET_PARAM) ?? '', 10);
+  const sheetKind = c?.sheets?.find((s) => s.id === sheetId)?.kind;
+  const fallback: DetailTab =
+    c?.status === 'review' && c.shows_system
+      ? 'review'
+      : mode.perJob
+        ? 'jobs'
+        : sheetKind === 'plate' || sheetKind === 'boy'
+          ? sheetKind
+          : 'cards';
+  const tabs = mode.perJob ? JOB_TABS : HAMMADDE_TABS;
+  const tab: DetailTab =
+    asked && tabs.includes(asked) && (asked !== 'review' || c?.shows_system) ? asked : fallback;
+  const setTab = (value: string | null) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value) next.set(TAB_PARAM, value);
+        else next.delete(TAB_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+
+  const loadRows = async () => {
+    const { cards, pieces } = await fetchAllCountLines(countId);
+    return countSheetRows(cards, pieces);
+  };
+
+  const doPrint = async () => {
+    setLoadingLines('print');
     try {
-      await setLines.mutateAsync([
-        { item: line.item, job_no: line.job_no, counted_quantity: value },
-      ]);
+      setSheet(await loadRows());
+      print();
     } catch (error) {
-      notify.error(countErrorMessage(error, 'Sayılan miktar kaydedilemedi'));
+      notify.error(countErrorMessage(error, 'Sayım föyü hazırlanamadı'));
+    } finally {
+      setLoadingLines(null);
     }
   };
 
-  const addCard = async () => {
-    const card = newCode ? cardFromSearch(newCode) : undefined;
-    if (!card) return;
+  const doExcel = async () => {
+    if (!c) return;
+    setLoadingLines('excel');
     try {
-      await setLines.mutateAsync([{ item: card.id, ...(perJob ? { job_no: newJob.trim() } : {}) }]);
-      notify.success(`${card.code} sayıma eklendi`);
-      setNewCode(null);
-      setSearch(card.code);
-      setPage(1);
+      await exportCountExcel(c, await loadRows());
     } catch (error) {
-      notify.error(countErrorMessage(error, 'Kart eklenemedi'));
+      console.error('Count export error:', error);
+      notify.error(countErrorMessage(error, 'Excel dosyası oluşturulamadı'));
+    } finally {
+      setLoadingLines(null);
     }
   };
 
-  const doPrefill = async (data: PrefillInput) => {
+  const doSubmit = async () => {
+    if (!c) return;
+    const ok = await confirm({
+      title: 'Kontrole Gönder',
+      icon: 'fas fa-paper-plane',
+      message: `${c.number} son kontrole alınacak: bütün raflar, föyler ve kutular onaylanmış olmalı. Kontrolde toplamlar${c.zero_uncounted ? ' ve kimsenin saymadığı stok' : ''} görülür; onaylayan işler ya da tekrar saydırır. Devam edilsin mi?`,
+      confirmLabel: 'Evet, Gönder',
+      cancelLabel: 'Vazgeç',
+    });
+    if (!ok) return;
     try {
-      const result = await prefill.mutateAsync(data);
-      notify.success(`${result.added} satır eklendi`);
-      setPrefilling(false);
+      await submit.mutateAsync(undefined);
+      notify.success(`${c.number} kontrole gönderildi`);
     } catch (error) {
-      notify.error(countErrorMessage(error, 'Doldurulamadı'));
+      notify.error(countErrorMessage(error, 'Sayım kontrole gönderilemedi'));
     }
   };
 
   const doPost = async () => {
     if (!c) return;
+    const over = c.over_limit_count ?? 0;
     const ok = await confirm({
       title: 'Sayımı İşle',
       icon: 'fas fa-check-double',
-      message: `${c.number}: ${c.line_count} satırın farkı ${c.warehouse_name} stoğuna düzeltme olarak işlenecek. İşlenen sayım değiştirilemez. Devam edilsin mi?`,
+      message: `${c.number}: her kartın, sacın ve boy grubunun farkı (sayılan − sayıldığı andaki sistem) ${c.warehouse_name} stoğuna düzeltme olarak işlenecek.${over ? ` ${over} satır sınır üstü.` : ''} ${c.zero_uncounted ? ZERO_UNCOUNTED_TEXT : PARTIAL_TEXT} İşlenen sayım değiştirilemez. Devam edilsin mi?`,
       confirmLabel: 'Evet, İşle',
       cancelLabel: 'Vazgeç',
     });
@@ -290,70 +211,11 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
     }
   };
 
-  const columns: DataTableColumn<StockCountLine>[] = [
-    { key: 'item_code', header: 'Kod' },
-    { key: 'item_name', header: 'Ürün Adı' },
-    ...(perJob
-      ? [
-          {
-            key: 'job_no',
-            header: 'İş No',
-            render: (row: StockCountLine) =>
-              row.job_no || (
-                <Text span size="sm" c="dimmed">
-                  atanmamış
-                </Text>
-              ),
-          } satisfies DataTableColumn<StockCountLine>,
-        ]
-      : []),
-    { key: 'item_unit', header: 'Birim' },
-    {
-      key: 'system_quantity',
-      header: c?.status === 'posted' ? 'Sistem (işlenirken)' : 'Sistem',
-      align: 'right',
-      render: (row) => formatNumber(row.system_quantity, 2),
-    },
-    {
-      key: 'counted_quantity',
-      header: 'Sayılan',
-      align: 'right',
-      render: (row) => (
-        <CountedCell
-          key={`${row.id}:${countedText(row)}`}
-          line={row}
-          disabled={!editable}
-          onSave={saveCounted}
-        />
-      ),
-    },
-    {
-      key: 'difference',
-      header: 'Fark',
-      align: 'right',
-      render: (row) => <Qty value={row.difference} />,
-    },
-    ...(editable
-      ? [
-          {
-            key: 'remove',
-            header: '',
-            render: (row: StockCountLine) => (
-              <Tooltip label="Satırı kaldır" withArrow>
-                <ActionIcon
-                  variant="subtle"
-                  color="red"
-                  aria-label={`${row.item_code} satırını kaldır`}
-                  onClick={() => void remove.mutateAsync([row.id])}
-                >
-                  <FaIcon icon="fas fa-times" />
-                </ActionIcon>
-              </Tooltip>
-            ),
-          } satisfies DataTableColumn<StockCountLine>,
-        ]
-      : []),
-  ];
+  const total = c ? c.line_count + c.piece_line_count : 0;
+  const counted = c ? c.counted_count + c.piece_counted_count : 0;
+  const progress = total ? Math.round((counted / total) * 100) : 0;
+  const sheetCount = (kind: 'plate' | 'boy' | 'job') =>
+    (c?.sheets ?? []).filter((s) => s.kind === kind).length;
 
   return (
     <>
@@ -361,38 +223,98 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
         title={c ? `Sayım ${c.number}` : 'Sayım'}
         subtitle={
           c
-            ? `${c.warehouse_name} · ${formatDate(c.counted_on)}${c.note ? ` · ${c.note}` : ''}`
+            ? `${c.warehouse_name} · ${scopeText(c)} · ${formatDate(c.counted_on)}${c.note ? ` · ${c.note}` : ''}`
             : undefined
         }
         icon="clipboard-check"
         backTo="/warehouse/counts"
         actions={
-          editable ? (
+          c ? (
             <Group gap="xs">
+              {mode.perJob ? (
+                <Button
+                  variant="default"
+                  leftSection={<FaIcon icon="fas fa-print" />}
+                  loading={loadingLines === 'print'}
+                  onClick={() => void doPrint()}
+                >
+                  Sayım Föyü
+                </Button>
+              ) : null}
               <Button
                 variant="default"
-                leftSection={<FaIcon icon="fas fa-ban" />}
-                onClick={() => void doCancel()}
+                leftSection={<FaIcon icon="fas fa-file-excel" />}
+                loading={loadingLines === 'excel'}
+                onClick={() => void doExcel()}
               >
-                İptal Et
+                Excel
               </Button>
-              <Button
-                leftSection={<FaIcon icon="fas fa-check-double" />}
-                loading={post.isPending}
-                onClick={() => void doPost()}
-              >
-                Sayımı İşle
-              </Button>
+              {canCancel ? (
+                <Button
+                  variant="default"
+                  leftSection={<FaIcon icon="fas fa-ban" />}
+                  onClick={() => void doCancel()}
+                >
+                  İptal
+                </Button>
+              ) : null}
+              {mode.counting || (c.status === 'draft' && c.can_approve) ? (
+                <Tooltip
+                  label="Her raf, föy ve kutu ayrı ayrı onaylandıktan sonra sayım son kontrole alınır"
+                  withArrow
+                  multiline
+                  w={300}
+                >
+                  <Button
+                    leftSection={<FaIcon icon="fas fa-paper-plane" />}
+                    loading={submit.isPending}
+                    onClick={() => void doSubmit()}
+                  >
+                    Kontrole Gönder
+                  </Button>
+                </Tooltip>
+              ) : null}
             </Group>
           ) : undefined
         }
         stats={
           c
             ? [
-                { id: 'count-lines', label: 'Satır', value: String(c.line_count) },
-                { id: 'count-counted', label: 'Sayılan', value: String(c.counted_count) },
-                ...(c.status === 'posted'
+                {
+                  id: 'count-cards',
+                  label: 'Kart (sayılan / toplam)',
+                  value: `${c.counted_count} / ${c.line_count}`,
+                },
+                {
+                  id: 'count-pieces',
+                  label: 'Sac / Boy (sayılan / toplam)',
+                  value: `${c.piece_counted_count} / ${c.piece_line_count}`,
+                },
+                ...(c.recount_count
+                  ? [
+                      {
+                        id: 'count-recount',
+                        label: 'Tekrar sayılacak',
+                        value: String(c.recount_count),
+                      },
+                    ]
+                  : []),
+                ...(c.difference_count !== null
                   ? [{ id: 'count-diff', label: 'Farklı', value: String(c.difference_count) }]
+                  : []),
+                ...(c.over_limit_count !== null
+                  ? [{ id: 'count-over', label: 'Sınır üstü', value: String(c.over_limit_count) }]
+                  : []),
+                ...(c.piece_totals && c.piece_totals.pieces
+                  ? [
+                      {
+                        id: 'count-kg',
+                        label: c.piece_totals.pieces_without_weight
+                          ? `Ağırlık (${c.piece_totals.pieces_without_weight} parça hariç)`
+                          : 'Ağırlık',
+                        value: `${formatNumber(c.piece_totals.kg, 2)} kg`,
+                      },
+                    ]
                   : []),
               ]
             : undefined
@@ -401,108 +323,121 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
 
       <Stack gap="md">
         {c ? (
-          <Group gap="xs">
-            <StatusBadge color={STATUS_COLOR[c.status] ?? 'grey'}>{c.status_label}</StatusBadge>
-            {c.posted_at ? (
-              <Text size="sm" c="dimmed">
-                {formatDate(c.posted_at)} · {c.posted_by_name}
-              </Text>
-            ) : null}
-          </Group>
-        ) : null}
-
-        {editable ? (
           <Paper withBorder p="sm">
-            <SimpleGrid cols={{ base: 1, md: perJob ? 3 : 2 }} spacing="sm">
-              <SelectRemote
-                label="Kart ekle"
-                placeholder="Kod veya ad ile ara…"
-                minSearchLength={2}
-                queryKey={itemKeys.search}
-                search={searchStockCards}
-                value={newCode}
-                onChange={(value) => setNewCode(value)}
-              />
-              {perJob ? (
-                <TextInput
-                  label="İş No"
-                  placeholder="Boş: atanmamış"
-                  value={newJob}
-                  onChange={(e) => setNewJob(e.currentTarget.value)}
-                />
-              ) : null}
-              <Group gap="xs" align="flex-end">
-                <Button
-                  variant="default"
-                  leftSection={<FaIcon icon="fas fa-plus" />}
-                  disabled={!newCode}
-                  loading={setLines.isPending}
-                  onClick={() => void addCard()}
-                >
-                  Ekle
-                </Button>
-                <Button
-                  variant="default"
-                  leftSection={<FaIcon icon="fas fa-fill-drip" />}
-                  onClick={() => setPrefilling(true)}
-                >
-                  Bakiyelerden Doldur
-                </Button>
+            <Stack gap="xs">
+              <Group gap="sm" justify="space-between">
+                <Group gap="xs">
+                  <StatusBadge color={STATUS_COLOR[c.status] ?? 'grey'}>
+                    {c.status_label}
+                  </StatusBadge>
+                  <Tooltip
+                    label={c.zero_uncounted ? ZERO_UNCOUNTED_TEXT : PARTIAL_TEXT}
+                    withArrow
+                    multiline
+                    w={320}
+                  >
+                    <Badge variant="outline" color={c.zero_uncounted ? 'orange' : 'gray'}>
+                      {scopeText(c)}
+                    </Badge>
+                  </Tooltip>
+                </Group>
+                <CountTrail count={c} />
               </Group>
-            </SimpleGrid>
+              <Group gap="sm" wrap="nowrap">
+                <Progress value={progress} flex={1} aria-label="Sayım ilerlemesi" />
+                <Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+                  {counted} / {total} satır sayıldı (%{progress})
+                </Text>
+              </Group>
+            </Stack>
           </Paper>
         ) : null}
 
-        <DataTable
-          title="Sayım Satırları"
-          icon="fas fa-list"
-          filters={
-            <Group gap="sm">
-              <TextInput
-                placeholder="Kod, ad veya iş no ara…"
-                aria-label="Satır ara"
-                w={260}
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.currentTarget.value);
-                  setPage(1);
-                }}
-              />
-              <Checkbox
-                label="Sadece sayılmamış"
-                checked={uncounted}
-                onChange={(e) => {
-                  setUncounted(e.currentTarget.checked);
-                  setPage(1);
-                }}
-              />
-            </Group>
-          }
-          data={lines.data?.results ?? EMPTY}
-          columns={columns}
-          getRowId={(row) => String(row.id)}
-          loading={lines.isFetching}
-          pagination={{
-            page,
-            pageSize: PAGE_SIZE,
-            total: lines.data?.count ?? 0,
-            onPageChange: setPage,
-          }}
-          emptyMessage={
-            editable
-              ? 'Satır yok: kart ekleyin ya da bakiyelerden doldurun'
-              : 'Bu sayımda satır yok'
-          }
-        />
+        {c?.status === 'review' && !c.can_approve ? (
+          <Alert color="blue" icon={<FaIcon icon="fas fa-hourglass-half" />}>
+            Kontrolde, onay bekliyor. Sayımı onaylayan kişi farkları inceleyip işleyecek ya da
+            satırları tekrar saydıracak.
+          </Alert>
+        ) : null}
+        {mode.counting && c?.recount_count ? (
+          <Alert color="grape" icon={<FaIcon icon="fas fa-redo" />}>
+            {c.recount_count} satır tekrar sayılacak: "Tekrar say" işaretli satırlar
+            {mode.perJob
+              ? " (İş Kutuları'nda Tekrar sütunu dolu kutularda)"
+              : " (raflarda, Konumsuz'da ve föylerde)"}
+            .
+          </Alert>
+        ) : null}
+
+        {c ? (
+          <Tabs value={tab} onChange={setTab} keepMounted={false}>
+            <Tabs.List mb="md">
+              {mode.perJob ? (
+                <Tabs.Tab value="jobs" leftSection={<FaIcon icon="fas fa-box-open" />}>
+                  İş Kutuları ({sheetCount('job')} föy)
+                </Tabs.Tab>
+              ) : null}
+              <Tabs.Tab value="cards" leftSection={<FaIcon icon="fas fa-cubes" />}>
+                Kartlar ({c.counted_count}/{c.line_count})
+              </Tabs.Tab>
+              {mode.perJob ? null : (
+                <Tabs.Tab value="plate" leftSection={<FaIcon icon="fas fa-layer-group" />}>
+                  Sac ({sheetCount('plate')} föy)
+                </Tabs.Tab>
+              )}
+              <Tabs.Tab value="boy" leftSection={<FaIcon icon="fas fa-ruler-horizontal" />}>
+                {mode.perJob ? 'Boy' : `Boy (${sheetCount('boy')} föy)`}
+              </Tabs.Tab>
+              {c.shows_system ? (
+                <Tabs.Tab value="review" leftSection={<FaIcon icon="fas fa-balance-scale" />}>
+                  Kontrol
+                </Tabs.Tab>
+              ) : null}
+            </Tabs.List>
+            {mode.perJob ? (
+              <Tabs.Panel value="jobs">
+                <CountJobs count={c} mode={mode} />
+              </Tabs.Panel>
+            ) : null}
+            <Tabs.Panel value="cards">
+              {mode.perJob ? (
+                <CountCardLines countId={countId} mode={mode} />
+              ) : (
+                <CountLocations count={c} mode={mode} />
+              )}
+            </Tabs.Panel>
+            {mode.perJob ? null : (
+              <Tabs.Panel value="plate">
+                <CountSheets count={c} kind="plate" mode={mode} />
+              </Tabs.Panel>
+            )}
+            <Tabs.Panel value="boy">
+              {mode.perJob ? (
+                <CountPieceLines kind="boy" countId={countId} mode={mode} />
+              ) : (
+                <CountSheets count={c} kind="boy" mode={mode} />
+              )}
+            </Tabs.Panel>
+            {c.shows_system ? (
+              <Tabs.Panel value="review">
+                <CountReview
+                  count={c}
+                  mode={mode}
+                  posting={post.isPending}
+                  onPost={() => void doPost()}
+                />
+              </Tabs.Panel>
+            ) : null}
+          </Tabs>
+        ) : null}
       </Stack>
 
-      {prefilling ? (
-        <PrefillModal
-          perJob={perJob}
-          submitting={prefill.isPending}
-          onClose={() => setPrefilling(false)}
-          onSubmit={(data) => void doPrefill(data)}
-        />
+      {printing && c && sheet ? (
+        <PaperPrintCopy>
+          <div data-testid="count-sheet">
+            <CountSheetReport count={c} rows={sheet} printedAt={new Date()} />
+          </div>
+        </PaperPrintCopy>
       ) : null}
     </>
   );

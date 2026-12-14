@@ -32,6 +32,8 @@ const ITEMS = [
     category_code: '0018',
     category_name: 'Civata',
     category_group: 'Bağlantı elemanı',
+    created_at: '2026-12-07T09:30:00Z',
+    created_by_name: 'Ayşe Yılmaz',
   },
   {
     id: 2,
@@ -97,7 +99,7 @@ beforeEach(() => {
           priority: 'normal',
           requestor: 'ahmet',
           created_at: '2026-03-01T10:00:00Z',
-          item_details: { quantity: '100.00' },
+          item_details: { quantity: '12.500' },
           total_amount_eur: '320',
         },
       ]);
@@ -210,6 +212,10 @@ it('renders the header and the item rows with the legacy request', async () => {
   expect(screen.getByText('PO')).toBeInTheDocument();
   expect(screen.getByText('YOK')).toBeInTheDocument();
   expect(within(document.getElementById('total-items-count')!).getByText('45')).toBeInTheDocument();
+  // Açılış: who opened the card and when; older cards have no record.
+  expect(screen.getByText('Ayşe Yılmaz')).toBeInTheDocument();
+  expect(screen.getByText('07.12.2026')).toBeInTheDocument();
+  expect(screen.getByText('Kayıt yok')).toBeInTheDocument();
 
   // Active cards by default.
   expect(lastListParams()).toEqual({
@@ -431,7 +437,8 @@ it("lists an item's purchase requests in a modal", async () => {
   const dialog = await screen.findByRole('dialog', { name: 'Satın Alma Talepleri - Cıvata M8' });
   expect(await within(dialog).findByText('SAT-123')).toBeInTheDocument();
   expect(within(dialog).getByText('Onaylandı')).toBeInTheDocument();
-  expect(within(dialog).getByText('100.00')).toBeInTheDocument();
+  // The API's 3-decimal string reads as a number, not "12.500".
+  expect(within(dialog).getByText('12,5')).toBeInTheDocument();
   expect(within(dialog).getByText('320,00 €')).toBeInTheDocument();
 });
 

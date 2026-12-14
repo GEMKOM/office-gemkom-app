@@ -249,7 +249,7 @@ export function MeetingView({ jobNo, onJobChange, onExit }: MeetingViewProps) {
     const scroller = target?.closest('.pp-scroll');
     if (scroller && scroller.scrollHeight > scroller.clientHeight) return;
     // The plan sheet scrolls (and Ctrl+wheel zooms) on its own when it can.
-    const sheet = target?.closest('[data-sheet-scroll]');
+    const sheet = target?.closest('[data-grid-scroll]');
     if (
       sheet &&
       (e.ctrlKey || sheet.scrollHeight > sheet.clientHeight || sheet.scrollWidth > sheet.clientWidth)

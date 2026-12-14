@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { cncTaskQueryOptions, type CncTask } from '@/api/manufacturing/cncTasks';
-import { formatNumber } from '@/lib/format';
+import { formatNumber, formatQuantity } from '@/lib/format';
 import { DataTable, DetailModal, FileAttachments, type DetailField } from '@/ui';
 import { toAttachment } from './cutForm';
 import { PART_COLUMNS } from './PartsManager';
@@ -37,7 +37,7 @@ export function plateSourceField(task: CncTask): DetailField | null {
     const delivered = item.is_delivered
       ? 'Teslim edildi'
       : Number(item.delivered_quantity || 0) > 0
-        ? `Kısmi teslim (${item.delivered_quantity} / ${item.quantity} alındı)`
+        ? `Kısmi teslim (${formatQuantity(item.delivered_quantity)} / ${formatQuantity(item.quantity)} alındı)`
         : 'Malzeme bekleniyor (satın alma)';
     const consumed = item.is_consumed ? ' · Kullanıldı' : '';
     return {
@@ -153,6 +153,7 @@ export function CutDetailsModal({ cutKey, onClose }: { cutKey: string; onClose: 
               {
                 content: (
                   <DataTable
+                    columnsKey="cnc-cut-details-parts"
                     title="Parça Listesi"
                     icon="fas fa-puzzle-piece"
                     data={t.parts ?? []}

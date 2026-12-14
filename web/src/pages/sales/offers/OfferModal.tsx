@@ -17,11 +17,13 @@ import { ConsultationsTab } from './tabs/ConsultationsTab';
 import { FilesTab } from './tabs/FilesTab';
 import { GenelTab } from './tabs/GenelTab';
 import { ItemsTab } from './tabs/ItemsTab';
+import { PlanTab } from './tabs/PlanTab';
 import { PricingTab } from './tabs/PricingTab';
 
 const TAB_ICONS: Record<OfferTab, string> = {
   genel: 'fas fa-info-circle',
   kalemler: 'fas fa-list',
+  plan: 'fas fa-chart-gantt',
   dosyalar: 'fas fa-paperclip',
   consultations: 'fas fa-comments',
   pricing: 'fas fa-coins',
@@ -55,6 +57,8 @@ function TabContent({ tab, offer }: { tab: OfferTab; offer: OfferDetail }) {
       return <GenelTab offer={offer} />;
     case 'kalemler':
       return <ItemsTab offer={offer} />;
+    case 'plan':
+      return <PlanTab offer={offer} />;
     case 'dosyalar':
       return <FilesTab offer={offer} />;
     case 'consultations':

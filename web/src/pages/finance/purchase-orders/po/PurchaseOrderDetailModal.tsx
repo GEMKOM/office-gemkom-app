@@ -11,7 +11,15 @@ import {
 } from '@/api/procurement/purchaseOrders';
 import { formatDate, formatNumber } from '@/lib/format';
 import { NeoAskButton } from '@/neo';
-import { DataTable, DetailModal, FaIcon, notify, SizeNote, type DataTableColumn } from '@/ui';
+import {
+  DataTable,
+  DetailModal,
+  FaIcon,
+  notify,
+  SizedQuantity,
+  SizeNote,
+  type DataTableColumn,
+} from '@/ui';
 import classes from '../FinanceOperations.module.css';
 import { CurrencyBadge, money, parseMoney } from '../shared';
 import {
@@ -93,7 +101,8 @@ function lineColumns(currency?: string): DataTableColumn<PurchaseOrderLine>[] {
       render: (l) => (
         <>
           {l.item_name || '-'}
-          <SizeNote text={l.size_summary} />
+          {/* With size_parts the size shows pieces first under Miktar instead. */}
+          {l.size_parts ? null : <SizeNote text={l.size_summary} />}
         </>
       ),
     },
@@ -107,7 +116,11 @@ function lineColumns(currency?: string): DataTableColumn<PurchaseOrderLine>[] {
       header: 'Miktar',
       align: 'right',
       render: (l) =>
-        `${formatNumber(parseMoney(l.quantity))}${l.item_unit ? ` ${l.item_unit}` : ''}`,
+        l.size_parts ? (
+          <SizedQuantity sizeParts={l.size_parts} />
+        ) : (
+          `${formatNumber(parseMoney(l.quantity))}${l.item_unit ? ` ${l.item_unit}` : ''}`
+        ),
     },
     {
       key: 'unit_price',
@@ -155,6 +168,7 @@ function Details({
     <>
       {order.payment_schedules?.length ? (
         <DataTable
+          columnsKey="purchase-order-detail-schedules"
           title="Ödeme Planı"
           data={order.payment_schedules}
           columns={schedules}
@@ -165,6 +179,7 @@ function Details({
       ) : null}
       {order.lines?.length ? (
         <DataTable
+          columnsKey="purchase-order-detail-lines"
           title="Sipariş Kalemleri"
           data={order.lines}
           columns={lines}

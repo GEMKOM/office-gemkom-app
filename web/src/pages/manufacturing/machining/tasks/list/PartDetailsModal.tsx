@@ -712,6 +712,7 @@ export function PartDetailsModal({ part, machines, onClose }: PartDetailsModalPr
               </Group>
             ) : (
               <DataTable
+                columnsKey="machining-part-operations"
                 data={drafts}
                 columns={columns}
                 getRowId={(row) => row.rowId}

@@ -167,6 +167,55 @@ export async function getWeldSchedule(
   }
 }
 
+/** Why the server refused to start a run (spend / concurrency guard, fast-mode right). */
+export type EstimateRefusalKind = 'daily' | 'monthly' | 'concurrency' | 'fast';
+
+export interface EstimateRefusal {
+  kind: EstimateRefusalKind;
+  /** The server's own sentence (Turkish, with the amounts). */
+  detail: string;
+  spentTodayUsd?: number;
+  dailyCapUsd?: number;
+  spentMonthUsd?: number;
+  monthlyCapUsd?: number;
+  openExecutions?: number;
+  maxOpenExecutions?: number;
+}
+
+const REFUSAL_CODES: Record<string, EstimateRefusalKind> = {
+  estimator_daily_budget: 'daily',
+  estimator_monthly_budget: 'monthly',
+  estimator_concurrency: 'concurrency',
+  fast_not_allowed: 'fast',
+};
+
+function num(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/**
+ * A refused POST /estimator/estimates/: 429 from the spend / concurrency
+ * guard (`code` estimator_daily_budget | estimator_monthly_budget |
+ * estimator_concurrency, with the amounts) or 403 `fast_not_allowed`.
+ * Anything else (including the 409 "already running") is null.
+ */
+export function estimateRefusal(error: unknown): EstimateRefusal | null {
+  if (!isApiError(error) || (error.status !== 429 && error.status !== 403)) return null;
+  const data = (error.data && typeof error.data === 'object' ? error.data : {}) as Record<string, unknown>;
+  const kind = typeof data.code === 'string' ? REFUSAL_CODES[data.code] : undefined;
+  if (!kind || (kind === 'fast') !== (error.status === 403)) return null;
+  return {
+    kind,
+    detail: typeof data.detail === 'string' ? data.detail : '',
+    spentTodayUsd: num(data.spent_today_usd),
+    dailyCapUsd: num(data.daily_cap_usd),
+    spentMonthUsd: num(data.spent_month_usd),
+    monthlyCapUsd: num(data.monthly_cap_usd),
+    openExecutions: num(data.open_executions),
+    maxOpenExecutions: num(data.max_open_executions),
+  };
+}
+
 /** Queue a new version; a 409 carries the running one's id in `data.id`. */
 export function createEstimate(subject: { jobNo?: string; offerId?: number }, scope: EstimateScope): Promise<EstimateReport> {
   const body: Record<string, unknown> = subject.jobNo ? { job_no: subject.jobNo } : { offer_id: subject.offerId };

@@ -80,7 +80,8 @@ test('admin: the menu puts the cutting pages under Planlama', async ({ page, con
   );
   await main.getByRole('link', { name: 'Lineer Kesim sayfasına dön' }).click();
   await expect(page).toHaveURL(/\/planning\/linear-cutting\/?$/);
-  expect(await cardTitles(page)).toEqual([
+  // The hub draws its cards after the route change: wait for them (retrying).
+  await expect(main.locator('article h3')).toHaveText([
     'Dashboard',
     'Kesimler',
     'Görevler',
@@ -117,5 +118,24 @@ test('Planlama › Stok moved to Depo: the old Stok Kartları URL opens Tüm Sto
   // The old Sac ve Boy Stoğu URL picks the page by kind.
   await page.goto('/warehouse/pieces/?kind=boy');
   await expect(page).toHaveURL(/\/warehouse\/bar-stock\/$/);
+  consoleErrors.expectNone();
+});
+
+test("Depo's URLs are English: the old Hammadde and İş Emri URLs forward with the query", async ({
+  page,
+  consoleErrors,
+}) => {
+  const session = await seedSession(page, { admin: false, grants: ['/warehouse/'] });
+  await mockBackend(page, {}, { session });
+  const main = page.getByRole('main');
+
+  await page.goto('/warehouse/hammadde/?search=civata');
+  await expect(page).toHaveURL(/\/warehouse\/raw-materials\/\?search=civata$/);
+  await expect(main.getByRole('heading', { name: 'Hammadde', level: 1 })).toBeVisible();
+
+  await page.goto('/warehouse/is-emri/?job_search=254');
+  await expect(page).toHaveURL(/\/warehouse\/job-stock\/\?job_search=254$/);
+  await expect(main.getByRole('heading', { name: 'İş Emri', level: 1 })).toBeVisible();
+  await expect(main.getByRole('checkbox', { name: 'Bitmiş işleri de göster' })).toBeVisible();
   consoleErrors.expectNone();
 });

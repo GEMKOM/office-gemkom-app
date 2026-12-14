@@ -1,6 +1,6 @@
 import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { apiFetch, isApiError, type QueryParams } from '../client';
-import { extractResults, toPaginated, type Paginated } from '../types';
+import { extractResults, toPaginated, type Paginated, type SizeParts } from '../types';
 import { extractErrorMessage, type Supplier } from './suppliers';
 
 // Port of the purchase-request part of apis/procurement.js (plus the
@@ -26,6 +26,8 @@ export interface PurchaseRequestRow {
   priority?: PurchaseRequestPriority | null;
   total_amount_eur?: string | number | null;
   created_at?: string | null;
+  /** İhtiyaç tarihi (YYYY-MM-DD). */
+  needed_date?: string | null;
   item_type?: string | null;
   total_files?: number | null;
   files_count?: number | null;
@@ -34,6 +36,15 @@ export interface PurchaseRequestRow {
   purchase_orders?: (number | string)[] | null;
   po_count?: number | null;
   evaluated_po_count?: number | null;
+  /** The suppliers of its live orders, or of its offers while it has none (list rows). */
+  supplier_names?: string[];
+  /** The jobs its lines are allocated to, sorted (list rows). */
+  job_nos?: string[];
+  requestor_full_name?: string | null;
+  /** The waiting approval stage, when it was reached and its 3-work-day deadline. */
+  approval_stage_name?: string | null;
+  approval_waiting_since?: string | null;
+  approval_due_at?: string | null;
   [key: string]: unknown;
 }
 
@@ -58,6 +69,9 @@ export interface ApprovalStage {
   approved_count: number;
   is_complete?: boolean;
   is_rejected?: boolean;
+  /** When the stage became current, and its decision deadline (null when none). */
+  activated_at?: string | null;
+  due_at?: string | null;
   approvers?: ApproverRef[];
   decisions?: ApprovalDecision[];
 }
@@ -91,6 +105,8 @@ export interface RequestItem {
   size_label?: string | null;
   /** This line's share of it as one text ("1500×6000 mm × 2 adet · 1.413 kg"). */
   size_summary?: string | null;
+  /** The same size, pieces first (two lines); null without a size, missing on older backends. */
+  size_parts?: SizeParts | null;
 }
 
 export interface ItemOffer {
@@ -153,6 +169,7 @@ export const purchaseRequestKeys = {
   detail: (id: number) => ['purchaseRequests', 'detail', id] as const,
   allFiles: (id: number) => ['purchaseRequests', 'allFiles', id] as const,
   statusChoices: ['purchaseRequests', 'statusChoices'] as const,
+  suppliers: ['purchaseRequests', 'suppliers'] as const,
   drafts: ['purchaseRequests', 'drafts'] as const,
 };
 
@@ -192,16 +209,37 @@ async function legacy<T>(promise: Promise<T>, fallback: string, read = false): P
 
 // ---------------------------------------------------------------- lists
 
+/**
+ * The backend's PurchaseRequestFilter. `q` matches every word against the
+ * request number, title, description, requestor name, item code / name, job
+ * no, planning request (GS) number, supplier name / code and order no (#123 /
+ * PO-123 = the request of that order). `supplier`, `job_no` and `status` take
+ * comma-separated lists; a job also matches its sub-jobs.
+ */
 export type PurchaseRequestListParams = QueryParams & {
   page?: number;
   page_size?: number;
   ordering?: string;
+  q?: string;
+  supplier?: string;
+  job_no?: string;
   request_number?: string;
   requestor?: string;
   status?: string;
   priority?: string;
   created_at__gte?: string;
+  /** YYYY-MM-DD, inclusive. */
+  created_after?: string;
+  created_before?: string;
 };
+
+/** A supplier that sent offers on requests, for the registry's Tedarikçi filter. */
+export interface PurchaseRequestSupplier {
+  id: number;
+  name: string;
+  /** How many requests it sent offers on. */
+  count: number;
+}
 
 const LIST_PATHS = {
   all: ['/procurement/purchase-requests/', 'Talepler yüklenirken hata oluştu'],
@@ -235,6 +273,18 @@ export function purchaseRequestListQueryOptions(
     queryKey: purchaseRequestKeys.list(kind, params),
     queryFn: ({ signal }) => getPurchaseRequestList(kind, params, signal),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** GET /procurement/purchase-requests/suppliers/: the suppliers with offers, by name. */
+export function purchaseRequestSuppliersQueryOptions() {
+  return queryOptions({
+    queryKey: purchaseRequestKeys.suppliers,
+    queryFn: ({ signal }) =>
+      apiFetch<PurchaseRequestSupplier[]>('/procurement/purchase-requests/suppliers/', {
+        signal,
+      }).then((rows) => (Array.isArray(rows) ? rows : [])),
+    staleTime: 5 * 60_000,
   });
 }
 
@@ -551,6 +601,8 @@ export interface ProcurementPlanningItem {
   item_description?: string | null;
   item_unit?: string | null;
   job_no?: string | null;
+  /** The whole line (size_parts is for it). */
+  quantity?: string | number | null;
   quantity_to_purchase?: string | number | null;
   quantity_remaining_for_purchase?: string | number | null;
   is_converted?: boolean;
@@ -560,6 +612,8 @@ export interface ProcurementPlanningItem {
   specifications?: string | null;
   /** Plate / bar lines: the size as one text, and one piece in the card's unit. */
   size_summary?: string | null;
+  /** The same size, pieces first (two lines); null without a size, missing on older backends. */
+  size_parts?: SizeParts | null;
   piece_width_mm?: string | null;
   piece_length_mm?: string | null;
   piece_count?: number | null;
@@ -634,6 +688,23 @@ export async function getPlanningItemsFiles(itemIds: number[]): Promise<Planning
   return data?.items ?? [];
 }
 
+export interface PlanningRequestFiles {
+  planning_request: number;
+  planning_request_number?: string;
+  files?: RequestFile[];
+}
+
+/** The lines' files and the files on their planning requests themselves. */
+export async function getPlanningLinesAllFiles(
+  itemIds: number[],
+): Promise<{ items: PlanningItemFiles[]; requests: PlanningRequestFiles[] }> {
+  const data = await apiFetch<{ items?: PlanningItemFiles[]; requests?: PlanningRequestFiles[] }>(
+    '/planning/items/bulk_files/',
+    { method: 'POST', body: { item_ids: itemIds } },
+  );
+  return { items: data?.items ?? [], requests: data?.requests ?? [] };
+}
+
 export interface PlanningRequestDetail {
   id: number;
   request_number?: string;
@@ -681,7 +752,10 @@ export function activePaymentTermsQueryOptions() {
     queryKey: ['purchaseRequests', 'activePaymentTerms'] as const,
     queryFn: async ({ signal }) =>
       extractResults<{ id: number; name: string }>(
-        await apiFetch<unknown>('/procurement/payment-terms/', { params: { status: 'active' }, signal }),
+        await apiFetch<unknown>('/procurement/payment-terms/', {
+          params: { status: 'active' },
+          signal,
+        }),
       ),
     staleTime: 5 * 60_000,
   });

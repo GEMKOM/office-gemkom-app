@@ -38,11 +38,11 @@ import { NcrFormModal } from './NcrFormModal';
 import {
   ALL_VALUE,
   canDecideNcrs,
+  canFillIn,
   canSubmit,
   DEFAULT_STATUS_FILTER,
   defaultTeamSelection,
   isClosable,
-  isInAssignedTeam,
   isSubmittable,
   isSubmitted,
   parseSelection,
@@ -124,8 +124,8 @@ function SubmitLoader({
     ? null
     : !isSubmittable(ncr)
       ? 'Sadece "Taslak" veya "Reddedildi" durumundaki NCR kayıtları gönderilebilir.'
-      : !isInAssignedTeam(user, ncr)
-        ? "Bu NCR'ı göndermek için atanan takıma üye olmanız gerekir."
+      : !canFillIn(user, ncr)
+        ? "Bu NCR'ı göndermek için atanan takıma üye ya da sorumlu kişi olmanız gerekir."
         : null;
   useEffect(() => {
     if (detail.isError) {

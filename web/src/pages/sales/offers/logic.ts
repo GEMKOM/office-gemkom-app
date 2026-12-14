@@ -26,11 +26,12 @@ export const canSubmitApproval = (offer: Pick<OfferDetail, 'status' | 'total_pri
   offer.status === 'pricing' && Number.parseFloat(String(offer.total_price ?? '')) > 0;
 
 export type OfferTab =
-  'genel' | 'kalemler' | 'dosyalar' | 'consultations' | 'pricing' | 'approval' | 'tahmin';
+  'genel' | 'kalemler' | 'plan' | 'dosyalar' | 'consultations' | 'pricing' | 'approval' | 'tahmin';
 
 export const TAB_LABELS: Record<OfferTab, string> = {
   genel: 'Genel',
   kalemler: 'Kalemler',
+  plan: 'İmalat Planı',
   dosyalar: 'Dosyalar',
   consultations: 'Departman Görüşleri',
   pricing: 'Fiyatlandırma',

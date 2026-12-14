@@ -266,3 +266,53 @@
   padding-top: 7px;
   padding-bottom: 7px;
 }
+
+/* Column resizing: a grip on each header's right edge. */
+.resizableTh {
+  position: relative;
+}
+
+.resizableTh[data-resized] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resizeHandle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 7px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+
+.resizeHandle::after {
+  content: '';
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  right: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background 0.1s;
+}
+
+.resizableTh:hover .resizeHandle::after {
+  background: var(--gk-line-strong, rgba(16, 24, 40, 0.18));
+}
+
+.resizeHandle:hover::after,
+.resizeHandle[data-active]::after {
+  background: var(--gk-red-700);
+}
+
+/* While a column is being dragged: the resize cursor everywhere, no text selection. */
+.resizing,
+.resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}

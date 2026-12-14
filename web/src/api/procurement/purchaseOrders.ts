@@ -1,6 +1,6 @@
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { apiFetch, cleanParams, type QueryParams } from '../client';
-import { extractResults, toPaginated, type Paginated } from '../types';
+import { extractResults, toPaginated, type Paginated, type SizeParts } from '../types';
 import type { Supplier } from './suppliers';
 
 // Port of apis/purchaseOrders.js and the DBS-payment / evaluation calls of
@@ -44,6 +44,8 @@ export interface PurchaseOrderLine {
   quantity?: Decimal;
   /** Plate / bar lines: the size as one text ("1500×6000 mm × 2 adet · 1.413 kg"); '' otherwise. */
   size_summary?: string | null;
+  /** The same size, pieces first (two lines); null without a size, missing on older backends. */
+  size_parts?: SizeParts | null;
   unit_price?: Decimal;
   total_price?: Decimal;
   delivery_days?: number | null;
@@ -55,6 +57,9 @@ export interface PurchaseOrder {
   id: number;
   pr?: number | null;
   purchase_request_number?: string | null;
+  purchase_request_title?: string | null;
+  /** The jobs the order's lines are allocated to, sorted. */
+  job_nos?: string[];
   supplier?: number;
   supplier_name?: string | null;
   currency?: string;
@@ -74,15 +79,35 @@ export interface PurchaseOrder {
 }
 
 /**
- * The backend filters on status, supplier and pr and orders on id,
- * created_at and total_amount; anything else is ignored.
+ * The backend's PurchaseOrderFilter. `q` matches every word against the order
+ * no (#123 / PO-123 = only that order), supplier, PR number and title, planning
+ * request (GS) number, item code / name and job no. `supplier`, `job_no`,
+ * `status` and `currency` take comma-separated lists; a job also matches its
+ * sub-jobs. Ordering: id, created_at, total_amount, supplier__name, currency.
  */
 export type PurchaseOrdersParams = {
+  q?: string;
   status?: string;
+  supplier?: string;
+  job_no?: string;
+  item?: string;
+  /** YYYY-MM-DD, inclusive. */
+  created_after?: string;
+  created_before?: string;
+  currency?: string;
+  amount_min?: string;
+  amount_max?: string;
   ordering?: string;
   page?: number;
   page_size?: number;
 };
+
+/** A supplier that has orders, for the list's Tedarikçi filter. */
+export interface PurchaseOrderSupplier {
+  id: number;
+  name: string;
+  count: number;
+}
 
 export interface DbsPayment {
   id: number;
@@ -100,6 +125,7 @@ export const purchaseOrderKeys = {
   list: (params: PurchaseOrdersParams) =>
     ['purchaseOrders', 'list', cleanParams(params as QueryParams)] as const,
   detail: (id: number | string) => ['purchaseOrders', 'detail', String(id)] as const,
+  suppliers: ['purchaseOrders', 'suppliers'] as const,
   dbsSuppliers: ['dbsSuppliers'] as const,
   dbsPayments: (supplierId: number) => ['dbsPayments', supplierId] as const,
 };
@@ -122,6 +148,18 @@ export function purchaseOrdersQueryOptions(params: PurchaseOrdersParams) {
     queryKey: purchaseOrderKeys.list(params),
     queryFn: ({ signal }) => getPurchaseOrders(params, signal),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** GET /procurement/purchase-orders/suppliers/: the suppliers that have orders, by name. */
+export function purchaseOrderSuppliersQueryOptions() {
+  return queryOptions({
+    queryKey: purchaseOrderKeys.suppliers,
+    queryFn: ({ signal }) =>
+      apiFetch<PurchaseOrderSupplier[]>(`${BASE}suppliers/`, { signal }).then((rows) =>
+        Array.isArray(rows) ? rows : [],
+      ),
+    staleTime: 5 * 60_000,
   });
 }
 

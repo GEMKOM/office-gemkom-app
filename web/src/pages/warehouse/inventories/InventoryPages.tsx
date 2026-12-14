@@ -37,6 +37,13 @@ import {
   type MaterialPiece,
   type PieceKind,
 } from '@/api/warehouse/pieces';
+import {
+  canManageLocations,
+  locationFilterOptions,
+  locationLabel,
+  locationOptionsQueryOptions,
+  locationParams,
+} from '@/api/warehouse/locations';
 import { transferKeys, transferShortages, type TransferShortage } from '@/api/warehouse/transfers';
 import { hasPerm, isAdmin } from '@/auth/authService';
 import { formatNumber } from '@/lib/format';
@@ -55,7 +62,8 @@ import {
   type DataTableColumn,
   type FilterConfig,
 } from '@/ui';
-import { canWriteKind, Weight } from '../pieces/PiecesPage';
+import { SetLocationModal } from '../locations/SetLocationModal';
+import { canSetLocation, canWriteKind, Weight } from '../pieces/PiecesPage';
 
 // Hammadde (free stock) and İş Emri (stock set aside per job) as two separate
 // pages. Each lists a place's normal cards and its plate / bar lots together;
@@ -63,7 +71,7 @@ import { canWriteKind, Weight } from '../pieces/PiecesPage';
 // Depo transferi slip, lots with the slip number in their history.
 
 const PAGE_SIZE = 50;
-const IS_EMRI_ROUTE = '/warehouse/is-emri';
+const IS_EMRI_ROUTE = '/warehouse/job-stock';
 /** The İş Emri page's job value for the unassigned bucket. */
 const UNASSIGNED = '__unassigned__';
 
@@ -85,8 +93,8 @@ const KIND_FILTER_OPTIONS = [
   { value: 'boy', label: KIND_LABELS.boy },
 ];
 
-type FilterKeys = 'search' | 'kind';
-const FILTERS: FilterConfig<FilterKeys>[] = [
+type FilterKeys = 'search' | 'kind' | 'location';
+const BASE_FILTERS: FilterConfig<FilterKeys>[] = [
   { type: 'text', key: 'search', label: 'Arama', placeholder: 'Kod, ad, ölçü (1500x3000)…' },
   {
     type: 'select',
@@ -97,6 +105,56 @@ const FILTERS: FilterConfig<FilterKeys>[] = [
     options: KIND_FILTER_OPTIONS,
   },
 ];
+
+/** Hammadde also filters by Konum (a card's shelf, a lot's rack). */
+function placeFilters(
+  hammadde: boolean,
+  locations: { value: string; label: string }[],
+): FilterConfig<FilterKeys>[] {
+  if (!hammadde) return BASE_FILTERS;
+  return [
+    ...BASE_FILTERS,
+    { type: 'select', key: 'location', label: 'Konum', placeholder: 'Tümü', options: locations },
+  ];
+}
+
+type LocatedRow = {
+  location_code?: string | null;
+  location_name?: string | null;
+  /** Hammadde balances: the other shelves the card is on. */
+  extra_location_codes?: string[];
+};
+
+/** "R-01", or "R-01, R-02" for a card on more than one shelf. */
+function locationCodes(row: LocatedRow): string {
+  const extra = row.extra_location_codes ?? [];
+  return [row.location_code, ...extra].filter(Boolean).join(', ');
+}
+
+/** A row's location code(s) (its name on hover), or a dimmed dash. */
+function LocationCell({ row }: { row: LocatedRow }) {
+  const codes = locationCodes(row);
+  if (!codes) {
+    return (
+      <Text span size="sm" c="dimmed">
+        –
+      </Text>
+    );
+  }
+  return (
+    <Text span size="sm" fw={600} style={mono} title={row.location_name || undefined}>
+      {codes}
+    </Text>
+  );
+}
+
+const locationColumn = <T extends LocatedRow>(): DataTableColumn<T> => ({
+  key: 'location',
+  header: 'Konum',
+  exportValue: (row) =>
+    row.extra_location_codes?.length ? locationCodes(row) : locationLabel(row),
+  render: (row) => <LocationCell row={row} />,
+});
 
 function CardCell({ code, name }: { code: string; name: string }) {
   return (
@@ -128,6 +186,11 @@ const balanceColumns: DataTableColumn<PlaceBalance>[] = [
       </Text>
     ),
   },
+];
+/** Hammadde cards sit on a shelf; İş Emri balances have no location. */
+const hammaddeBalanceColumns: DataTableColumn<PlaceBalance>[] = [
+  ...balanceColumns,
+  locationColumn<PlaceBalance>(),
 ];
 
 const lotColumns: DataTableColumn<MaterialPiece>[] = [
@@ -180,6 +243,7 @@ const lotColumns: DataTableColumn<MaterialPiece>[] = [
     align: 'right',
     render: (row) => <Weight value={row.total_kg} kind={row.kind} />,
   },
+  locationColumn<MaterialPiece>(),
 ];
 
 function shortageList(shortages: TransferShortage[]) {
@@ -505,23 +569,34 @@ function PlaceStock({
   /** Shown above the tables (e.g. a closed job still holding stock). */
   notice?: ReactNode;
   actions: MoveAction[];
-  values: { search: string; kind: string; card_page: string; lot_page: string };
-  apply: (
-    next: Partial<{ search: string; kind: string; card_page: string; lot_page: string }>,
-  ) => void;
+  values: typeof PLACE_DEFAULTS;
+  apply: (next: Partial<typeof PLACE_DEFAULTS>) => void;
 }) {
   const search = values.search.trim();
   const kind = (values.kind || '') as KindFilter;
   const cardPage = Math.max(1, Number.parseInt(values.card_page, 10) || 1);
+  const cardPageSize = Math.max(1, Number.parseInt(values.card_page_size, 10) || PAGE_SIZE);
   const lotPage = Math.max(1, Number.parseInt(values.lot_page, 10) || 1);
+  const lotPageSize = Math.max(1, Number.parseInt(values.lot_page_size, 10) || PAGE_SIZE);
+  // Hammadde and İş Emri keep separate column layouts.
+  const hammadde = place.warehouse === 'HAMMADDE';
+  const placeKey = hammadde ? 'inventory-hammadde' : 'inventory-is-emri';
+  const location = hammadde ? values.location : '';
+  const locations = useQuery({ ...locationOptionsQueryOptions('all'), enabled: hammadde });
+  const locationOptions = useMemo(
+    () => locationFilterOptions(locations.data ?? []),
+    [locations.data],
+  );
+  const [locating, setLocating] = useState(false);
   const showCards = kind === '' || kind === 'card';
   const showLots = kind !== 'card';
 
   const balances = useQuery({
     ...placeBalancesQueryOptions(place, {
       page: cardPage,
-      page_size: PAGE_SIZE,
+      page_size: cardPageSize,
       ...(search ? { search } : {}),
+      ...locationParams(location),
     }),
     placeholderData: keepPreviousData,
     enabled: showCards,
@@ -530,9 +605,10 @@ function PlaceStock({
     ...piecesQueryOptions({
       ...placeParams(place),
       page: lotPage,
-      page_size: PAGE_SIZE,
+      page_size: lotPageSize,
       ...(search ? { search } : {}),
       ...(kind === 'plate' || kind === 'boy' ? { kind } : {}),
+      ...locationParams(location),
     }),
     placeholderData: keepPreviousData,
     enabled: showLots,
@@ -551,16 +627,22 @@ function PlaceStock({
   const selectedLots = showLots ? [...lotSel.selected.values()] : [];
   const count = selectedCards.length + selectedLots.length;
   const canCards = canMoveCards();
+  // Konum Ata (Hammadde): planning and the warehouse put cards and lots on a location.
+  const canLocateCards = hammadde && canManageLocations();
+  // What a move takes: cards only for the warehouse, lots of a kind the user writes.
+  const movableCards = canCards ? selectedCards : [];
+  const movableLots = selectedLots.filter((l) => canWriteKind(l.kind));
+  const movable = movableCards.length + movableLots.length;
   // A plate can only go back to Hammadde (one already sitting on a job from before).
   const platesCanMove = actions.some((a) => a.target === 'HAMMADDE');
 
   const filters = (
     <FilterBar
       inline
-      filters={FILTERS}
-      values={{ search: values.search, kind: values.kind }}
+      filters={placeFilters(hammadde, locationOptions)}
+      values={{ search: values.search, kind: values.kind, location: values.location }}
       onApply={(next) => apply({ ...next, card_page: '1', lot_page: '1' })}
-      onClear={() => apply({ search: '', kind: '', card_page: '1', lot_page: '1' })}
+      onClear={() => apply({ search: '', kind: '', location: '', card_page: '1', lot_page: '1' })}
     />
   );
 
@@ -589,45 +671,64 @@ function PlaceStock({
       <PageHeader
         {...header}
         stats={stats}
-        actions={actions.map((a) => (
-          <Button
-            key={a.label}
-            leftSection={<FaIcon icon={a.icon} />}
-            disabled={count === 0}
-            title={count === 0 ? 'Taşımak için tablodan satırları işaretleyin' : undefined}
-            onClick={() => setMoving(a)}
-          >
-            {a.label}
-          </Button>
-        ))}
+        actions={[
+          ...(hammadde && (canLocateCards || canWriteKind('plate') || canWriteKind('boy'))
+            ? [
+                <Button
+                  key="location"
+                  variant="light"
+                  leftSection={<FaIcon icon="fas fa-map-marker-alt" />}
+                  disabled={count === 0}
+                  title={count === 0 ? 'Konum için tablodan satırları işaretleyin' : undefined}
+                  onClick={() => setLocating(true)}
+                >
+                  Konum Ata
+                </Button>,
+              ]
+            : []),
+          ...actions.map((a) => (
+            <Button
+              key={a.label}
+              leftSection={<FaIcon icon={a.icon} />}
+              disabled={movable === 0}
+              title={movable === 0 ? 'Taşımak için tablodan satırları işaretleyin' : undefined}
+              onClick={() => setMoving(a)}
+            >
+              {a.label}
+            </Button>
+          )),
+        ]}
       />
       <Stack gap="md">
         {notice}
         {showCards ? (
           <DataTable
+            columnsKey={`${placeKey}-cards`}
             title="Stok Kartları"
             icon="fas fa-boxes"
             filters={filters}
             data={cardRows}
-            columns={balanceColumns}
+            columns={hammadde ? hammaddeBalanceColumns : balanceColumns}
             getRowId={(row) => String(row.id)}
             loading={balances.isFetching}
             selection={{
               selectedIds: cardSel.ids,
               onChange: cardSel.onChange(cardRows),
-              isRowSelectable: () => canCards,
+              isRowSelectable: () => canCards || canLocateCards,
             }}
             pagination={{
               page: cardPage,
-              pageSize: PAGE_SIZE,
+              pageSize: cardPageSize,
               total: balances.data?.count ?? 0,
               onPageChange: (next) => apply({ card_page: String(next) }),
+              onPageSizeChange: (size) => apply({ card_page_size: String(size), card_page: '1' }),
             }}
             emptyMessage={search ? 'Bu aramayla stok kartı yok' : 'Burada stok kartı yok'}
           />
         ) : null}
         {showLots ? (
           <DataTable
+            columnsKey={`${placeKey}-lots`}
             title="Sac ve Boy Lotları"
             icon="fas fa-layer-group"
             filters={showCards ? undefined : filters}
@@ -639,14 +740,17 @@ function PlaceStock({
               selectedIds: lotSel.ids,
               onChange: lotSel.onChange(lotRows),
               // On Hammadde (moves only go to a job) a plate cannot be picked: it stays here.
+              // Hammadde: a plate can be ticked for Konum Ata (a move leaves it out).
               isRowSelectable: (row) =>
-                canWriteKind(row.kind) && (row.kind !== 'plate' || platesCanMove),
+                (canWriteKind(row.kind) && (row.kind !== 'plate' || platesCanMove)) ||
+                (hammadde && canSetLocation(row)),
             }}
             pagination={{
               page: lotPage,
-              pageSize: PAGE_SIZE,
+              pageSize: lotPageSize,
               total: lots.data?.count ?? 0,
               onPageChange: (next) => apply({ lot_page: String(next) }),
+              onPageSizeChange: (size) => apply({ lot_page_size: String(size), lot_page: '1' }),
             }}
             emptyMessage={search ? 'Bu aramayla lot yok' : 'Burada sac veya boy lotu yok'}
           />
@@ -661,9 +765,20 @@ function PlaceStock({
             source={place}
             target={moving.target}
             title={moving.label}
+            cards={movableCards}
+            lots={movableLots}
+            onClose={() => setMoving(null)}
+            onDone={() => {
+              cardSel.clear();
+              lotSel.clear();
+            }}
+          />
+        ) : null}
+        {locating ? (
+          <SetLocationModal
             cards={selectedCards}
             lots={selectedLots}
-            onClose={() => setMoving(null)}
+            onClose={() => setLocating(false)}
             onDone={() => {
               cardSel.clear();
               lotSel.clear();
@@ -675,7 +790,15 @@ function PlaceStock({
   );
 }
 
-const PLACE_DEFAULTS = { search: '', kind: '', card_page: '1', lot_page: '1' };
+const PLACE_DEFAULTS = {
+  search: '',
+  kind: '',
+  location: '',
+  card_page: '1',
+  card_page_size: '50',
+  lot_page: '1',
+  lot_page_size: '50',
+};
 
 export function HammaddePage() {
   const { values, apply } = useUrlFilters(PLACE_DEFAULTS);
@@ -730,6 +853,16 @@ const jobColumns: DataTableColumn<JobHolding>[] = [
     render: (row) => (row.job_no ? row.job_title || '–' : 'Hiçbir işe bağlı olmayan İş Emri stoğu'),
   },
   {
+    key: 'customer_name',
+    header: 'Müşteri',
+    exportValue: (row) => row.customer_name ?? '',
+    render: (row) => (
+      <Text size="sm" style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>
+        {row.customer_name || '–'}
+      </Text>
+    ),
+  },
+  {
     key: 'cards',
     header: 'Stok Kartı',
     align: 'right',
@@ -751,13 +884,23 @@ const jobColumns: DataTableColumn<JobHolding>[] = [
   { key: 'kg', header: 'Ağırlık', align: 'right', render: kgText },
 ];
 
-const JOB_DEFAULTS = { ...PLACE_DEFAULTS, job: '', job_search: '' };
+// show_closed: the list hides finished jobs (completed or cancelled, job_closed)
+// unless it is ticked.
+const JOB_DEFAULTS = { ...PLACE_DEFAULTS, job: '', job_search: '', show_closed: false };
+
+type JobFilterKeys = 'job_search' | 'show_closed';
+const JOB_FILTERS: FilterConfig<JobFilterKeys>[] = [
+  { type: 'text', key: 'job_search', label: 'İş', placeholder: 'İş no, iş adı veya müşteri' },
+  { type: 'checkbox', key: 'show_closed', label: 'Bitmiş işleri de göster' },
+];
 
 export function IsEmriPage() {
   const { values, apply } = useUrlFilters(JOB_DEFAULTS);
   const jobSearch = values.job_search.trim();
+  // An opened job is looked up among every job: a link to a finished one still
+  // shows its title and the "still holds stock" warning.
   const jobs = useQuery({
-    ...jobHoldingsQueryOptions(jobSearch),
+    ...jobHoldingsQueryOptions(jobSearch, values.job || values.show_closed ? undefined : false),
     placeholderData: keepPreviousData,
   });
   useEffect(() => {
@@ -828,25 +971,29 @@ export function IsEmriPage() {
             label: 'Atanmamış kart',
             value: jobs.isSuccess ? (all.find((j) => !j.job_no)?.cards ?? 0) : '–',
           },
-          {
-            id: 'closed',
-            label: 'Kapanmış işte stok',
-            value: jobs.isSuccess ? closed.length : '–',
-          },
+          // Finished jobs are listed (and counted) only when asked for.
+          ...(values.show_closed
+            ? [
+                {
+                  id: 'closed',
+                  label: 'Kapanmış işte stok',
+                  value: jobs.isSuccess ? closed.length : '–',
+                },
+              ]
+            : []),
         ]}
       />
       <DataTable
+        columnsKey="inventory-jobs"
         title="İşler"
         icon="fas fa-clipboard-list"
         filters={
           <FilterBar
             inline
-            filters={[
-              { type: 'text', key: 'job_search', label: 'İş', placeholder: 'İş no veya iş adı' },
-            ]}
-            values={{ job_search: values.job_search }}
+            filters={JOB_FILTERS}
+            values={{ job_search: values.job_search, show_closed: values.show_closed }}
             onApply={(next) => apply(next)}
-            onClear={() => apply({ job_search: '' })}
+            onClear={() => apply({ job_search: '', show_closed: false })}
           />
         }
         data={all}
@@ -858,7 +1005,13 @@ export function IsEmriPage() {
           apply({ job: row.job_no || UNASSIGNED, card_page: '1', lot_page: '1' })
         }
         pagination
-        emptyMessage={jobSearch ? 'Bu aramayla iş yok' : 'İş Emri deposunda stok yok'}
+        emptyMessage={
+          jobSearch
+            ? 'Bu aramayla iş yok'
+            : values.show_closed
+              ? 'İş Emri deposunda stok yok'
+              : 'Açık işlerde stok yok'
+        }
       />
     </>
   );

@@ -1,4 +1,5 @@
 import type { CncPartSearchRow } from '@/api/manufacturing/cncParts';
+import { formatQuantity } from '@/lib/format';
 import type { StatusFamily } from '@/ui';
 
 /** The plate fields a parts-search row and a CNC cut (cuts table) both carry. */
@@ -70,7 +71,7 @@ export function plateSource(row: PlateSourceRow): PlateSource {
         ? { label: 'Kısmi Teslim', color: 'purple' }
         : { label: 'Malzeme Bekliyor', color: 'orange' };
     const tooltip = partial
-      ? `Kısmi teslim: ${row.plate_item_delivered_quantity} / ${row.plate_item_quantity} alındı`
+      ? `Kısmi teslim: ${formatQuantity(row.plate_item_delivered_quantity)} / ${formatQuantity(row.plate_item_quantity)} alındı`
       : `${name}${row.plate_item_code ? ` (${row.plate_item_code})` : ''}`;
     return { name, badge, tooltip };
   }

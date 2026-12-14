@@ -21,6 +21,7 @@ import {
   type ComparisonItem,
 } from './comparison';
 import { ComparisonTable } from './ComparisonTable';
+import { DeadlineBadge } from './deadline';
 
 // The "Talep Detayları" modal of pending.js and registry.js (one copy: the
 // pages differ only by the Onay Süreci section and their footer buttons).
@@ -331,6 +332,11 @@ export function ApprovalWorkflow({ approval }: { approval: ApprovalInfo }) {
                 </Text>
               </Text>
             </Group>
+            {isCurrent && stage.due_at ? (
+              <div style={{ marginBottom: 6 }}>
+                <DeadlineBadge dueAt={stage.due_at} />
+              </div>
+            ) : null}
             <Text size="sm" fw={600}>
               Onaylayıcılar:
             </Text>

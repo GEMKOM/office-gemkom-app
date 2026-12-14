@@ -90,6 +90,11 @@ export interface ColumnEditor<T> {
    */
   parse?: (raw: string) => number | null;
   placeholder?: string;
+  /**
+   * Accessible name of the editor (and of the cell), when the column edits a
+   * field other than the one its header names. Default: the header text.
+   */
+  label?: string;
   /** Value the editor opens with. Default: the column value. */
   value?: (row: T) => unknown;
   /**
@@ -310,9 +315,10 @@ export interface DataTableProps<T extends RowData> {
   onRefresh?: () => void;
   /**
    * Shows the Sütunlar menu (it shows anyway when a column has `hideBelow`)
-   * with column ordering, and saves each user's choices under this key on the
-   * backend (/users/me/table-preferences/<key>/). Unique per table and never
-   * renamed, or users lose their layout: lowercase, e.g. 'sales-offers'.
+   * with column ordering, and saves each user's choices and column widths
+   * (every table can be resized by dragging a header's edge) under this key on
+   * the backend (/users/me/table-preferences/<key>/). Unique per table and
+   * never renamed, or users lose their layout: lowercase, e.g. 'sales-offers'.
    */
   columnsKey?: string;
 

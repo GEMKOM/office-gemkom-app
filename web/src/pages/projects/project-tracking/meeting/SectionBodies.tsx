@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { StatusBadge, type StatusFamily } from '@/ui';
 import { TASK_STATUS_FAMILIES } from '../forecast';
-import { fmtEur, fmtHours, fmtInt, fmtPerKg, fmtQty2, fmtShortDate, isSet } from './format';
+import { fmtEur, fmtHours, fmtInt, fmtPerKg, fmtQty, fmtShortDate, isSet } from './format';
 import { FILE_GROUP_LABELS, FINANCIAL_META, mergedFiles } from './MeetingTiles';
 import s from './MeetingView.module.css';
 import type { MeetingBrief, ProcurementRow, SectionDetail, SectionKind } from './types';
@@ -419,7 +419,7 @@ function DeliveryCell({ row: w }: { row: ProcurementRow }) {
     w.stage === 'partial' ? (
       <>
         <span className={s.numOrange} title="Kısmi teslim">
-          {fmtQty2(w.delivered_quantity)} / {fmtQty2(w.quantity)} {w.item_unit || ''} alındı
+          {fmtQty(w.delivered_quantity)} / {fmtQty(w.quantity)} {w.item_unit || ''} alındı
         </span>
         <br />
       </>
@@ -473,7 +473,7 @@ function ProcurementBody({
         </td>
         <td className={s.tdMuted}>{w.request_number || '—'}</td>
         <td>{w.job_no || ''}</td>
-        <td className={s.tdNum}>{fmtInt(w.quantity_to_purchase)}</td>
+        <td className={s.tdNum}>{fmtQty(w.quantity_to_purchase)}</td>
         <td>{PROCUREMENT_STAGE_BADGES[w.stage ?? ''] ?? null}</td>
         <td className={s.tdDate}>
           <DeliveryCell row={w} />

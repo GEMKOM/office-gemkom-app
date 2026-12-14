@@ -32,6 +32,10 @@ export interface ApprovalPolicy {
   selection_priority?: number | null;
   min_amount_eur?: string | number | null;
   max_amount_eur?: string | number | null;
+  /** TRY ceiling used instead of max_amount_eur when every offer is in TRY. */
+  max_amount_try?: string | number | null;
+  /** Work days each stage has to decide; null = no deadline. */
+  stage_deadline_workdays?: number | null;
   is_rolling_mill?: boolean;
   stages?: ApprovalStage[];
   live_workflow_count?: number | null;
@@ -47,6 +51,8 @@ export interface PolicyInput {
   selection_priority: number;
   min_amount_eur: number | null;
   max_amount_eur: number | null;
+  max_amount_try: number | null;
+  stage_deadline_workdays: number | null;
 }
 
 export interface StageInput {

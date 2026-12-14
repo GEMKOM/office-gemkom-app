@@ -52,6 +52,8 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
   // Dönemsel iş maliyeti reads the cost table's data; the endpoint needs
   // view_job_costs, so holders of it can open the page.
   '/accounting/job-cost-by-period': ['view_job_costs'],
+  // Sayım Onayları: whoever approves counts (approve_stock_count), besides the warehouse.
+  '/warehouse/count-approvals': ['approve_stock_count'],
   // Stok Kontrolü replaces blue-app's inventory-allocation page: its grant, or the warehouse.
   '/warehouse/stock-check': ['access_warehouse_inventory_allocation', 'access_warehouse'],
   // Fason: the workshop's outsourced work is followed by manufacturing, the
@@ -62,6 +64,11 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
     'access_planning',
     'access_procurement',
   ],
+  // Their own views of the fason jobs: the warehouse's and procurement's.
+  '/warehouse/fason': ['access_warehouse'],
+  // Kesim Planı Çıkışı: the warehouse hands Lineer Kesim plans to the workshop.
+  '/warehouse/cutting-plans': ['access_warehouse'],
+  '/procurement/fason': ['access_procurement'],
   // Özel gün önizlemesi: the backend honours a previewed date for manage_hr
   // (and staff/superusers), so the page opens for the same people.
   '/human_resources/special-days': ['manage_hr'],
@@ -86,10 +93,11 @@ const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
   // The Depo section's pages follow the warehouse grant ("Page: /warehouse/",
   // codename access_warehouse).
   '/warehouse/counts': ['/warehouse'],
+  '/warehouse/count-approvals': ['/warehouse', '/warehouse/counts'],
   '/warehouse/production-slips': ['/warehouse'],
   '/warehouse/transfers': ['/warehouse'],
-  '/warehouse/hammadde': ['/warehouse'],
-  '/warehouse/is-emri': ['/warehouse'],
+  '/warehouse/raw-materials': ['/warehouse'],
+  '/warehouse/job-stock': ['/warehouse'],
   '/warehouse/goods-receipts': ['/warehouse'],
   // Ana Stok and Ekipman moved here from Planlama › Stok: their old grants
   // still open them (movedRoutes.ts), and the warehouse grant opens them too.
@@ -110,8 +118,23 @@ const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
   '/planning/cnc-cutting/plate-stock': ['/warehouse/plate-stock', '/planning/cnc-cutting/cuts'],
   '/planning/linear-cutting/bar-stock': ['/warehouse/bar-stock', '/planning/linear-cutting/cuts'],
   '/warehouse/mikro-comparison': ['/warehouse'],
-  '/warehouse/piece-counts': ['/warehouse'],
+  // Konumlar: planning and the warehouse keep them (the API checks the same two).
+  '/warehouse/locations': ['/warehouse', '/planning'],
+  '/planning/stock-locations': ['/warehouse/locations'],
+  // İş Emri Reçetesi joins planning, purchasing and warehouse documents of a
+  // job (read-only, no prices): whoever opens one of those lists opens it.
+  '/planning/job-recipe': [
+    '/planning/department-requests',
+    '/planning/items',
+    '/procurement/planning-items',
+    '/procurement/purchase-requests/registry',
+    '/warehouse',
+    '/manufacturing/material-tracking',
+  ],
   '/warehouse/weight-reduction': ['/warehouse'],
+  // Hakediş ve Boya Düşüşleri (temporary, for Mikro): the saha Depo page it
+  // replaces was shown to access_warehouse; the API admits the same grant.
+  '/warehouse/accounting-export': ['/warehouse'],
   // İmalata Çıkış Talepleri lists what Malzeme Takibi creates — same audience — and the
   // warehouse hands them out there (Teslim Et), so the warehouse grant opens it too.
   '/manufacturing/material-tracking/pull-requests': [

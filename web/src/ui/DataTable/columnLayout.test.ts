@@ -4,6 +4,7 @@ import {
   buildLayout,
   getColumnLayout,
   layoutChoices,
+  layoutWidths,
   moveKey,
   parseLayouts,
   resetColumnLayoutStore,
@@ -55,6 +56,16 @@ describe('layout helpers', () => {
     expect(layoutChoices(layout)).toEqual({ b: false, c: true });
   });
 
+  it('carries widths alongside the choices', () => {
+    const layout = buildLayout(cols('a', 'b'), { b: false }, { a: 180, b: 90 });
+    expect(layout).toEqual([
+      { key: 'a', width: 180 },
+      { key: 'b', visible: false, width: 90 },
+    ]);
+    expect(layoutWidths(layout)).toEqual({ a: 180, b: 90 });
+    expect(layoutChoices(layout)).toEqual({ b: false });
+  });
+
   it('moves a key', () => {
     expect(moveKey(['a', 'b', 'c'], 'c', 0)).toEqual(['c', 'a', 'b']);
     expect(moveKey(['a', 'b', 'c'], 'a', 1)).toEqual(['b', 'a', 'c']);
@@ -72,6 +83,18 @@ describe('layout helpers', () => {
         broken: { columns: 'x' },
       }),
     ).toEqual({ offers: [{ key: 'a', visible: false }, { key: 'b' }] });
+    // Widths are kept within what a column can be dragged to; junk is dropped.
+    expect(
+      parseLayouts({
+        t: {
+          columns: [
+            { key: 'a', width: 5 },
+            { key: 'b', width: 99999 },
+            { key: 'c', width: 'x' },
+          ],
+        },
+      }),
+    ).toEqual({ t: [{ key: 'a', width: 40 }, { key: 'b', width: 2000 }, { key: 'c' }] });
   });
 });
 

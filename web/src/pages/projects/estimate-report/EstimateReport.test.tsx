@@ -162,6 +162,66 @@ it('a job order without a report offers Oluştur; a 409 shows the running one', 
   expect(screen.getByRole('button', { name: /Durdur/ })).toBeInTheDocument();
 });
 
+describe('a refused start explains why', () => {
+  async function refuse(body: Record<string, unknown>, status: number) {
+    routes['GET /estimator/estimates/latest/'] = () => json({ detail: 'yok' }, 404);
+    routes['GET /estimator/weld-schedules/270-01/'] = () => json({ detail: 'yok' }, 404);
+    routes['POST /estimator/estimates/'] = () => json(body, status);
+    render({ jobNo: '270-01' });
+    expect(await screen.findByText('Henüz tahmin yok')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: /Oluştur/ })[0]!);
+    return screen.findByRole('alert');
+  }
+
+  it('429 daily budget: title, the server sentence and the amounts', async () => {
+    const notice = await refuse(
+      {
+        code: 'estimator_daily_budget',
+        detail: 'Tahmin aracının bugünkü harcama sınırına ulaşıldı ($41.20 / $40). Yarın tekrar deneyebilirsiniz.',
+        spent_today_usd: 41.2,
+        daily_cap_usd: 40,
+        spent_month_usd: 120.5,
+        monthly_cap_usd: 400,
+        open_executions: 0,
+        max_open_executions: 2,
+      },
+      429,
+    );
+    expect(notice).toHaveAttribute('data-refusal', 'daily');
+    expect(within(notice).getByText('Günlük harcama sınırı doldu')).toBeInTheDocument();
+    expect(notice).toHaveTextContent('Yarın tekrar deneyebilirsiniz.');
+    expect(notice).toHaveTextContent('Bugün $41.20 / $40.00 · Bu ay $120.50 / $400.00');
+    expect(document.querySelector('.est-alert')).toBeNull();
+  });
+
+  it('429 monthly budget', async () => {
+    const notice = await refuse({ code: 'estimator_monthly_budget', detail: '', spent_month_usd: 401, monthly_cap_usd: 400 }, 429);
+    expect(within(notice).getByText('Aylık harcama sınırı doldu')).toBeInTheDocument();
+    // No server sentence: the built-in hint stands in.
+    expect(notice).toHaveTextContent('ayın ilk günü sıfırlanır');
+  });
+
+  it('429 too many runs: the open / maximum count', async () => {
+    const notice = await refuse(
+      { code: 'estimator_concurrency', detail: 'Şu anda 2 tahmin çalışıyor (en fazla 2). Biri bitince tekrar deneyin.', open_executions: 2, max_open_executions: 2 },
+      429,
+    );
+    expect(within(notice).getByText('Şu anda çok fazla tahmin çalışıyor')).toBeInTheDocument();
+    expect(notice).toHaveTextContent('Çalışan: 2 / en fazla 2');
+  });
+
+  it('403 fast mode without the right', async () => {
+    const notice = await refuse({ code: 'fast_not_allowed', detail: 'Hızlı mod (2 kat fiyat) için yetkiniz yok.' }, 403);
+    expect(within(notice).getByText('Hızlı mod için yetkiniz yok')).toBeInTheDocument();
+  });
+
+  it('any other error keeps the generic message', async () => {
+    const notice = await refuse({ detail: 'Sunucu hatası' }, 500);
+    expect(notice).toHaveClass('est-alert');
+    expect(notice).toHaveTextContent('Sunucu hatası');
+  });
+});
+
 it('polls an open run every 5 s until it is done', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   let status = 'running';

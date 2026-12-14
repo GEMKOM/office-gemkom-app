@@ -1,5 +1,6 @@
-import { Text } from '@mantine/core';
+import { Group, Text } from '@mantine/core';
 import type { DepartmentRequest } from '@/api/general/departmentRequests';
+import type { PlanningRequestDraft } from '@/api/planning/planningRequestDrafts';
 import type { PlanningRequest } from '@/api/planning/planningRequests';
 import { formatDate } from '@/lib/format';
 import { FaIcon, StatusBadge, type DataTableColumn } from '@/ui';
@@ -43,6 +44,19 @@ const dateCell = (value: string | null | undefined) => (value ? formatDate(value
 // requestor, department and status, which the backend ignores.
 export const approvedRequestColumns: DataTableColumn<DepartmentRequest>[] = [
   { key: 'id', header: 'Talep No', sortable: true, render: (row) => <RequestNo id={row.id} /> },
+  {
+    // A workshop fason request (büküm, galvaniz…) is marked: it goes on to
+    // procurement like any other, its material follows on the Fason pages.
+    key: 'title',
+    header: 'Başlık',
+    sortable: false,
+    render: (row) => (
+      <Group gap={6} wrap="nowrap">
+        {row.fason_job_id ? <StatusBadge color="orange">Fason</StatusBadge> : null}
+        <Text size="sm">{row.title || '-'}</Text>
+      </Group>
+    ),
+  },
   {
     key: 'requestor_username',
     header: 'Talep Eden',
@@ -148,5 +162,77 @@ export const planningRequestColumns: DataTableColumn<PlanningRequest>[] = [
     header: 'Oluşturulma',
     sortable: true,
     render: (row) => dateCell(row.created_at),
+  },
+];
+
+/**
+ * Taslaklar: planning's drafts. Seen by planning only; the destination is what
+ * "Gönder" will do with it (stock check at the warehouse, or straight to procurement).
+ */
+export const draftColumns: DataTableColumn<PlanningRequestDraft>[] = [
+  {
+    key: 'title',
+    header: 'Başlık',
+    sortable: true,
+    render: (row) => (
+      <Group gap={6} wrap="nowrap">
+        <StatusBadge color="grey">Taslak</StatusBadge>
+        <Text size="sm" fw={500}>
+          {row.title || '(Başlıksız)'}
+        </Text>
+      </Group>
+    ),
+  },
+  {
+    key: 'department_request',
+    header: 'Departman Talebi',
+    sortable: false,
+    render: (row) => (row.department_request ? <RequestNo id={row.department_request} /> : '-'),
+  },
+  {
+    key: 'destination',
+    header: 'Gönderilecek',
+    sortable: false,
+    render: (row) =>
+      row.check_inventory ? (
+        <Text size="sm">
+          <FaIcon icon="fas fa-warehouse" /> Ambar (stok kontrolü)
+        </Text>
+      ) : (
+        <Text size="sm">
+          <FaIcon icon="fas fa-shopping-cart" /> Satın Alma
+        </Text>
+      ),
+  },
+  {
+    key: 'priority',
+    header: 'Öncelik',
+    sortable: false,
+    render: (row) => <PriorityBadge priority={row.priority} />,
+  },
+  {
+    key: 'needed_date',
+    header: 'İhtiyaç Tarihi',
+    sortable: true,
+    render: (row) => dateCell(row.needed_date),
+  },
+  {
+    key: 'item_count',
+    header: 'Ürün Sayısı',
+    sortable: false,
+    render: (row) => `${row.item_count || 0} ürün`,
+  },
+  {
+    key: 'created_by_name',
+    header: 'Oluşturan',
+    sortable: false,
+    render: (row) => <UserCell name={row.created_by_name} />,
+  },
+  {
+    key: 'updated_at',
+    header: 'Son Kayıt',
+    sortable: true,
+    render: (row) =>
+      `${dateCell(row.updated_at)}${row.updated_by_name ? ` · ${row.updated_by_name}` : ''}`,
   },
 ];

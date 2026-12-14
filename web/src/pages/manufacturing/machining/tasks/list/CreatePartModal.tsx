@@ -420,6 +420,7 @@ export function CreatePartModal({ opened, onClose, machines, onCreated }: Create
             </Button>
           </Group>
           <DataTable
+            columnsKey="machining-new-part-operations"
             data={operations}
             columns={columns}
             getRowId={(row) => row.id}

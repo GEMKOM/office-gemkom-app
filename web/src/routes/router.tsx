@@ -211,10 +211,29 @@ export const appRoutes: RouteObject[] = [
       Component: (await import('@/pages/warehouse/WarehouseHubPage')).WarehouseHubPage,
     }),
   },
+  // Konumlar: the shelves and racks stock sits on (warehouse and planning keep them).
+  {
+    path: '/warehouse/locations',
+    lazy: async () => ({
+      Component: (await import('@/pages/warehouse/locations/LocationsPage')).WarehouseLocationsPage,
+    }),
+  },
+  {
+    path: '/planning/stock-locations',
+    lazy: async () => ({
+      Component: (await import('@/pages/warehouse/locations/LocationsPage')).PlanningLocationsPage,
+    }),
+  },
   {
     path: '/warehouse/counts',
     lazy: async () => ({
       Component: (await import('@/pages/warehouse/counts/StockCountsPage')).StockCountsPage,
+    }),
+  },
+  {
+    path: '/warehouse/count-approvals',
+    lazy: async () => ({
+      Component: (await import('@/pages/warehouse/counts/CountApprovalsPage')).CountApprovalsPage,
     }),
   },
   {
@@ -226,13 +245,13 @@ export const appRoutes: RouteObject[] = [
   },
   // Hammadde (free stock) and İş Emri (stock per job): the warehouse's daily inventories.
   {
-    path: '/warehouse/hammadde',
+    path: '/warehouse/raw-materials',
     lazy: async () => ({
       Component: (await import('@/pages/warehouse/inventories/InventoryPages')).HammaddePage,
     }),
   },
   {
-    path: '/warehouse/is-emri',
+    path: '/warehouse/job-stock',
     lazy: async () => ({
       Component: (await import('@/pages/warehouse/inventories/InventoryPages')).IsEmriPage,
     }),
@@ -306,16 +325,17 @@ export const appRoutes: RouteObject[] = [
     }),
   },
   {
-    path: '/warehouse/piece-counts',
-    lazy: async () => ({
-      Component: (await import('@/pages/warehouse/piece-counts/PieceCountsPage')).PieceCountsPage,
-    }),
-  },
-  {
     path: '/warehouse/weight-reduction',
     lazy: async () => ({
       Component: (await import('@/pages/warehouse/weight-reduction/WeightReductionPage'))
         .WeightReductionPage,
+    }),
+  },
+  {
+    path: '/warehouse/accounting-export',
+    lazy: async () => ({
+      Component: (await import('@/pages/warehouse/accounting-export/AccountingExportPage'))
+        .AccountingExportPage,
     }),
   },
   {
@@ -647,6 +667,28 @@ export const appRoutes: RouteObject[] = [
     }),
   },
   {
+    // Depo → Kesim Planı Çıkışı: Lineer Kesim plans handed to the workshop.
+    path: '/warehouse/cutting-plans',
+    lazy: async () => ({
+      Component: (await import('@/pages/warehouse/cutting-plans/CuttingPlanHandOutPage'))
+        .CuttingPlanHandOutPage,
+    }),
+  },
+  {
+    // The warehouse's view of the fason jobs (Depo → Fason Sevkiyatı).
+    path: '/warehouse/fason',
+    lazy: async () => ({
+      Component: (await import('@/pages/general/fason/FasonPage')).WarehouseFasonPage,
+    }),
+  },
+  {
+    // Procurement's view of the fason jobs (Satın Alma → Fason Takibi).
+    path: '/procurement/fason',
+    lazy: async () => ({
+      Component: (await import('@/pages/general/fason/FasonPage')).ProcurementFasonPage,
+    }),
+  },
+  {
     path: '/general/department-requests/list',
     lazy: async () => ({
       Component: (
@@ -909,6 +951,12 @@ export const appRoutes: RouteObject[] = [
     path: '/planning/items',
     lazy: async () => ({
       Component: (await import('@/pages/planning/items/PlanningItemsPage')).PlanningItemsPage,
+    }),
+  },
+  {
+    path: '/planning/job-recipe',
+    lazy: async () => ({
+      Component: (await import('@/pages/planning/job-recipe/JobRecipePage')).JobRecipePage,
     }),
   },
   {
@@ -1267,6 +1315,15 @@ export const publicRoutes: RouteObject[] = [
     path: '/projects/plan-sheet',
     lazy: async () => ({
       Component: (await import('@/pages/projects/plan-sheet/PlanSheetPage')).PlanSheetPage,
+    }),
+  },
+  {
+    // A sales offer's manufacturing plan: a customer's share link without a
+    // session (?share=), or the office's printable preview (?offer=, signed in
+    // through apiFetch).
+    path: '/sales/offer-plan',
+    lazy: async () => ({
+      Component: (await import('@/pages/sales/offer-plan/OfferPlanPage')).OfferPlanPage,
     }),
   },
 ];

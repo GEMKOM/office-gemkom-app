@@ -9,7 +9,7 @@ import {
 } from '@/api/it/approvalPolicies';
 import { confirm, FaIcon, notify, Panel, StatusBadge } from '@/ui';
 import css from './ApprovalsPage.module.css';
-import { PURCHASE_REQUEST, resolverDesc } from './approvalsMeta';
+import { isPurchaseSubject, resolverDesc } from './approvalsMeta';
 import { StageFormModal } from './StageFormModal';
 
 export interface PolicyPanelProps {
@@ -58,7 +58,7 @@ export function PolicyPanel({ policyId, groups, onEditPolicy, onDeletePolicy }: 
 
   const policy = detail.data;
   const stages = [...(policy.stages ?? [])].sort((a, b) => a.order - b.order);
-  const purchase = policy.subject_type === PURCHASE_REQUEST;
+  const purchase = isPurchaseSubject(policy.subject_type);
 
   const deleteStage = async (stage: ApprovalStage) => {
     if (!(await confirmDelete(`"${stage.name}" aşamasını silmek istediğinize emin misiniz?`))) return;
@@ -97,6 +97,16 @@ export function PolicyPanel({ policyId, groups, onEditPolicy, onDeletePolicy }: 
             {purchase && policy.max_amount_eur != null ? (
               <Text size="sm" c="dimmed">
                 Maks: €{policy.max_amount_eur}
+              </Text>
+            ) : null}
+            {purchase && policy.max_amount_try != null ? (
+              <Text size="sm" c="dimmed">
+                Maks (yalnız TL): ₺{policy.max_amount_try}
+              </Text>
+            ) : null}
+            {purchase && policy.stage_deadline_workdays != null ? (
+              <Text size="sm" c="dimmed">
+                <FaIcon icon="fas fa-hourglass-half" /> Aşama süresi: {policy.stage_deadline_workdays} iş günü
               </Text>
             ) : null}
             {policy.is_rolling_mill ? (

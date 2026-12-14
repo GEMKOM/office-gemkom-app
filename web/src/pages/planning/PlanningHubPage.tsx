@@ -72,6 +72,7 @@ const LINKS = {
   waiting: [
     { label: 'Departman Talepleri', link: REQUESTS },
     { label: 'Malzeme Maliyeti Satırları', link: PROCUREMENT_LINES },
+    { label: 'İş Emri Reçetesi', link: '/planning/job-recipe' },
   ],
   cnc: [
     { label: 'Kesimler', link: CNC_CUTS },

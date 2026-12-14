@@ -1,4 +1,4 @@
-import { Button, Group, Stack, Text } from '@mantine/core';
+import { Box, Button, Group, Stack, Text, Tooltip } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import {
@@ -13,17 +13,20 @@ import {
   FileDropInput,
   FormModal,
   notify,
+  SizedQuantity,
   SizeNote,
+  StatusBadge,
   type CellEdit,
   type CellValue,
   type DataTableColumn,
   type RowAction,
 } from '@/ui';
-import { formatNumber } from '@/lib/format';
+import { formatNumber, formatQuantity } from '@/lib/format';
 import uiClasses from '@/ui/ui.module.css';
 import { CutBreakdownModal } from './CutBreakdownModal';
 import {
   applyExcelToLine,
+  clipText,
   compareStats,
   emptyLine,
   excelDiff,
@@ -38,8 +41,11 @@ import {
   isFieldChanged,
   isLineChanged,
   lineAmount,
+  lineSizeParts,
   linesForSubmit,
+  NAME_CHAR_LIMIT,
   numberText,
+  PRICE_SOURCE_SHORT,
   readExcelCompare,
   restoreLine,
   withSnapshots,
@@ -366,6 +372,7 @@ export function ProcurementLinesModal({
         <ApplyExcelContext.Provider value={applyExcel}>
           <BreakdownContext.Provider value={setBreakdown}>
             <DataTable
+              columnsKey="procurement-lines-edit"
               data={rows}
               columns={columns}
               getRowId={(row) => row.key}
@@ -444,6 +451,77 @@ function ApplyExcelButton({ lineKey }: { lineKey: string }) {
   );
 }
 
+/** Shorter while the three Excel columns are shown, so the table still fits a laptop. */
+const COMPARE_NAME_LIMIT = 32;
+
+/**
+ * The item name cut at `limit` characters, its size note under it;
+ * the full name and the Açıklama show on hover. A line without an item name
+ * shows its Açıklama in the name's place.
+ */
+function NameCell({ line, limit }: { line: EditLine; limit: number }) {
+  const name = line.item_name.trim();
+  // Preview lines carry the name as their Açıklama; it adds nothing then.
+  const description = line.item_description.trim();
+  const note = description === name ? '' : description;
+  const shown = name || note;
+  const hover = [
+    name.length > limit ? name : '',
+    name && note ? `Açıklama: ${note}` : '',
+    !name && note.length > limit ? note : '',
+  ].filter(Boolean);
+  return (
+    <>
+      <Tooltip
+        label={hover.join('\n')}
+        disabled={hover.length === 0}
+        multiline
+        maw={360}
+        withArrow
+        openDelay={200}
+        style={{ whiteSpace: 'pre-line' }}
+      >
+        <Box component="span" style={{ whiteSpace: 'nowrap' }} data-testid="line-name">
+          {shown ? (
+            <Text span size="sm">
+              {clipText(shown, limit)}
+            </Text>
+          ) : (
+            muted('Açıklama')
+          )}
+          {name && note ? (
+            <>
+              {' '}
+              <FaIcon icon="fas fa-comment-dots" color="var(--mantine-color-dimmed)" />
+            </>
+          ) : null}
+        </Box>
+      </Tooltip>
+      {/* Pieces first under Miktar while the quantity is the previewed one. */}
+      {lineSizeParts(line) ? null : <SizeNote text={line.size_summary} />}
+    </>
+  );
+}
+
+/** Fiyat Kaynağı as a short badge; the full label and the price date on hover. */
+function PriceSourceBadge({ line }: { line: EditLine }) {
+  if (!line.price_source) return muted('–');
+  const short = PRICE_SOURCE_SHORT[line.price_source];
+  const date = formatPriceDate(line.price_date);
+  const hover = [formatPriceSource(line.price_source), date !== '–' ? `Tarih: ${date}` : '']
+    .filter(Boolean)
+    .join('\n');
+  return (
+    <Tooltip label={hover} multiline maw={300} withArrow style={{ whiteSpace: 'pre-line' }}>
+      <Box component="span" style={{ whiteSpace: 'nowrap' }}>
+        <StatusBadge color={short?.color ?? 'grey'}>
+          {short?.label ?? line.price_source}
+        </StatusBadge>
+      </Box>
+    </Tooltip>
+  );
+}
+
 function buildColumns(compare: ExcelCompare | null): DataTableColumn<EditLine>[] {
   const diffOf = (line: EditLine) => {
     const match = excelMatchFor(compare, line);
@@ -475,7 +553,8 @@ function buildColumns(compare: ExcelCompare | null): DataTableColumn<EditLine>[]
               ) : null}
             </Group>
             {line.flags?.length ? (
-              <Text size="xs" c="orange">
+              // Wraps under the code instead of widening the column.
+              <Text size="xs" c="orange" style={{ whiteSpace: 'normal' }}>
                 {[
                   cutFlagText(line.flags?.filter((f) => f !== 'partly_priced')),
                   line.flags?.includes('partly_priced') && line.unpriced_kg
@@ -487,45 +566,60 @@ function buildColumns(compare: ExcelCompare | null): DataTableColumn<EditLine>[]
               </Text>
             ) : null}
           </Stack>
+        ) : line.from_bar_cuts ? (
+          // A bar card from the job's Lineer Kesim cutting plans: cut + loss share.
+          <Stack gap={2} align="flex-start">
+            <span className={uiClasses.code}>{line.item_code || '–'}</span>
+            <Text size="xs" c="dimmed">
+              {`Kesim planı${line.cut_count != null ? ` · ${line.cut_count} boy` : ''}${
+                line.flags?.includes('plan_not_handed_out') ? ' · çıkış bekleniyor' : ''
+              }`}
+            </Text>
+          </Stack>
         ) : (
           <span className={uiClasses.code}>{line.item_code || '–'}</span>
         ),
     },
     {
-      key: 'item_name',
-      header: 'Malzeme Adı',
-      render: (line) => (
-        <>
-          {muted(line.item_name || '–')}
-          <SizeNote text={line.size_summary} />
-        </>
-      ),
-    },
-    {
+      // Malzeme Adı, which edits the line's Açıklama: the description is no
+      // column of its own (too wide for a laptop), it shows on hover.
       key: 'item_description',
-      header: 'Açıklama',
-      editable: { type: 'text', placeholder: 'Açıklama' },
-      render: (line) => line.item_description || muted('Açıklama'),
+      header: 'Malzeme Adı',
+      editable: { type: 'text', placeholder: 'Açıklama', label: 'Açıklama' },
+      render: (line) => (
+        <NameCell line={line} limit={compare ? COMPARE_NAME_LIMIT : NAME_CHAR_LIMIT} />
+      ),
     },
     {
       key: 'quantity',
       header: 'Miktar',
-      width: 130,
+      width: 100,
+      align: 'right',
       editable: numberEditor('quantity'),
       render: (line) => {
         const bad = diffOf(line)?.diff.qtyDiffers;
+        const parts = lineSizeParts(line);
+        if (parts) {
+          return (
+            <span style={bad ? danger : undefined}>
+              <SizedQuantity sizeParts={parts} />
+            </span>
+          );
+        }
         return (
-          <>
-            <span style={bad ? danger : undefined}>{showNumber(line.quantity) || '0'}</span>{' '}
+          <span style={{ whiteSpace: 'nowrap' }}>
+            <span style={bad ? danger : undefined}>
+              {line.quantity === '' ? '0' : formatQuantity(line.quantity)}
+            </span>{' '}
             {muted(line.item_unit || '–')}
-          </>
+          </span>
         );
       },
     },
     {
       key: 'unit_price',
       header: 'Birim Fiyat (EUR)',
-      width: 120,
+      width: 95,
       align: 'right',
       editable: numberEditor('unit_price'),
       render: (line) => {
@@ -539,7 +633,7 @@ function buildColumns(compare: ExcelCompare | null): DataTableColumn<EditLine>[]
     {
       key: 'amount',
       header: 'Tutar (EUR)',
-      width: 110,
+      width: 90,
       align: 'right',
       accessor: (line) => lineAmount(line),
       render: (line) => lineAmount(line).toFixed(2),
@@ -551,14 +645,20 @@ function buildColumns(compare: ExcelCompare | null): DataTableColumn<EditLine>[]
       {
         key: 'excel_qty',
         header: 'Excel Miktar',
-        width: 100,
+        width: 80,
         align: 'right',
         render: (line) => {
           const found = diffOf(line);
           if (!found) {
             return (
-              <Text span size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-                <FaIcon icon="fas fa-question-circle" /> Excel&apos;de bulunamadı
+              <Text
+                span
+                size="sm"
+                c="dimmed"
+                style={{ whiteSpace: 'nowrap' }}
+                title="Excel'de bulunamadı"
+              >
+                <FaIcon icon="fas fa-question-circle" /> Yok
               </Text>
             );
           }
@@ -572,7 +672,7 @@ function buildColumns(compare: ExcelCompare | null): DataTableColumn<EditLine>[]
       {
         key: 'excel_unit',
         header: 'Excel Birim Fiyat',
-        width: 110,
+        width: 90,
         align: 'right',
         render: (line) => {
           const found = diffOf(line);
@@ -589,7 +689,7 @@ function buildColumns(compare: ExcelCompare | null): DataTableColumn<EditLine>[]
       {
         key: 'excel_amount',
         header: 'Excel Tutar (EUR)',
-        width: 150,
+        width: 110,
         align: 'right',
         render: (line) => {
           const found = diffOf(line);
@@ -608,17 +708,20 @@ function buildColumns(compare: ExcelCompare | null): DataTableColumn<EditLine>[]
     );
   }
 
-  columns.push(
-    {
-      key: 'price_source',
-      header: 'Fiyat Kaynağı',
-      render: (line) => muted(formatPriceSource(line.price_source)),
-    },
-    {
+  columns.push({
+    key: 'price_source',
+    header: 'Fiyat Kaynağı',
+    width: 80,
+    render: (line) => <PriceSourceBadge line={line} />,
+  });
+  // The Excel columns take its room; the date stays in the badge's hover text.
+  if (!compare) {
+    columns.push({
       key: 'price_date',
       header: 'Fiyat Tarihi',
+      width: 85,
       render: (line) => muted(formatPriceDate(line.price_date)),
-    },
-  );
+    });
+  }
   return columns;
 }

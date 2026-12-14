@@ -1,0 +1,95 @@
+import { daysBetween } from '../../../shared/dueDates';
+import { LINE_FILTER_DEFAULTS, lineParams, type LineFilters } from './linesFilters';
+import { daysWaiting, maxPieces, startQty } from './lineQuantities';
+
+const filters = (over: Partial<LineFilters>): LineFilters => ({ ...(LINE_FILTER_DEFAULTS as LineFilters), ...over });
+
+describe('lineParams', () => {
+  it('shows the lines waiting for a talep by default', () => {
+    expect(lineParams(filters({}))).toEqual({ available_for_procurement: true });
+  });
+
+  it('maps Durum onto the backend filters', () => {
+    expect(lineParams(filters({ status: 'not_started' }))).toEqual({ available_for_procurement: true, conversion: 'none' });
+    expect(lineParams(filters({ status: 'partial' }))).toEqual({ available_for_procurement: true, conversion: 'partial' });
+    expect(lineParams(filters({ status: 'in_pr' }))).toEqual({ needs_purchase: true, conversion: 'full' });
+    expect(lineParams(filters({ status: 'all' }))).toEqual({ needs_purchase: true });
+  });
+
+  it('sends every filter under its backend name; ranges with one day fill both ends', () => {
+    expect(
+      lineParams(
+        filters({
+          assignee: 'none',
+          planning_request_number: ' PLR-2026 ',
+          item_code: '0018',
+          item_name: 'civata',
+          family: ['0018', '0003'],
+          job_no: '254',
+          created_by: '12',
+          department: 'manufacturing',
+          needed: { start: '2026-12-01', end: '2026-12-31' },
+          created: { start: '2026-11-05', end: '' },
+          ready: { start: '', end: '2026-12-02' },
+          priority: 'urgent',
+          critical: true,
+          qty_min: '10,5',
+          qty_max: 'abc',
+        }),
+      ),
+    ).toEqual({
+      available_for_procurement: true,
+      procurement_assignee: 'none',
+      planning_request_number: 'PLR-2026',
+      item_code: '0018',
+      item_name: 'civata',
+      item_category: '0018,0003',
+      job_no: '254',
+      created_by: '12',
+      department: 'manufacturing',
+      needed_date_after: '2026-12-01',
+      needed_date_before: '2026-12-31',
+      request_created_after: '2026-11-05',
+      request_created_before: '2026-11-05',
+      ready_after: '2026-12-02',
+      ready_before: '2026-12-02',
+      request_priority: 'urgent',
+      is_critical: true,
+      quantity_to_purchase_min: '10.5',
+    });
+  });
+});
+
+describe('line quantities', () => {
+  const line = (remaining: string) =>
+    ({ id: 1, quantity_to_purchase: remaining, quantity_remaining_for_purchase: remaining }) as Parameters<typeof maxPieces>[0];
+
+  it('counts a piece stored a little under its size, like the backend pieces_for', () => {
+    // One 45 mm bar piece saved as 0.04 m when quantities had 2 decimals.
+    expect(maxPieces(line('0.040'), 0.045)).toBe(1);
+    expect(maxPieces(line('0.045'), 0.045)).toBe(1);
+    expect(maxPieces(line('0.090'), 0.045)).toBe(2);
+    expect(maxPieces(line('0.13'), 0.045)).toBe(3);
+  });
+
+  it('takes only the whole pieces that fit when the rest is more than rounding', () => {
+    expect(maxPieces(line('2900.000'), 706.5)).toBe(4);
+    expect(maxPieces(line('0.030'), 0.045)).toBe(0);
+    expect(maxPieces(line('0.065'), 0.045)).toBe(1);
+  });
+
+  it('a line starts with all that is left, whole pieces on a sized line', () => {
+    expect(startQty(line('12.5'))).toBe(12.5);
+    expect(startQty({ ...line('2900.000'), piece_quantity: '706.5' })).toBe(2826);
+    // A bronze bar stored as 0.04 m: its one 0.045 m piece, never more than is left.
+    expect(startQty({ ...line('0.040'), piece_quantity: '0.045' })).toBe(0.04);
+  });
+
+  it('days are counted on calendar days; waiting runs from release, else from the request', () => {
+    const now = new Date(2026, 10, 9, 8, 30);
+    expect(daysBetween('2026-11-06', now)).toBe(3);
+    expect(daysWaiting({ id: 1, ready_at: '2026-11-02T23:00:00', request_created_at: '2026-10-01T09:00:00' }, now)).toBe(7);
+    expect(daysWaiting({ id: 1, ready_at: null, request_created_at: '2026-11-08T09:00:00' }, now)).toBe(1);
+    expect(daysWaiting({ id: 1 }, now)).toBeNull();
+  });
+});

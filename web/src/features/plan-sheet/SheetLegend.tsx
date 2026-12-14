@@ -16,6 +16,10 @@ export function SheetLegend({ className }: { className?: string }) {
         {tr('geride', 'behind')}
       </span>
       <span>
+        <i data-lg="done" />
+        {tr('tamamlandı', 'done')}
+      </span>
+      <span>
         <i data-lg="ext" />
         {tr('öngörülen uzama', 'projected overrun')}
       </span>
@@ -36,7 +40,12 @@ export function SheetSummaryChips({ summary }: { summary: SheetSummary | null | 
   return (
     <>
       {summaryChips(summary).map((chip) => (
-        <span key={chip.text} className={classes.chip} data-chip={chip.cls} title={chip.title || undefined}>
+        <span
+          key={chip.text}
+          className={classes.chip}
+          data-chip={chip.cls}
+          title={chip.title || undefined}
+        >
           {chip.text}
         </span>
       ))}

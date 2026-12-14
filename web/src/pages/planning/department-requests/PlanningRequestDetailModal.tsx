@@ -1,4 +1,4 @@
-import { Badge, Box, Button, Group, Stack, Table, Text, TextInput } from '@mantine/core';
+import { Badge, Box, Button, Group, Stack, Table, Text, TextInput, Tooltip } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -6,8 +6,12 @@ import {
   markReadyForProcurement,
   planningRequestKeys,
   type PlanningRequest,
+  type PlanningRequestItem,
   type PurchaseRequestInfo,
 } from '@/api/planning/planningRequests';
+import type { SizeParts } from '@/api/types';
+import { clip, formatQuantity } from '@/lib/format';
+import { shareSizeParts } from '@/lib/sizeParts';
 import {
   DetailModal,
   errorMessage,
@@ -15,6 +19,7 @@ import {
   FileAttachments,
   FormModal,
   notify,
+  SizedQuantity,
   SizeNote,
   StatusBadge,
   type DetailSection,
@@ -23,7 +28,13 @@ import { NeoAskButton } from '@/neo';
 import { PlanningStatusBadge, PriorityBadge } from './columns';
 import { toAttachmentFiles } from './DepartmentRequestDetailModal';
 import { downloadItemsCsv } from './exportCsv';
-import { formatQuantity, purchaseRequestFamily } from './logic';
+import { purchaseRequestFamily } from './logic';
+import {
+  StockFillsMark,
+  StockSwitchButton,
+  StockSwitchModal,
+  SWITCHABLE_STATUSES,
+} from './StockSwitch';
 
 function PurchaseRequests({ info }: { info: PurchaseRequestInfo[] | null | undefined }) {
   if (!info || info.length === 0) return <>-</>;
@@ -38,63 +49,178 @@ function PurchaseRequests({ info }: { info: PurchaseRequestInfo[] | null | undef
   );
 }
 
-function ItemsTable({ request }: { request: PlanningRequest }) {
+/** Ürün Adı stops here with "…"; the full name is in the hover (as in Malzeme Maliyeti Satırları). */
+export const ITEM_NAME_LIMIT = 40;
+
+/**
+ * The name, clipped, with the line's Açıklama and Özellikler in the hover:
+ * they used to be columns of their own and pushed the table past a laptop
+ * screen. A note icon marks a line that has either.
+ */
+function ItemNameCell({ item }: { item: PlanningRequestItem }) {
+  const name = (item.item_name || '').trim();
+  const description = (item.item_description || '').trim();
+  const specs = (item.specifications || '').trim();
+  const shown = name || description;
+  const hover = [
+    shown.length > ITEM_NAME_LIMIT ? shown : '',
+    name && description ? `Açıklama: ${description}` : '',
+    specs ? `Özellikler: ${specs}` : '',
+  ].filter(Boolean);
+  const hasNote = Boolean((name && description) || specs);
   return (
-    <Table.ScrollContainer minWidth={1200}>
-      <Table striped withTableBorder verticalSpacing={6} fz="sm">
+    <Tooltip
+      label={hover.join('\n')}
+      disabled={hover.length === 0}
+      multiline
+      maw={360}
+      withArrow
+      openDelay={200}
+      style={{ whiteSpace: 'pre-line' }}
+    >
+      <Box component="span" style={{ whiteSpace: 'nowrap' }} data-testid="item-name">
+        {shown ? clip(shown, ITEM_NAME_LIMIT) : '-'}
+        {hasNote ? (
+          <>
+            {' '}
+            <FaIcon icon="fas fa-comment-dots" color="var(--mantine-color-dimmed)" />
+          </>
+        ) : null}
+      </Box>
+    </Tooltip>
+  );
+}
+
+/** A share of the line (from stock / to buy): pieces first for plate / boy, else "12 adet". */
+function Share({
+  parts,
+  quantity,
+  unit,
+  bold,
+}: {
+  parts: SizeParts | null;
+  quantity: PlanningRequestItem['quantity'];
+  unit: string;
+  bold?: boolean;
+}) {
+  if (parts) return <SizedQuantity sizeParts={parts} />;
+  return (
+    <Text span size="sm" fw={bold ? 700 : undefined} style={{ whiteSpace: 'nowrap' }}>
+      {formatQuantity(quantity || 0)}{' '}
+      <Text span size="xs" c="dimmed">
+        {unit}
+      </Text>
+    </Text>
+  );
+}
+
+const nowrap = { whiteSpace: 'nowrap' } as const;
+
+function ItemsTable({
+  request,
+  onFillFromStock,
+}: {
+  request: PlanningRequest;
+  onFillFromStock: (item: PlanningRequestItem) => void;
+}) {
+  // Stoktan Karşıla only while the request is with procurement.
+  const canSwitch = SWITCHABLE_STATUSES.has(request.status ?? '');
+  return (
+    <Table.ScrollContainer minWidth={880}>
+      <Table
+        striped
+        withTableBorder
+        verticalSpacing={4}
+        horizontalSpacing="xs"
+        fz="sm"
+        data-testid="planning-items-table"
+      >
         <Table.Thead>
           <Table.Tr>
-            <Table.Th>#</Table.Th>
-            <Table.Th style={{ minWidth: 200, whiteSpace: 'nowrap' }}>Ürün Kodu</Table.Th>
+            <Table.Th w={28}>#</Table.Th>
+            <Table.Th style={nowrap}>Ürün Kodu</Table.Th>
             <Table.Th>Ürün Adı</Table.Th>
-            <Table.Th>Ürün Açıklaması</Table.Th>
-            <Table.Th>İş No</Table.Th>
-            <Table.Th>Envanterden</Table.Th>
-            <Table.Th>Satın Alınacak</Table.Th>
-            <Table.Th>Birim</Table.Th>
+            <Table.Th style={nowrap}>İş No</Table.Th>
+            <Table.Th ta="right">Envanterden</Table.Th>
+            <Table.Th ta="right" style={nowrap}>
+              Satın Alınacak
+            </Table.Th>
             <Table.Th>Öncelik</Table.Th>
-            <Table.Th>Özellikler</Table.Th>
-            <Table.Th>Satın Alma Talebi</Table.Th>
-            <Table.Th>Dosyalar</Table.Th>
+            <Table.Th style={nowrap}>Satın Alma Talebi</Table.Th>
+            <Table.Th ta="center" w={48}>
+              <Tooltip label="Dosyalar" withArrow>
+                <span aria-label="Dosyalar">
+                  <FaIcon icon="fas fa-paperclip" />
+                </span>
+              </Tooltip>
+            </Table.Th>
+            {canSwitch ? (
+              <Table.Th w={40} aria-label="Stoktan Karşıla">
+                <Tooltip label="Stoktan Karşıla" withArrow>
+                  <span>
+                    <FaIcon icon="fas fa-dolly" />
+                  </span>
+                </Tooltip>
+              </Table.Th>
+            ) : null}
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
           {(request.items ?? []).map((item, index) => {
             const files = item.files?.length ?? 0;
+            // A plate / boy line: each share in pieces first ("3 adet × 0,05 m").
+            const unit = item.item_unit || 'adet';
+            const fromStock = shareSizeParts(item, item.quantity_from_inventory, {
+              lineQuantity: item.quantity,
+              unit,
+            });
+            const toBuy = shareSizeParts(item, item.quantity_to_purchase, {
+              lineQuantity: item.quantity,
+              unit,
+            });
             return (
               <Table.Tr key={item.id ?? index}>
-                <Table.Td>{index + 1}</Table.Td>
-                <Table.Td fw={700} style={{ whiteSpace: 'nowrap' }}>
+                <Table.Td c="dimmed">{index + 1}</Table.Td>
+                <Table.Td fw={700} style={nowrap}>
                   {item.item_code || '-'}
                 </Table.Td>
-                <Table.Td>{item.item_name || '-'}</Table.Td>
-                <Table.Td>{item.item_description || '-'}</Table.Td>
-                <Table.Td>{item.job_no || '-'}</Table.Td>
-                <Table.Td>{formatQuantity(item.quantity_from_inventory || 0)}</Table.Td>
                 <Table.Td>
-                  <Text size="sm" fw={700}>
-                    {formatQuantity(item.quantity_to_purchase || 0)}
-                  </Text>
-                  {/* A plate / boy line: the pieces its quantity comes from. */}
-                  <SizeNote text={item.size_summary || item.size_label} />
+                  <ItemNameCell item={item} />
                 </Table.Td>
-                <Table.Td>{item.item_unit || 'adet'}</Table.Td>
+                <Table.Td style={nowrap}>{item.job_no || '-'}</Table.Td>
+                <Table.Td ta="right">
+                  <Share parts={fromStock} quantity={item.quantity_from_inventory} unit={unit} />
+                  <StockFillsMark item={item} />
+                </Table.Td>
+                <Table.Td ta="right">
+                  <Share parts={toBuy} quantity={item.quantity_to_purchase} unit={unit} bold />
+                  {/* The pieces its quantity comes from, unless a share already shows them. */}
+                  {fromStock || toBuy ? null : (
+                    <SizeNote text={item.size_summary || item.size_label} />
+                  )}
+                </Table.Td>
                 <Table.Td>
                   <PriorityBadge priority={item.priority || 'normal'} />
                 </Table.Td>
-                <Table.Td>{item.specifications || '-'}</Table.Td>
                 <Table.Td>
                   <PurchaseRequests info={item.purchase_request_info} />
                 </Table.Td>
-                <Table.Td>
+                <Table.Td ta="center">
                   {files > 0 ? (
-                    <Badge color="cyan" variant="light">
-                      {files} dosya
+                    <Badge color="cyan" variant="light" size="sm" title={`${files} dosya`}>
+                      {files}
                     </Badge>
                   ) : (
-                    '-'
+                    <Text span c="dimmed">
+                      -
+                    </Text>
                   )}
                 </Table.Td>
+                {canSwitch ? (
+                  <Table.Td ta="center">
+                    <StockSwitchButton item={item} onOpen={onFillFromStock} />
+                  </Table.Td>
+                ) : null}
               </Table.Tr>
             );
           })}
@@ -185,6 +311,7 @@ export function PlanningRequestDetailModal({
   onClose,
 }: PlanningRequestDetailModalProps) {
   const [erpOpen, setErpOpen] = useState(false);
+  const [fillItem, setFillItem] = useState<PlanningRequestItem | null>(null);
   const items = r?.items ?? [];
   const sections: DetailSection[] = r
     ? [
@@ -192,39 +319,39 @@ export function PlanningRequestDetailModal({
           title: 'Genel Bilgiler',
           icon: 'fas fa-info-circle',
           fields: [
-            { label: 'Talep No', value: `#${r.id}`, span: 6 },
+            { label: 'Talep No', value: `#${r.id}`, span: 3 },
             {
               label: 'Talep Numarası',
               value: r.request_number,
-              span: 6,
+              span: 3,
               hidden: !r.request_number,
             },
             {
               label: 'Oluşturan',
               value: r.created_by_full_name || r.created_by_username || 'Bilinmiyor',
-              span: 6,
+              span: 3,
             },
-            { label: 'Durum', render: <PlanningStatusBadge row={r} />, span: 6 },
-            { label: 'Oluşturulma', value: r.created_at, type: 'datetime', span: 6 },
-            { label: 'Son Güncelleme', value: r.updated_at, type: 'datetime', span: 6 },
+            { label: 'Durum', render: <PlanningStatusBadge row={r} />, span: 3 },
+            { label: 'Oluşturulma', value: r.created_at, type: 'datetime', span: 3 },
+            { label: 'Son Güncelleme', value: r.updated_at, type: 'datetime', span: 3 },
             {
               label: 'Hazır Olma Tarihi',
               value: r.ready_at,
               type: 'datetime',
-              span: 6,
+              span: 3,
               hidden: !r.ready_at,
             },
             {
               label: 'Dönüştürülme Tarihi',
               value: r.converted_at,
               type: 'datetime',
-              span: 6,
+              span: 3,
               hidden: !r.converted_at,
             },
             {
               label: 'Departman Talebi',
               value: `#${r.department_request}`,
-              span: 6,
+              span: 3,
               hidden: !r.department_request,
             },
           ],
@@ -233,7 +360,9 @@ export function PlanningRequestDetailModal({
           title: 'Talep Bilgileri',
           icon: 'fas fa-clipboard-list',
           fields: [
-            { label: 'Başlık', value: r.title, span: 12, hidden: !r.title },
+            { label: 'Başlık', value: r.title, span: 6, hidden: !r.title },
+            { label: 'Öncelik', render: <PriorityBadge priority={r.priority} />, span: 3 },
+            { label: 'İhtiyaç Tarihi', value: r.needed_date, type: 'date', span: 3 },
             {
               label: 'Açıklama',
               render: (
@@ -241,18 +370,16 @@ export function PlanningRequestDetailModal({
                   {r.description || '-'}
                 </Text>
               ),
-              span: 12,
+              span: 9,
             },
-            { label: 'Öncelik', render: <PriorityBadge priority={r.priority} />, span: 6 },
-            { label: 'İhtiyaç Tarihi', value: r.needed_date, type: 'date', span: 6 },
-            { label: 'Ürün Sayısı', value: `${items.length} ürün`, span: 6 },
+            { label: 'Ürün Sayısı', value: `${items.length} ürün`, span: 3 },
           ],
         },
         {
           title: 'Talep Edilen Ürünler',
           icon: 'fas fa-boxes',
           hidden: items.length === 0,
-          content: <ItemsTable request={r} />,
+          content: <ItemsTable request={r} onFillFromStock={setFillItem} />,
         },
         {
           title: 'Talep Dosyaları',
@@ -284,7 +411,8 @@ export function PlanningRequestDetailModal({
         title="Planlama Talebi Detayları"
         subtitle={r?.request_number || r?.title || undefined}
         icon="fas fa-clipboard-list"
-        size="xl"
+        // Wide enough for the lines table on a laptop (same as Malzeme Maliyeti Satırları).
+        size={1140}
         loading={loading}
         sections={sections}
         headerActions={
@@ -324,6 +452,7 @@ export function PlanningRequestDetailModal({
           ) : null
         }
       />
+      {fillItem ? <StockSwitchModal item={fillItem} onClose={() => setFillItem(null)} /> : null}
       {erpOpen && r ? (
         <ErpCodeModal
           request={r}

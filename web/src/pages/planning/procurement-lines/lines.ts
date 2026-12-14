@@ -3,6 +3,9 @@ import type {
   ProcurementLineInput,
   ProcurementLinePreview,
 } from '@/api/planning/procurementLines';
+import { clip } from '@/lib/format';
+import type { SizeParts } from '@/api/types';
+import type { StatusFamily } from '@/ui';
 import type { WorkBook } from 'xlsx';
 
 // The line editor's model and the Excel price compare, ported function by
@@ -27,6 +30,10 @@ export interface EditLine {
   item_description: string;
   /** Preview of a sized bar line: its size ("6000 mm × 3 adet · 18 m · 110 kg"). */
   size_summary?: string | null;
+  /** The same size pieces first ("3 adet × 0,05 m" / "toplam 0,15 m"), for `size_quantity`. */
+  size_parts?: SizeParts | null;
+  /** The preview quantity the size is for; an edited quantity no longer matches it. */
+  size_quantity?: string | null;
   quantity: string;
   unit_price: string;
   planning_request_item: number | null;
@@ -35,6 +42,8 @@ export interface EditLine {
   price_date: string | null;
   /** A plate card's kg from the job's finished cuts (preview, or saved from one). */
   from_cuts?: boolean;
+  /** From the job's Lineer Kesim cutting plans (bar cut + loss share). */
+  from_bar_cuts?: boolean;
   /** Its breakdown key (cut-breakdown ?group=). */
   cut_group?: string | null;
   cut_count?: number | null;
@@ -86,6 +95,7 @@ export function fromSavedLines(lines: ProcurementLine[]): EditLine[] {
     price_source: line.price_source ?? null,
     price_date: line.price_date ?? null,
     from_cuts: line.source === 'cuts',
+    from_bar_cuts: line.source === 'bar_cuts',
     cut_group: line.cut_group || null,
   }));
 }
@@ -101,6 +111,8 @@ export function fromPreviewLines(preview: ProcurementLinePreview[]): EditLine[] 
     item_unit: str(p.item_unit),
     item_description: str(p.item_description),
     size_summary: p.size_summary || null,
+    size_parts: p.size_parts ?? null,
+    size_quantity: p.size_parts ? str(p.quantity, '0') : null,
     quantity: str(p.quantity, '0'),
     unit_price:
       p.unit_price_eur != null && p.unit_price_eur !== '' ? String(p.unit_price_eur) : '0',
@@ -109,13 +121,21 @@ export function fromPreviewLines(preview: ProcurementLinePreview[]): EditLine[] 
     price_source: p.price_source ?? null,
     price_date: p.price_date ?? null,
     from_cuts: p.source === 'cuts',
+    from_bar_cuts: p.source === 'bar_cuts',
     cut_group: p.cut_group || null,
     cut_count: p.cut_count ?? null,
     fire_estimated: Boolean(p.fire_estimated),
-    unpriced_kg:
-      p.unpriced_kg != null && Number(p.unpriced_kg) > 0 ? String(p.unpriced_kg) : null,
+    unpriced_kg: p.unpriced_kg != null && Number(p.unpriced_kg) > 0 ? String(p.unpriced_kg) : null,
     flags: p.flags ?? [],
   }));
+}
+
+/** A sized preview line's parts while its quantity is still the one they describe. */
+export function lineSizeParts(line: EditLine): SizeParts | null {
+  if (!line.size_parts || line.size_quantity == null) return null;
+  return Math.abs(Number(line.quantity) - Number(line.size_quantity)) < 1e-9
+    ? line.size_parts
+    : null;
 }
 
 /**
@@ -192,7 +212,7 @@ export function restoreLine(line: EditLine): EditLine {
 
 /**
  * clampDecimals: clean numeric strings are cut to the backend's decimal
- * places (quantity 2, unit_price 6); anything else passes so DRF reports it.
+ * places (quantity 3, unit_price 6); anything else passes so DRF reports it.
  */
 export function clampDecimals(value: string, places: number): string {
   const s = String(value ?? '').trim();
@@ -213,13 +233,15 @@ export function linesForSubmit(lines: EditLine[]): ProcurementLineInput[] {
     payload.push({
       item: item || undefined,
       item_description: itemDesc || undefined,
-      quantity: line.quantity !== '' ? clampDecimals(line.quantity, 2) : '0',
+      quantity: line.quantity !== '' ? clampDecimals(line.quantity, 3) : '0',
       unit_price: line.unit_price !== '' ? clampDecimals(line.unit_price, 6) : '0',
       planning_request_item: planningRequestItem || undefined,
       order: typeof line.order === 'number' ? line.order : idx,
       ...(line.from_cuts && line.cut_group
         ? { source: 'cuts' as const, cut_group: line.cut_group }
-        : {}),
+        : line.from_bar_cuts && line.cut_group
+          ? { source: 'bar_cuts' as const, cut_group: line.cut_group }
+          : {}),
     });
   });
   return payload;
@@ -421,9 +443,9 @@ export function excelDiff(line: EditLine, match: ExcelRow): ExcelDiff {
   const ourAmount = ourQty * ourUnit;
   return {
     amountMismatch: Math.abs(ourAmount - match.amountEur) > EXCEL_PRICE_TOLERANCE,
-    // 0.005: the backend stores quantity at 2 decimals, so an Excel qty with
+    // 0.0005: the backend stores quantity at 3 decimals, so an Excel qty with
     // more decimals rounds on apply and must still count as equal.
-    qtyDiffers: Math.abs(ourQty - match.qty) > 0.005,
+    qtyDiffers: Math.abs(ourQty - match.qty) > 0.0005,
     unitDiffers:
       match.unitPrice != null && Math.abs(ourUnit - match.unitPrice) > EXCEL_PRICE_TOLERANCE,
   };
@@ -437,8 +459,8 @@ export function applyExcelToLine(line: EditLine, match: ExcelRow): EditLine | nu
   const diff = excelDiff(line, match);
   if (!diff.amountMismatch) return null;
   const next = { ...line };
-  // Backend precision: quantity 2 decimals, unit_price 6 decimals.
-  if (diff.qtyDiffers) next.quantity = String(Number.parseFloat(match.qty.toFixed(2)));
+  // Backend precision: quantity 3 decimals, unit_price 6 decimals.
+  if (diff.qtyDiffers) next.quantity = String(Number.parseFloat(match.qty.toFixed(3)));
   if (diff.unitDiffers && match.unitPrice != null) {
     next.unit_price = String(Number.parseFloat(match.unitPrice.toFixed(6)));
   }
@@ -500,6 +522,25 @@ export const PRICE_SOURCE_LABELS: Record<string, string> = {
 export function formatPriceSource(value: string | null | undefined): string {
   if (value == null || value === '') return '–';
   return PRICE_SOURCE_LABELS[value] || value;
+}
+
+/** The lines table's badge text; the full label is its hover text. */
+export const PRICE_SOURCE_SHORT: Record<string, { label: string; color: StatusFamily }> = {
+  po_line: { label: 'PO', color: 'green' },
+  recommended_offer: { label: 'Önerilen', color: 'blue' },
+  any_offer: { label: 'Teklif', color: 'yellow' },
+  historical_po: { label: 'Eski PO', color: 'orange' },
+  cut_lot: { label: 'Parti PO', color: 'green' },
+  cuts_mixed: { label: 'Kesim ort.', color: 'purple' },
+  none: { label: 'Yok', color: 'grey' },
+};
+
+/** Malzeme Adı in the lines table stops here; the full name is on hover. */
+export const NAME_CHAR_LIMIT = 40;
+
+/** Cuts text past `limit` characters, ending in "…". */
+export function clipText(text: string, limit = NAME_CHAR_LIMIT): string {
+  return clip(text, limit);
 }
 
 export function formatPriceDate(value: string | null | undefined): string {

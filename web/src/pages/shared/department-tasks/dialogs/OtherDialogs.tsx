@@ -40,7 +40,7 @@ import {
   type InternalTeamAssignment,
 } from '@/api/welding/internalTeamAssignments';
 import { weldingTeamsQueryOptions } from '@/api/welding/teams';
-import { BAR_METRES_INPUT, barMetres } from '@/lib/format';
+import { BAR_METRES_INPUT, barMetres, round3 } from '@/lib/format';
 import {
   downloadFilesAsZip,
   FaIcon,
@@ -364,7 +364,7 @@ export function DeliveryDialog({ task, onClose }: Props & { task: DepartmentTask
   const unit = task.item_unit || '';
   const planned = Number(task.quantity || 0);
   const onHand = Number(task.delivered_quantity || 0);
-  const remaining = Math.max(Math.round((planned - onHand) * 100) / 100, 0);
+  const remaining = Math.max(round3(planned - onHand), 0);
   const [qty, setQty] = useState<number | string>(remaining);
   const [busy, setBusy] = useState(false);
   // A boy line without a size: the bars that came, for İş Emri stock.
@@ -441,9 +441,10 @@ export function DeliveryDialog({ task, onClose }: Props & { task: DepartmentTask
           <NumberInput
             size="xs"
             label={`Teslim alınan miktar${unit ? ` (${unit})` : ''}`}
-            min={0.01}
+            min={0.001}
             max={remaining}
-            step={0.01}
+            step={0.001}
+            decimalScale={3}
             decimalSeparator=","
             description="Tamamı gelmediyse miktarı düşürün; kalan kısım beklemede kalır."
             value={qty}

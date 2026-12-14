@@ -1,4 +1,4 @@
-import { Button, Select, Stack, Text, TextInput, Textarea } from '@mantine/core';
+import { Button, Checkbox, Select, Stack, Text, TextInput, Textarea } from '@mantine/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { WAREHOUSE_LABELS, type WarehouseCode } from '@/api/procurement/stock';
@@ -21,12 +21,19 @@ import {
   useUrlFilters,
   type DataTableColumn,
   type FilterConfig,
-  type StatusFamily,
 } from '@/ui';
+import {
+  canWriteCounts,
+  PARTIAL_TEXT,
+  scopeText,
+  STATUS_COLOR,
+  STATUS_OPTIONS,
+  ZERO_UNCOUNTED_TEXT,
+} from './countShared';
 import { StockCountDetail } from './StockCountDetail';
 
 const PAGE_SIZE = 20;
-const URL_DEFAULTS = { status: '', warehouse__code: '', sayim: '', page: '1' };
+const URL_DEFAULTS = { status: '', warehouse__code: '', sayim: '', page: '1', page_size: '20' };
 type FilterKeys = 'status' | 'warehouse__code';
 
 const WAREHOUSE_OPTIONS = (Object.keys(WAREHOUSE_LABELS) as WarehouseCode[]).map((code) => ({
@@ -41,11 +48,7 @@ const filterConfig: FilterConfig<FilterKeys>[] = [
     label: 'Durum',
     placeholder: 'Tümü',
     searchable: false,
-    options: [
-      { value: 'draft', label: 'Taslak' },
-      { value: 'posted', label: 'İşlendi' },
-      { value: 'cancelled', label: 'İptal Edildi' },
-    ],
+    options: STATUS_OPTIONS,
   },
   {
     type: 'select',
@@ -57,11 +60,9 @@ const filterConfig: FilterConfig<FilterKeys>[] = [
   },
 ];
 
-export const STATUS_COLOR: Record<string, StatusFamily> = {
-  draft: 'yellow',
-  posted: 'green',
-  cancelled: 'grey',
-};
+/** "who · when", or '-'. */
+const byAt = (name: string | null, at: string | null) =>
+  at ? `${name || '-'} · ${formatDateTime(at)}` : '-';
 
 const columns: DataTableColumn<StockCount>[] = [
   {
@@ -74,6 +75,7 @@ const columns: DataTableColumn<StockCount>[] = [
     ),
   },
   { key: 'warehouse_name', header: 'Depo' },
+  { key: 'zero_uncounted', header: 'Kapsam', render: (row) => scopeText(row) },
   { key: 'counted_on', header: 'Sayım Tarihi', render: (row) => formatDate(row.counted_on) },
   {
     key: 'status',
@@ -82,15 +84,34 @@ const columns: DataTableColumn<StockCount>[] = [
       <StatusBadge color={STATUS_COLOR[row.status] ?? 'grey'}>{row.status_label}</StatusBadge>
     ),
   },
-  { key: 'line_count', header: 'Satır', align: 'right' },
-  { key: 'counted_count', header: 'Sayılan', align: 'right' },
-  { key: 'difference_count', header: 'Farklı', align: 'right' },
+  {
+    key: 'cards',
+    header: 'Kart (sayılan / toplam)',
+    align: 'right',
+    render: (row) => `${row.counted_count} / ${row.line_count}`,
+  },
+  {
+    key: 'pieces',
+    header: 'Sac / Boy (sayılan / toplam)',
+    align: 'right',
+    render: (row) => `${row.piece_counted_count} / ${row.piece_line_count}`,
+  },
+  {
+    key: 'recount_count',
+    header: 'Tekrar',
+    align: 'right',
+    render: (row) => (row.recount_count ? row.recount_count : '-'),
+  },
   { key: 'created_by_name', header: 'Oluşturan', render: (row) => row.created_by_name || '-' },
   {
+    key: 'submitted_at',
+    header: 'Kontrole Gönderen',
+    render: (row) => byAt(row.submitted_by_name, row.submitted_at),
+  },
+  {
     key: 'posted_at',
-    header: 'İşlenme',
-    render: (row) =>
-      row.posted_at ? `${formatDateTime(row.posted_at)} · ${row.posted_by_name ?? ''}` : '-',
+    header: 'İşleyen',
+    render: (row) => byAt(row.posted_by_name, row.posted_at),
   },
 ];
 
@@ -106,6 +127,7 @@ function NewCountModal({
   const [warehouse, setWarehouse] = useState<WarehouseCode | null>('HAMMADDE');
   const [countedOn, setCountedOn] = useState(() => new Date().toISOString().slice(0, 10));
   const [note, setNote] = useState('');
+  const [zeroUncounted, setZeroUncounted] = useState(true);
   const create = useCountMutation(createStockCount);
 
   const save = async () => {
@@ -115,6 +137,7 @@ function NewCountModal({
         warehouse_code: warehouse,
         counted_on: countedOn,
         note,
+        zero_uncounted: zeroUncounted,
       });
       notify.success(`${count.number} oluşturuldu`);
       onCreated(count);
@@ -144,7 +167,17 @@ function NewCountModal({
           data={WAREHOUSE_OPTIONS}
           value={warehouse}
           onChange={(value) => setWarehouse(value as WarehouseCode | null)}
-          description="İş Emri sayımında her satır kendi iş numarasıyla sayılır"
+          description={
+            warehouse === 'IS_EMRI'
+              ? 'İş Emri sayımında her satır kendi iş numarasıyla sayılır'
+              : 'Kartlar raf raf, saclar Sac föyüyle, boylar Boy föyüyle sayılır'
+          }
+        />
+        <Checkbox
+          label="Tam sayım"
+          description={zeroUncounted ? ZERO_UNCOUNTED_TEXT : PARTIAL_TEXT}
+          checked={zeroUncounted}
+          onChange={(e) => setZeroUncounted(e.currentTarget.checked)}
         />
         <TextInput
           type="date"
@@ -162,11 +195,12 @@ function NewCountModal({
 export function StockCountsPage() {
   const { values, apply } = useUrlFilters(URL_DEFAULTS);
   const page = Math.max(1, Number.parseInt(values.page, 10) || 1);
+  const pageSize = Math.max(1, Number.parseInt(values.page_size, 10) || PAGE_SIZE);
   const [creating, setCreating] = useState(false);
   const list = useQuery({
     ...stockCountsQueryOptions({
       page,
-      page_size: PAGE_SIZE,
+      page_size: pageSize,
       ...(values.status ? { status: values.status } : {}),
       ...(values.warehouse__code ? { warehouse__code: values.warehouse__code } : {}),
     }),
@@ -186,16 +220,19 @@ export function StockCountsPage() {
     <>
       <PageHeader
         title="Sayım"
-        subtitle="Depo sayımları; işlenen sayım farkları stoğa düzeltme olarak yansır"
+        subtitle="Kartlar raf raf, saclar ve boylar föyle kör sayılır; onaylanınca farklar stoğa düzeltme olarak yansır"
         icon="clipboard-check"
         backTo="/warehouse"
         actions={
-          <Button leftSection={<FaIcon icon="fas fa-plus" />} onClick={() => setCreating(true)}>
-            Yeni Sayım
-          </Button>
+          canWriteCounts() ? (
+            <Button leftSection={<FaIcon icon="fas fa-plus" />} onClick={() => setCreating(true)}>
+              Yeni Sayım
+            </Button>
+          ) : undefined
         }
       />
       <DataTable
+        columnsKey="stock-counts"
         title="Sayımlar"
         icon="fas fa-clipboard-check"
         filters={
@@ -214,9 +251,10 @@ export function StockCountsPage() {
         onRowClick={(row) => apply({ sayim: String(row.id) })}
         pagination={{
           page,
-          pageSize: PAGE_SIZE,
+          pageSize,
           total: list.data?.count ?? 0,
           onPageChange: (next) => apply({ page: String(next) }),
+          onPageSizeChange: (size) => apply({ page_size: String(size), page: '1' }),
         }}
         emptyMessage="Henüz sayım yok"
       />

@@ -86,6 +86,22 @@ describe('PendingRequestsPage', () => {
     expect(screen.getByText('DAŞ')).toBeInTheDocument();
   });
 
+  it('shows the waiting stage deadline, red once it has passed', async () => {
+    vi.mocked(authedFetch).mockImplementation((url) => {
+      const u = new URL(String(url));
+      if (u.pathname === '/procurement/purchase-requests/pending_approval/') {
+        return json(page([{ ...ROW, approval_due_at: '2026-11-30T14:00:00+00:00' }]));
+      }
+      if (u.pathname === '/procurement/purchase-requests/approved_by_me/') return json(page([]));
+      return json({ detail: 'not mocked' }, 404);
+    });
+    renderPage();
+    expect(await screen.findByText('Son Gün')).toBeInTheDocument();
+    const badge = await screen.findByTestId('approval-deadline');
+    expect(badge).toHaveAttribute('data-state', 'late');
+    expect(badge).toHaveTextContent(/Gecikti/);
+  });
+
   it('opens ?talep= by exact number and approves from the modal', async () => {
     renderPage('/procurement/purchase-requests/pending/?talep=SAT-1');
     const dialog = await screen.findByRole('dialog', { name: 'Talep Detayları - SAT-1' });

@@ -31,6 +31,7 @@ import {
 } from '@/ui';
 import { toAttachment } from '../shared/badges';
 import { baseColumns, listOrdering } from '../shared/columns';
+import { DeadlineBadge } from '../shared/deadline';
 import { RequestDetailsModal } from '../shared/RequestDetailsModal';
 import { useTalepDeepLink } from '../shared/useTalepDeepLink';
 import { approvalInfo, userHasDecided } from './logic';
@@ -103,6 +104,17 @@ export function PendingRequestsPage({ embedded = false }: EmbeddableProps = {}) 
   const pendingColumns = useMemo<DataTableColumn<PurchaseRequestRow>[]>(
     () => [
       ...baseColumns({ truncateDescription: false }),
+      {
+        key: 'approval_due_at',
+        header: 'Son Gün',
+        sortable: false,
+        render: (row) =>
+          row.approval_due_at ? (
+            <DeadlineBadge dueAt={row.approval_due_at} />
+          ) : (
+            <span style={{ color: '#6c757d' }}>-</span>
+          ),
+      },
       {
         key: 'item_type',
         header: 'Tip',
@@ -235,6 +247,7 @@ export function PendingRequestsPage({ embedded = false }: EmbeddableProps = {}) 
       )}
       <Stack gap="lg">
         <RequestTable
+          columnsKey="purchase-requests-pending"
           title="Onay Bekleyen Talepler"
           icon="fas fa-clock"
           query={pending}
@@ -247,6 +260,7 @@ export function PendingRequestsPage({ embedded = false }: EmbeddableProps = {}) 
           rowStyle={(row) => (row.item_type === 'subcontracting' ? SUBCONTRACTING_ROW : undefined)}
         />
         <RequestTable
+          columnsKey="purchase-requests-approved"
           title="Onayladığınız Talepler"
           icon="fas fa-check-circle"
           query={approved}
@@ -290,6 +304,7 @@ export function PendingRequestsPage({ embedded = false }: EmbeddableProps = {}) 
 }
 
 function RequestTable({
+  columnsKey,
   title,
   icon,
   query,
@@ -301,6 +316,7 @@ function RequestTable({
   errorPrefix,
   rowStyle,
 }: {
+  columnsKey: string;
   title: string;
   icon: string;
   query: ReturnType<typeof useList>;
@@ -315,6 +331,7 @@ function RequestTable({
   const rows = query.data?.results ?? EMPTY;
   return (
     <DataTable
+      columnsKey={columnsKey}
       title={title}
       icon={icon}
       data={query.isError ? EMPTY : rows}
@@ -396,6 +413,11 @@ function ApprovalCell({ row }: { row: PurchaseRequestRow }) {
         <div style={{ fontSize: '0.8rem', color: '#6c757d' }}>
           <i className="fas fa-user-clock" style={{ marginRight: 4 }} />
           {info.names}
+        </div>
+      ) : null}
+      {row.approval_due_at ? (
+        <div style={{ marginTop: 4 }}>
+          <DeadlineBadge dueAt={row.approval_due_at} />
         </div>
       ) : null}
     </div>

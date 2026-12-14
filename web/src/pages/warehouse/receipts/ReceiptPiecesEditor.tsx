@@ -2,7 +2,7 @@ import { ActionIcon, Button, Group, NumberInput, Stack, Text, TextInput } from '
 import { useQueries } from '@tanstack/react-query';
 import type { OrderLineState, ReceiptPieceInput } from '@/api/warehouse/goodsReceipts';
 import { missingWeightText, previewWeight } from '@/api/warehouse/pieces';
-import { BAR_METRES_INPUT, formatNumber, metresToMm, mmToMetres } from '@/lib/format';
+import { BAR_METRES_INPUT, formatNumber, formatQuantity, metresToMm, mmToMetres } from '@/lib/format';
 import { FaIcon } from '@/ui';
 
 // The pieces that came on one plate / boy order line in Mal kabul: size,
@@ -251,7 +251,7 @@ export function ReceiptPiecesEditor({
       </Group>
       {mismatch ? (
         <Text size="xs" c="orange.8">
-          İrsaliyedeki miktar ({formatNumber(quantity, 2)} kg) parçaların ağırlığından (
+          İrsaliyedeki miktar ({formatQuantity(quantity)} kg) parçaların ağırlığından (
           {formatNumber(totalKg, 2)} kg) farklı; ölçüleri ve adedi kontrol edin.
         </Text>
       ) : null}

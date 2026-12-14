@@ -97,6 +97,9 @@ beforeEach(() => {
     if (path === '/welding/timesheets/daily-status/') return json(DAILY);
     if (path === '/welding/timesheets/submissions/51/' && method === 'GET') return json(SUBMISSION);
     if (path === '/welding/timesheets/submissions/51/' && method === 'PATCH') return json(SUBMISSION);
+    if (path === '/welding/timesheets/submissions/53/' && method === 'GET')
+      return json({ ...SUBMISSION, id: 53, status: 'approved' });
+    if (path.endsWith('/reopen/')) return json({ submission: { ...SUBMISSION, id: 53, status: 'clean' } });
     if (path.endsWith('/approve/')) return json({ created_count: 2 });
     if (path.endsWith('/approve-clean/')) return json({ approved: [51], failed: [] });
     if (path.endsWith('/send-back/')) return json({});
@@ -209,4 +212,25 @@ it('sends a submission back with a reason', async () => {
       body: { reason: 'Öğle arası yanlış' },
     },
   ]);
+});
+
+it('an approved day is read-only until its approval is taken back', async () => {
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Veli Demir görüntüle' }));
+  await screen.findByTestId('timesheet-editor');
+  expect(screen.queryByRole('button', { name: 'Kaydet' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Onayla' })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Onayı geri al ve düzelt' }));
+  expect(await screen.findByText(/zaman kayıtları silinecek/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Onayı geri al' }));
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith('Onay geri alındı; düzeltip yeniden onaylayın'),
+  );
+  expect(writes()).toEqual([
+    { path: '/welding/timesheets/submissions/53/reopen/', search: '', method: 'POST', body: {} },
+  ]);
+  expect(screen.getByRole('button', { name: 'Onayla' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Kaynakçıya geri gönder' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Onayı geri al ve düzelt' })).not.toBeInTheDocument();
 });

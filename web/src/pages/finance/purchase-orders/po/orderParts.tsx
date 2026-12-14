@@ -11,6 +11,8 @@ import { daysUntil, money, parseMoney } from '../shared';
 const STATUS: Record<string, { color: StatusFamily; label: string }> = {
   awaiting_payment: { color: 'yellow', label: 'Ödeme Bekliyor' },
   paid: { color: 'green', label: 'Ödendi' },
+  // Paid through the supplier's DBS facility: no payment plan, nothing for finance to pay.
+  dbs: { color: 'blue', label: 'DBS' },
   cancelled: { color: 'red', label: 'İptal Edildi' },
 };
 
@@ -24,6 +26,7 @@ const PRIORITY: Record<string, { color: StatusFamily; label: string }> = {
 export const ORDER_STATUS_OPTIONS = [
   { value: 'awaiting_payment', label: 'Ödeme Bekliyor' },
   { value: 'paid', label: 'Ödendi' },
+  { value: 'dbs', label: 'DBS' },
   { value: 'cancelled', label: 'İptal Edildi' },
 ];
 

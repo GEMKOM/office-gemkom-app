@@ -72,6 +72,9 @@ beforeAll(() => {
 afterAll(() => restoreLayout());
 
 beforeEach(() => {
+  // The plan opens on the current month: freeze the clock in the fixtures' week.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(T0);
   backend = mockBackend((url, method) => {
     if (url.pathname === '/machines/dropdown/') return json([{ id: 21, name: 'Torna 1' }]);
     if (url.pathname === '/tasks/operations/') return json({ count: OPS.length, results: OPS });
@@ -93,7 +96,10 @@ beforeEach(() => {
   vi.spyOn(notify, 'info');
   vi.spyOn(notify, 'show');
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 function renderPage() {
   return renderWithProviders(

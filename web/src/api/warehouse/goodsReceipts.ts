@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { apiFetch } from '../client';
-import { extractResults, toPaginated } from '../types';
+import { extractResults, toPaginated, type SizeParts } from '../types';
 
 // Mal kabul (backend /warehouse/goods-receipts/): goods received against one
 // purchase order, with the irsaliye. A PO line with a planning line books the
@@ -38,6 +38,9 @@ export interface GoodsReceiptLine {
   po_line: number;
   item_code: string;
   item_name: string;
+  /** What the line is, in words (order line, else request / planning line): a
+   * general card (730.06.005 …) only says what it is here. '' when none. */
+  item_description?: string;
   item_unit: string;
   quantity: string | number;
   job_no: string | null;
@@ -83,6 +86,9 @@ export interface OrderLineState {
   item: number;
   item_code: string;
   item_name: string;
+  /** What the line is, in words (order line, else request / planning line): a
+   * general card (730.06.005 …) only says what it is here. '' when none. */
+  item_description?: string;
   item_unit: string;
   ordered: string;
   received: string;
@@ -94,6 +100,10 @@ export interface OrderLineState {
   /** "İş Emri · 254-01", "Hammadde", or both for a split direct line. */
   destination: string;
   reason: string;
+  /** Ordered above the planning line's need (rounded up): that part goes to Hammadde. */
+  extra_to_hammadde?: string;
+  /** Says so ("Planlama ihtiyacının üstündeki 2,4 metre Hammadde'ye girer."); '' otherwise. */
+  note?: string;
   /** Plate / boy lines are received with their pieces; null for other cards. */
   piece_kind?: 'plate' | 'boy' | null;
   plate_thickness_mm?: string | null;
@@ -102,6 +112,8 @@ export interface OrderLineState {
   weight_missing?: string;
   /** Sized lines: what was ordered as one text ("1500×6000 mm × 2 adet · 1.413 kg"). */
   size_summary?: string;
+  /** The same size, pieces first (two lines); null without a size, missing on older backends. */
+  size_parts?: SizeParts | null;
   /** Sized lines: the pieces still to come, to start the pieces form from. */
   outstanding_pieces?: { width_mm: string | null; length_mm: string; count: number | null } | null;
 }
@@ -133,6 +145,9 @@ export interface PendingLine {
   item: number;
   item_code: string;
   item_name: string;
+  /** What the line is, in words (order line, else request / planning line): a
+   * general card (730.06.005 …) only says what it is here. '' when none. */
+  item_description?: string;
   item_unit: string;
   ordered: string;
   received: string;
@@ -145,6 +160,12 @@ export interface PendingLine {
   destination: string;
   piece_kind: 'plate' | 'boy' | null;
   size_summary?: string;
+  /** The same size, pieces first (two lines); null without a size, missing on older backends. */
+  size_parts?: SizeParts | null;
+  /** Satırı kapat: when, by whom and why the line was closed by hand (closed lists). */
+  closed_at?: string | null;
+  closed_by?: string | null;
+  close_reason?: string;
 }
 
 export interface PendingSupplier {
@@ -168,6 +189,8 @@ export interface PendingLinesParams {
   overdue?: 'true' | 'false';
   /** Orders placed on or after this day (YYYY-MM-DD). */
   ordered_since?: string;
+  /** The lines closed by hand ("Satırı kapat") instead of the open ones. */
+  closed?: 'true';
 }
 
 const BASE = '/warehouse/goods-receipts/';
@@ -239,4 +262,20 @@ export function createGoodsReceipt(data: GoodsReceiptInput) {
 
 export function cancelGoodsReceipt(id: number) {
   return apiFetch<GoodsReceipt>(`${BASE}${id}/cancel/`, { method: 'POST' });
+}
+
+/**
+ * Satırı kapat: stop waiting for an order line (it came outside Mal Kabul, or
+ * never will). Nothing is posted to stock; the reason is required.
+ */
+export function closeOrderLine(poLine: number, reason: string) {
+  return apiFetch<unknown>(`${BASE}close-line/`, {
+    method: 'POST',
+    body: { po_line: poLine, reason },
+  });
+}
+
+/** Undo Satırı kapat: the line is waited for again on Bekleyen Siparişler. */
+export function reopenOrderLine(poLine: number) {
+  return apiFetch<unknown>(`${BASE}reopen-line/`, { method: 'POST', body: { po_line: poLine } });
 }

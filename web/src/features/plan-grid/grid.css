@@ -1,0 +1,1205 @@
+/* Planning grid (React port of planning/project-planning/grid.css): global and
+   pg- prefixed, like the legacy sheet, so the PDF export's cloned pages keep
+   their styling outside the React tree.
+
+   Spreadsheet on the left, timeline on the right, one row.
+   Every measurement flows from --pg-row-h: the bar lane, the header tiers and
+   the today line all derive from it, so changing row density stays a one-line
+   edit instead of a hunt through the file. */
+
+.pg {
+  --pg-grid-w: 560px;
+  --pg-row-h: 30px;
+  --pg-col-w: 46px;
+  --pg-time-w: 0px;
+  --pg-header-h: 50px;
+  --pg-line: #eceef1;
+  --pg-line-strong: #c9ced4;
+  --pg-nonwork: #f4f5f7;
+  --pg-nonwork-bg: none;
+  --pg-boundary-bg: none;
+  --pg-today: var(--gk-red-700, #8b0000);
+
+  position: relative;
+  border-top: 1px solid var(--gk-line, #e3e6ea);
+  overflow: hidden;
+  background: #fff;
+  font-family: var(--gk-font-sans, 'IBM Plex Sans', sans-serif);
+}
+
+/* The only scroller. Both axes live here so the header can stick to the top
+   and the grid columns to the left without a second element to keep in sync —
+   the classic two-scrollers-out-of-step bug simply cannot happen. */
+.pg-scroll {
+  overflow: auto;
+  /* Nearly the whole viewport: this grid IS the page, and every row it can
+       show is a row the planner does not have to scroll to. */
+  max-height: calc(100vh - 230px);
+  min-height: 520px;
+  overscroll-behavior: contain;
+}
+
+.pg-canvas {
+  width: calc(var(--pg-grid-w) + var(--pg-time-w));
+  position: relative;
+  font-size: 0.8rem;
+}
+
+/* ---- header ---- */
+
+.pg-header {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  height: var(--pg-header-h);
+  background: var(--gk-surface-subtle, #f8f9fb);
+  border-bottom: 1px solid var(--gk-line, #e3e6ea);
+  box-shadow:
+    0 1px 0 rgba(16, 24, 40, 0.04),
+    0 4px 8px -6px rgba(16, 24, 40, 0.18);
+}
+
+.pg-header-grid {
+  position: sticky;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  width: var(--pg-grid-w);
+  flex: 0 0 var(--pg-grid-w);
+  background: var(--gk-surface-subtle, #f8f9fb);
+  border-right: 1px solid var(--pg-line-strong);
+  /* Clip, do not spill: the cells inside have fixed widths, so a pane
+       dragged narrower than their total would otherwise paint straight over
+       the timeline and the two would read as one tangled row. The column
+       picker's menu is portalled to <body>, so clipping does not swallow it. */
+  overflow: hidden;
+}
+
+.pg-hcell {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--gk-ink-2, #4a525b);
+  border-right: 1px solid var(--pg-line);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: 0 0 auto;
+}
+
+.pg-hcell.col-center {
+  justify-content: center;
+}
+.pg-hcell-actions {
+  flex: 1 1 auto;
+  border-right: none;
+  justify-content: flex-end;
+  padding-right: 6px;
+  /* The picker's menu must escape the header's clip. */
+  position: static;
+}
+
+/* Expand/collapse every job, on the column it collapses. */
+.pg-toggle-all {
+  cursor: pointer;
+  margin-right: 6px;
+  color: #6c757d;
+  font-size: 0.74rem;
+}
+
+.pg-toggle-all:hover {
+  color: #8b0000;
+}
+
+.pg-columns-btn {
+  color: #6c757d;
+}
+.pg-columns-btn:hover {
+  color: #212529;
+}
+
+/* Drag handle for the frozen-column width, sitting on the seam. */
+.pg-grip {
+  position: absolute;
+  right: -3px;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  z-index: 6;
+}
+
+.pg-grip:hover {
+  background: rgba(139, 0, 0, 0.25);
+}
+
+/* A column's right edge takes a drag (PlanningGrid onColumnResize). */
+.pg-hcell {
+  position: relative;
+}
+
+.pg-col-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  z-index: 2;
+}
+
+.pg-col-resize::after {
+  content: '';
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  right: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+}
+
+.pg-hcell:hover .pg-col-resize::after {
+  background: rgba(139, 0, 0, 0.35);
+}
+
+.pg-col-resize:hover::after {
+  background: rgba(139, 0, 0, 0.7);
+}
+
+/* The column picker (GridColumnPicker); its menu is portalled to <body>. */
+.pg-picker-head {
+  padding: 3px 8px 6px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #adb5bd;
+}
+
+.pg-picker-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  color: #343a40;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.pg-picker-item:hover {
+  background: #f1f3f5;
+}
+
+.pg-picker-lock {
+  margin-left: auto;
+  font-size: 0.62rem;
+  color: #adb5bd;
+}
+
+.pg-picker-reset {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 0;
+  border-top: 1px solid #f1f3f5;
+  background: none;
+  font: inherit;
+  font-size: 0.76rem;
+  color: #6c757d;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pg-picker-reset:hover {
+  color: #8b0000;
+}
+
+@media print {
+  .pg-col-resize,
+  .pg-columns-btn {
+    display: none !important;
+  }
+}
+
+body.pg-resizing,
+body.pg-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+.pg-header-time {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.pg-tier {
+  display: flex;
+}
+
+.pg-tier-top {
+  height: 20px;
+}
+
+.pg-tier-bottom {
+  height: calc(var(--pg-header-h) - 20px);
+}
+
+.pg-tier-top .pg-tier-cell {
+  font-weight: 600;
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--gk-ink-2, #4a525b);
+  justify-content: flex-start;
+  padding-left: 6px;
+  border-left-color: var(--pg-line-strong);
+  /* A month label stays readable when its first weeks scroll off. `clip`,
+     not `hidden`: a hidden overflow makes the cell its own scroller and the
+     sticky label would stick inside the cell instead of to the sheet. */
+  position: relative;
+  overflow: clip;
+}
+
+/* Sticks just right of the frozen columns, not under them. */
+.pg-tier-top .pg-tier-cell span {
+  position: sticky;
+  left: calc(var(--pg-grid-w) + 6px);
+  white-space: nowrap;
+}
+
+.pg-tier-bottom .pg-tier-cell {
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1.05;
+}
+
+.pg-tier-bottom .pg-tier-cell[data-boundary] {
+  border-left-color: var(--pg-line-strong);
+}
+
+.pg-tick {
+  font-family: var(--gk-font-mono, 'IBM Plex Mono', monospace);
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--gk-ink, #1f2933);
+}
+
+.pg-tick-sub {
+  font-size: 0.58rem;
+  color: var(--gk-muted, #6b7480);
+  letter-spacing: 0.02em;
+}
+
+/* Rules on the LEFT edge, where the lanes draw theirs. */
+.pg-tier-cell {
+  display: flex;
+  align-items: center;
+  border-left: 1px solid var(--pg-line);
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+/* Today: its column tinted on the scale, and a notch where the line starts. */
+.pg-tier-bottom .pg-tier-cell[data-today] {
+  background: var(--gk-red-050, #fff0f0);
+}
+
+.pg-tier-cell[data-today] .pg-tick,
+.pg-tier-cell[data-today] .pg-tick-sub {
+  color: var(--pg-today);
+}
+
+.pg-today-tag {
+  position: absolute;
+  bottom: 0;
+  z-index: 2;
+  width: 0;
+  height: 0;
+  margin-left: -5px;
+  border: 5px solid transparent;
+  border-bottom: 0;
+  border-top: 6px solid var(--pg-today);
+  pointer-events: none;
+}
+
+/* ---- rows ---- */
+
+.pg-rows {
+  position: relative;
+}
+
+.pg-row {
+  display: flex;
+  height: var(--pg-row-h);
+  border-bottom: 1px solid var(--pg-line);
+  /* Off-screen rows skip layout and paint entirely — the "Tümü" tab puts
+       700+ rows (each with a painted timeline lane) in one sheet, and
+       scrolling stuttered while the browser rendered all of them. The fixed
+       row height makes the intrinsic size exact, so the scrollbar stays
+       stable. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--pg-row-h);
+}
+
+.pg-row:hover .pg-row-grid {
+  background: #f3f5f8;
+}
+.pg-row:hover .pg-row-time {
+  background-color: rgba(31, 41, 51, 0.035);
+}
+
+/* Above everything in the lane (bars, end dates, termin tags, a dragged
+   bar), which slides underneath it as the timeline scrolls. */
+.pg-row-grid {
+  position: sticky;
+  left: 0;
+  z-index: 6;
+  display: flex;
+  width: var(--pg-grid-w);
+  flex: 0 0 var(--pg-grid-w);
+  background: #fff;
+  border-right: 1px solid var(--pg-line-strong);
+  box-shadow: 4px 0 6px -4px rgba(16, 24, 40, 0.12);
+  overflow: hidden;
+}
+
+.pg-cell {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  border-right: 1px solid var(--pg-line);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: 0 0 auto;
+}
+
+.pg-cell.col-center {
+  justify-content: center;
+}
+.pg-cell.col-num,
+.pg-cell.col-date {
+  font-variant-numeric: tabular-nums;
+}
+
+.pg-cell-actions {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  gap: 3px;
+  border-right: none;
+  padding-right: 6px;
+}
+
+/* The name column is a jump-to-bar control as well as a label. */
+.pg-cell[data-field='title'] {
+  cursor: pointer;
+}
+.pg-cell[data-field='title']:hover .pg-title {
+  text-decoration: underline dotted;
+}
+
+.pg-editable {
+  cursor: cell;
+}
+.pg-editable:hover {
+  box-shadow: inset 0 0 0 1px rgba(139, 0, 0, 0.35);
+}
+
+.pg-editor {
+  width: 100%;
+  height: calc(var(--pg-row-h) - 6px);
+  border: 1px solid var(--gk-red-700, #8b0000);
+  border-radius: 4px;
+  box-shadow: var(--gk-focus-ring, 0 0 0 3px rgba(139, 0, 0, 0.25));
+  padding: 0 4px;
+  font-size: 0.78rem;
+  outline: none;
+}
+
+/* Dates are typed day-first as plain text (see formatDMY in grid.js), so the
+   editor must line the digits up the way the committed cell shows them. */
+.pg-editor-date {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.pg-editor-date::placeholder {
+  color: #adb5bd;
+  letter-spacing: 0;
+}
+
+.pg-action-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #6c757d;
+  border-radius: 4px;
+  width: 22px;
+  height: 22px;
+  font-size: 0.68rem;
+  line-height: 1;
+  padding: 0;
+}
+
+.pg-action-btn:hover:not(:disabled) {
+  background: #e9ecef;
+  color: #212529;
+}
+.pg-action-btn:disabled {
+  opacity: 0.35;
+}
+
+/* ---- timeline lane ---- */
+
+.pg-row-time {
+  position: relative;
+  flex: 0 0 var(--pg-time-w);
+  width: var(--pg-time-w);
+  /* Weekend/holiday shading and the column rules are painted, not built out
+       of elements: at ~70 rows a div per column per row is thousands of nodes
+       for something a background can draw for free. */
+  background-image:
+    var(--pg-boundary-bg), var(--pg-nonwork-bg),
+    repeating-linear-gradient(90deg, var(--pg-line) 0 1px, transparent 1px var(--pg-col-w));
+}
+
+/* Behind the rows: the today line and the dependency arrows. The rows are
+   transparent over the timeline, so both show through, under the bars and
+   under the frozen columns. */
+.pg-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.pg-today {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--pg-today);
+  z-index: 3;
+  pointer-events: none;
+}
+
+.pg-links {
+  position: absolute;
+  top: 0;
+  left: var(--pg-grid-w);
+  overflow: visible;
+}
+
+.pg-link {
+  fill: none;
+  stroke: #8a929b;
+  stroke-width: 1.25;
+}
+
+.pg-link-head {
+  fill: #8a929b;
+  stroke: none;
+}
+
+/* The next step starts before this one ends. */
+path.pg-link-broken {
+  stroke: #c92a2a;
+  stroke-dasharray: 3 2;
+}
+
+.pg-link-head.pg-link-broken {
+  fill: #c92a2a;
+  stroke: none;
+}
+
+/* İş emri hedef bitişi: dashed so it never reads as the solid "today" line.
+   The same tick on every row of the job draws one continuous target line;
+   the bullseye flag on the group row names it. Red = the İmalat engine
+   projection overshoots the promise. */
+/* A hairline, BEHIND the bars (z-index 1, below .pg-bar) — a rule you read
+   the chart against, not a thing competing with it. Violet, so it is never
+   confused with the solid red "today" line however late the job is. */
+.pg-target-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed rgba(122, 82, 209, 0.55);
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* The termin and the gap from it, in one tag pinned to the line. On a group
+   row the bar ENDS at this line, so the space to its right is clear. */
+.pg-target-tag {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  margin-left: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 9px;
+  font-family: var(--gk-font-mono, 'IBM Plex Mono', monospace);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: #5530a8;
+  background: #efeafd;
+  border: 1px solid #d3c7f4;
+  /* Opaque, and lifted off whatever is under it: on rows whose bar brackets
+       the termin there is no clear side to sit on. */
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
+  z-index: 4;
+}
+
+.pg-target-tag .fas {
+  font-size: 9px;
+  opacity: 0.75;
+}
+
+/* The date the bar stops on, printed just past its right edge. Muted and
+   small: it annotates the bar, it is not a second thing to read. */
+.pg-bar-end {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  margin-left: 5px;
+  font-family: var(--gk-font-mono, 'IBM Plex Mono', monospace);
+  font-size: 10px;
+  line-height: 1;
+  color: var(--gk-muted, #6b7480);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* Flipped to the left of the line, for a row whose bar runs past the termin. */
+.pg-target-tag.flip {
+  transform: translate(-100%, -50%);
+  margin-left: -5px;
+}
+
+/* Late and early are the only states worth a colour — the neutral tag is just
+   "here is the termin". */
+.pg-target-tag.is-late {
+  color: #a31d1d;
+  background: #fde8e8;
+  border-color: #f1bdbd;
+}
+
+.pg-target-tag.is-early {
+  color: #11633d;
+  background: #e7f6ee;
+  border-color: #b9e2cb;
+}
+
+/* The group's promised end turns red when the projection overshoots it.
+   The termin line stacked under it keeps its own colour — painting both red
+   is how the cell stopped saying which date is which. */
+.pg-group-late .pg-cell[data-field='end_date'] {
+  color: #b91c1c;
+  font-weight: 700;
+}
+
+.pg-group-late .pg-cell[data-field='end_date'] .job-end-termin {
+  color: #6b7280;
+  font-weight: 500;
+}
+
+/* "Tümü" tab: unassigned jobs — visibly waiting for an owner */
+.pg-row-unassigned .pg-cell {
+  color: #6b7280;
+}
+
+.pg-row-unassigned .pg-cell:first-of-type {
+  color: #3a4150;
+}
+
+/* Skipped or cancelled work stays on the sheet to say what happened to it —
+   muted, struck through, never editable. */
+.pg-row-skipped .pg-cell {
+  color: #9ca3af;
+}
+
+.pg-row-skipped .pg-cell:first-of-type {
+  text-decoration: line-through;
+}
+
+/* Bars: the Gantt's look (ui/Gantt): a soft fill in the status family set by
+   [data-tone], a solid left edge, the progress as a deeper shade. The tones
+   come with ui/Gantt's stylesheet (GanttTooltip imports it). */
+.pg-bar {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  height: calc(var(--pg-row-h) - 10px);
+  min-height: 12px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid var(--tone-line, #bfd3f6);
+  border-left: 3px solid var(--tone-solid, #2f6fd6);
+  border-radius: 5px;
+  background: var(--tone-bg, #e6effd);
+  color: var(--tone-fg, #1a4fa0);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pg-bar[data-move] {
+  cursor: grab;
+  touch-action: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pg-bar {
+    transition: box-shadow 120ms ease;
+  }
+}
+
+.pg-bar:hover {
+  box-shadow: 0 2px 8px rgba(16, 24, 40, 0.16);
+}
+
+/* A row nobody planned: the forecast drawn in the plan bar's place. Hollow
+   and dashed so it never reads as a commitment somebody made. */
+.pg-bar-projected {
+  border-style: dashed;
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(138, 146, 155, 0.16) 0 6px,
+    rgba(138, 146, 155, 0.05) 6px 12px
+  );
+}
+
+/* The forecast past the plan (GridBar.overrun): a hatched tail from the bar's
+   end to the projected end. Red = the row's own loss; muted (grey) = only
+   inherited from the step before it. Thinner than the bar, so the plan still
+   reads as the commitment and the tail as the risk. */
+.pg-bar-overrun {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  height: calc(var(--pg-row-h) - 16px);
+  min-height: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 4px;
+  overflow: hidden;
+  border: 1px solid #f1bdbd;
+  border-left: 0;
+  border-radius: 0 4px 4px 0;
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(201, 42, 42, 0.26) 0 4px,
+    rgba(201, 42, 42, 0.08) 4px 8px
+  );
+  color: #a31d1d;
+  font-family: var(--gk-font-mono, 'IBM Plex Mono', monospace);
+  font-size: 0.62rem;
+  font-weight: 600;
+  white-space: nowrap;
+  z-index: 1;
+}
+
+.pg-bar-overrun[data-muted] {
+  border-color: #d3d7dc;
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(138, 146, 155, 0.3) 0 4px,
+    rgba(138, 146, 155, 0.1) 4px 8px
+  );
+  color: #4a525b;
+}
+
+.pg-row-group .pg-bar-overrun {
+  height: 8px;
+  min-height: 0;
+}
+
+.pg-row-group .pg-bar-overrun span {
+  display: none;
+}
+
+/* Progress: a deeper shade of the bar's own colour, so state and progress
+   stay on separate channels and an overdue bar never reads as 0%. */
+.pg-bar-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--tone-fill, rgba(47, 111, 214, 0.25));
+}
+
+.pg-bar-label {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+  padding: 0 7px;
+  overflow: hidden;
+  font-size: 0.68rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pg-bar-pct {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  padding-right: 7px;
+  font-family: var(--gk-font-mono, 'IBM Plex Mono', monospace);
+  font-size: 0.62rem;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+/* The right edge sets the end (a duration) where the page allows it. */
+.pg-bar-handle {
+  position: absolute;
+  top: 0;
+  right: -1px;
+  bottom: 0;
+  z-index: 2;
+  width: 8px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.pg-bar-handle::after {
+  content: '';
+  position: absolute;
+  top: 22%;
+  bottom: 22%;
+  left: 3px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--tone-solid, #2f6fd6);
+  opacity: 0;
+}
+
+.pg-bar:hover .pg-bar-handle::after {
+  opacity: 0.7;
+}
+
+.pg-bar-dragging {
+  z-index: 5;
+  border-style: dashed;
+  box-shadow: var(--gk-shadow-popover, 0 12px 32px rgba(16, 24, 40, 0.18));
+}
+
+body.pg-dragging,
+body.pg-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+/* A summary row's bar reads as a bracket, the way a project plan draws a
+   parent task — otherwise it is indistinguishable from the work beneath it. */
+.pg-row-group .pg-bar {
+  height: 8px;
+  min-height: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 2px 2px 0 0;
+  background: var(--tone-line, #bfd3f6);
+  box-shadow: none;
+}
+
+.pg-row-group .pg-bar-fill {
+  background: var(--tone-solid, #2f6fd6);
+  border-top-left-radius: 2px;
+}
+
+.pg-row-group .pg-bar-label,
+.pg-row-group .pg-bar-pct {
+  display: none;
+}
+
+.pg-row-group .pg-bar::before,
+.pg-row-group .pg-bar::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  border-top: 5px solid var(--tone-solid, #2f6fd6);
+  height: 0;
+  width: 0;
+}
+
+.pg-row-group .pg-bar::before {
+  left: 0;
+  border-right: 5px solid transparent;
+}
+.pg-row-group .pg-bar::after {
+  right: 0;
+  border-left: 5px solid transparent;
+}
+
+/* ---- row kinds ---- */
+
+.pg-row-group .pg-row-grid {
+  background: var(--gk-surface-subtle, #f8f9fb);
+  font-weight: 600;
+}
+
+.pg-row-group {
+  border-bottom-color: #d9dde2;
+}
+.pg-row-group:hover .pg-row-grid {
+  background: #eef0f3;
+}
+
+.pg-row-block .pg-row-grid {
+  background: #fbfbfc;
+}
+.pg-row-info .pg-row-grid {
+  color: #6b7280;
+}
+.pg-row-manufacturing .pg-row-grid {
+  background: #f4f7fd;
+  font-weight: 600;
+}
+.pg-row-welding .pg-row-grid {
+  background: #fffaf7;
+}
+.pg-row-painting .pg-row-grid {
+  background: #faf8ff;
+}
+.pg-indent-4 .pg-cell:first-child {
+  padding-left: 68px;
+}
+.pg-row-band .pg-row-grid {
+  background: #eef1f5;
+  color: #6b7280;
+}
+
+.pg-row-band {
+  border-top: 1px solid var(--pg-line-strong);
+}
+.pg-row-cancelled .pg-row-grid {
+  color: #adb5bd;
+  text-decoration: line-through;
+}
+
+/* Indentation carries the hierarchy: job → its tasks → an assignment's
+   stages → other departments' context. */
+.pg-indent-1 .pg-cell:first-child {
+  padding-left: 20px;
+}
+.pg-indent-2 .pg-cell:first-child {
+  padding-left: 36px;
+}
+.pg-indent-3 .pg-cell:first-child {
+  padding-left: 52px;
+}
+
+.pg-toggle {
+  cursor: pointer;
+  width: 14px;
+  margin-right: 4px;
+  color: #6c757d;
+  flex: 0 0 auto;
+}
+
+.pg-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pg-title .pg-ico {
+  color: #8b0000;
+  opacity: 0.75;
+  width: 12px;
+}
+
+/* The job's description rides along with its number, dimmed, so the group row
+   identifies the work without stealing the column's width from the number. */
+.pg-sub {
+  color: #6c757d;
+  font-weight: 400;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pg-row-group .block-count {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: #e6e9ed;
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: #495057;
+}
+
+.pg-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 72px 16px;
+  text-align: center;
+  color: var(--gk-muted, #6b7480);
+}
+
+.pg-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--gk-red-050, #fff0f0);
+  color: var(--gk-red-700, #8b0000);
+  font-size: 1.25rem;
+}
+
+.pg-empty-text {
+  max-width: 440px;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+/* Rows on their way: the sheet's shape, not a spinner over nothing. */
+.pg-skeleton {
+  padding: 8px 0;
+}
+
+.pg-skeleton-row {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--pg-line);
+}
+
+.pg-skeleton-cell,
+.pg-skeleton-bar {
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #eef0f3 0%, #f7f8fa 50%, #eef0f3 100%);
+  background-size: 200% 100%;
+}
+
+.pg-skeleton-bar {
+  height: 14px;
+  background-image: linear-gradient(90deg, #e6effd 0%, #f2f6fe 50%, #e6effd 100%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pg-skeleton-cell,
+  .pg-skeleton-bar {
+    animation: pg-shimmer 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes pg-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (max-width: 991.98px) {
+  .pg-scroll {
+    max-height: none;
+  }
+}
+
+/* A growing column takes the spare width; the actions filler after it must
+   not split it (planSheet's Neden, user 2026-09-23). */
+.pg-grow ~ .pg-cell-actions,
+.pg-grow ~ .pg-hcell-actions {
+  flex-grow: 0;
+}
+
+/* "Göster" from the Kapasite drawer: the row it jumped to, for a moment. */
+@keyframes pg-row-pulse {
+  0% {
+    box-shadow: inset 0 0 0 2px rgba(139, 0, 0, 0.6);
+  }
+  100% {
+    box-shadow: inset 0 0 0 2px rgba(139, 0, 0, 0);
+  }
+}
+
+.pg-row-pulse {
+  animation: pg-row-pulse 1.5s ease-out;
+}
+
+.pg-editor-select {
+  padding: 0 2px;
+}
+
+/* ---- PDF export ---------------------------------------------------------
+   The export renders a second grid and its pages off-screen. They need real
+   layout (html2canvas measures boxes, it does not guess), so they are moved
+   out of view rather than hidden. */
+
+.pg-pdf-stage {
+  position: fixed;
+  top: 0;
+  left: -20000px;
+  width: 0;
+  height: 0;
+  background: #ffffff;
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* The source grid is measured whole, not through its scrollbox. */
+.pg-pdf-src .pg-scroll {
+  overflow: visible;
+  max-height: none;
+  min-height: 0;
+}
+
+.pg-pdf-page {
+  background: #ffffff;
+  border: 0;
+  border-radius: 0;
+  /* Clipped, like the sheet's own scroll extent: a "+11 gün" flag that runs
+       past the last column would otherwise widen that one page, and pages of
+       unequal width print at unequal scale. */
+  overflow: hidden;
+  /* Stage spacing only — each page is captured on its own. */
+  margin-bottom: 40px;
+}
+
+/* Paper does not scroll, so nothing sticks and nothing is skipped:
+   content-visibility keeps off-screen rows out of the capture, and sticky
+   boxes land in the wrong place. `relative` holds the z-index that paints the
+   frozen columns over the timeline; `static` would drop it. */
+.pg-pdf-page .pg-header,
+.pg-pdf-page .pg-header-grid,
+.pg-pdf-page .pg-row-grid {
+  position: relative;
+}
+
+.pg-pdf-page .pg-row {
+  content-visibility: visible;
+  contain-intrinsic-size: none;
+}
+
+.pg-pdf-page .pg-tier-top .pg-tier-cell span {
+  position: static;
+}
+
+/* The timeline domain is built from BARS, so a job order whose hedef sits
+   months past the last bar draws its marker outside the columns — reachable
+   on screen by scrolling, off the page here. Clipping the lane keeps every
+   page exactly one canvas wide, and pages of equal width print at equal
+   scale. */
+.pg-pdf-page .pg-row-time {
+  overflow: hidden;
+}
+
+.pg-pdf-head {
+  padding: 0 2px 7px;
+  border-bottom: 2px solid #c9ced4;
+  margin-bottom: 6px;
+}
+
+.pg-pdf-head-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.pg-pdf-head-title {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: #212529;
+}
+
+.pg-pdf-head-sub {
+  margin-left: 10px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #8b0000;
+}
+
+.pg-pdf-head-right,
+.pg-pdf-meta {
+  font-size: 0.72rem;
+  color: #6c757d;
+  white-space: nowrap;
+}
+
+.pg-pdf-meta {
+  margin-top: 3px;
+}
+
+.pg-pdf-legend {
+  margin-top: 5px;
+}
+
+/* Column rules and weekend shading, drawn once per page behind the rows —
+   see rulesLayer() for why they cannot stay a background gradient here. */
+.pg-pdf-rules {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+
+.pg-pdf-rules .pg-pdf-rule,
+.pg-pdf-rules .pg-pdf-shade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.pg-pdf-rules .pg-pdf-rule {
+  width: 1px;
+  background: var(--pg-line);
+}
+
+.pg-pdf-rules .pg-pdf-shade {
+  background: var(--pg-nonwork);
+}
+
+/* ---- capacity decorations (İmalat Planlama; saved plan only) ---- */
+.pg-cap-late .pg-row-grid {
+  background: #fff1f2;
+}
+
+.cap-row-flag {
+  color: #dc2626;
+  font-size: 0.72rem;
+  margin-left: 6px;
+}
+
+/* The PDF is the plan, not the advice: no capacity marks on paper. */
+.pg-pdf-page .cap-row-flag {
+  display: none;
+}
+.pg-pdf-page .pg-cap-late .pg-row-grid {
+  background: #fbfbfc;
+}

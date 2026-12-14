@@ -11,6 +11,8 @@ import {
   fromStorage,
   isPlanningItemOnPage,
   mergeSelection,
+  comparisonData,
+  pieceShareParts,
   pieceSizeText,
   removeItems,
   removeSupplier,
@@ -137,11 +139,11 @@ describe('submission payload', () => {
       specifications: '',
       item_description: '',
       allocations: [
-        { job_no: '254-01', quantity: '10.00' },
-        { job_no: '254-02', quantity: '5.00' },
+        { job_no: '254-01', quantity: '10.000' },
+        { job_no: '254-02', quantity: '5.000' },
       ],
       file_asset_ids: [],
-      quantity: '15.00',
+      quantity: '15.000',
       planning_request_item_id: null,
     });
   });
@@ -232,8 +234,8 @@ describe('offers and merge', () => {
       item_description: 'dövme',
       file_asset_ids: [7],
       allocations: [
-        { job_no: '254-01', quantity: '10.00' },
-        { job_no: '254-02', quantity: '5.00' },
+        { job_no: '254-01', quantity: '10.000' },
+        { job_no: '254-02', quantity: '5.000' },
       ],
       source_planning_request_item_ids: [31, 32],
     });
@@ -278,6 +280,19 @@ describe('merging sized plate / bar rows', () => {
     expect(sized({ piece_length_mm: '6000.0' })).toBe('6 m');
     expect(sized({ piece_length_mm: '2500.0' })).toBe('2,5 m');
     expect(sized({ piece_width_mm: '1500.0', piece_length_mm: '6000.0' })).toBe('1500×6000 mm');
+  });
+
+  it('shows a sized row pieces first, also in the comparison', () => {
+    expect(pieceShareParts(sheet('a'))).toEqual({
+      pieces: '2 adet × 1500×6000 mm',
+      total: 'toplam 1.413 kg',
+    });
+    expect(pieceShareParts(item('b'))).toBeNull();
+    const state = { ...emptyState(), items: [sheet('a'), item('b')] };
+    expect(comparisonData(state).items.map((i) => i.sizeParts)).toEqual([
+      { pieces: '2 adet × 1500×6000 mm', total: 'toplam 1.413 kg' },
+      null,
+    ]);
   });
 });
 

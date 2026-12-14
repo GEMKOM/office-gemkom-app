@@ -49,11 +49,14 @@ function rowId(row: UserTaskRow, index: number) {
 }
 
 function DetailTable({
+  columnsKey,
   rows,
   columns,
   empty,
   emptyIcon,
 }: {
+  /** Saves each user's column layout for this tab of the report. */
+  columnsKey: string;
   rows: ActivityRow[];
   columns: DataTableColumn<ActivityRow>[];
   empty: string;
@@ -69,6 +72,7 @@ function DetailTable({
   }
   return (
     <DataTable
+      columnsKey={columnsKey}
       data={rows}
       columns={columns}
       getRowId={rowId}
@@ -171,6 +175,7 @@ export function UserDetailModal({ module, user, dates, onClose }: UserDetailModa
             <Accordion.Panel>
               <DetailTable
                 rows={tables.tasks}
+                columnsKey={`user-detail-${module.replace(/_/g, '-')}-tasks`}
                 columns={tables.columns.tasks}
                 empty="Görev kaydı yok"
                 emptyIcon="fa-inbox"
@@ -187,6 +192,7 @@ export function UserDetailModal({ module, user, dates, onClose }: UserDetailModa
             <Accordion.Panel>
               <DetailTable
                 rows={tables.idle}
+                columnsKey={`user-detail-${module.replace(/_/g, '-')}-idle`}
                 columns={tables.columns.idle}
                 empty="Boşta geçen dönem yok"
                 emptyIcon="fa-check-circle"
@@ -203,6 +209,7 @@ export function UserDetailModal({ module, user, dates, onClose }: UserDetailModa
             <Accordion.Panel>
               <DetailTable
                 rows={tables.hold}
+                columnsKey={`user-detail-${module.replace(/_/g, '-')}-hold`}
                 columns={tables.columns.hold}
                 empty="Bekleme görevi yok"
                 emptyIcon="fa-inbox"

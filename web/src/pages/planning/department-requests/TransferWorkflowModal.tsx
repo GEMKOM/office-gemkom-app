@@ -2,6 +2,7 @@ import { Alert, Button, Group, Modal, Stepper, Text, TextInput } from '@mantine/
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { departmentRequestKeys } from '@/api/general/departmentRequests';
+import { planningRequestDraftKeys } from '@/api/planning/planningRequestDrafts';
 import {
   createPlanningRequest,
   planningRequestKeys,
@@ -48,6 +49,8 @@ export function TransferWorkflowModal({
       Promise.all([
         queryClient.invalidateQueries({ queryKey: departmentRequestKeys.all }),
         queryClient.invalidateQueries({ queryKey: planningRequestKeys.all }),
+        // A sent draft is gone from Planlama Taslakları.
+        queryClient.invalidateQueries({ queryKey: planningRequestDraftKeys.all }),
       ]),
   });
 

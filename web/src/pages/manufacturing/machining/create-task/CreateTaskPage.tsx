@@ -360,6 +360,7 @@ export function CreateTaskPage() {
         }
       >
         <DataTable
+          columnsKey="machining-create-task-drafts"
           data={rows}
           columns={draftColumns}
           getRowId={(r) => r.id}
@@ -371,6 +372,7 @@ export function CreateTaskPage() {
       </Panel>
 
       <DataTable
+        columnsKey="machining-create-task-mine"
         title="Oluşturduğum Görevler"
         icon="fas fa-table"
         filters={

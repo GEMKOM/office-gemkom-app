@@ -1,0 +1,33 @@
+.code {
+  font-family: var(--gk-font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.assignee {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--gk-surface-subtle);
+  border: 1px solid var(--gk-line);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.assigneeButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--gk-muted);
+  font-size: 11px;
+}
+.assigneeButton:hover .assignee {
+  border-color: var(--gk-line-strong);
+}
+.material {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+.material .code {
+  font-size: 11px;
+  color: var(--gk-muted);
+}

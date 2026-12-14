@@ -11,7 +11,7 @@ from `@/features/plan-sheet` (index.ts).
 
 | Component | What it draws | Legacy |
 |---|---|---|
-| `<SheetGrid>` | The sheet: frozen columns + timeline, job rows with their tasks, plan bars, projection tails, termin line and gap pill, today line, fold per job and all, zoom (Ctrl/⌘ + wheel too), grip to widen the columns, click a name to scroll to its bar. With `onEdit` + `overrides` every cell is editable (editable share links). | `renderPlanSheet()` + `SheetGrid`/`PlanningGrid` |
+| `<SheetGrid>` | The sheet, drawn by İmalat Planlama's grid (`features/plan-grid/PlanningGrid`) so both look the same: frozen columns + timeline, job rows with their tasks, plan bars with progress, hatched overrun tails (`GridBar.overrun`), the termin line with its tag on the job row, today, fold per job and all, zoom (Ctrl/⌘ + wheel too), grip to widen the columns, hover cards, click a name to scroll to its bar. With `onEdit` + `overrides` every cell is editable (editable share links). English links pass English `labels` to the grid. | `renderPlanSheet()` + `SheetGrid`/`PlanningGrid` |
 | `<PlanSheetHero>` | The hero card: job number, name, customer, left border by theme. Takes the chain as `chain` and an optional `progress` row (the meeting slide's bar). | `.pp-hero-ps` markup |
 | `<HeroChain>` | Başlangıç → Termin → Plan bitişi → Öngörülen with the working-day pills and the termin bracket. `pending` shows "…". | `heroChainHtml()` |
 | `<SheetLegend>` / `<SheetSummaryChips>` | The legend (plan, geride, öngörülen uzama, termin, bugün) and the summary chips. | `.pp-sheet-legend`, `summaryChips()` |
@@ -22,8 +22,8 @@ from `@/features/plan-sheet` (index.ts).
 always) and `mainOnly` narrow it. It sizes the timeline from its own width
 (ResizeObserver); `gridWidth`, `colWidth` and `hostWidth` are for the print
 layout (`printLayout()`). Give it a height by putting it in a container with
-`overflow: hidden` (its `.scroll` element is the only scroller; on the slide set
-a max height on it through `className`).
+`overflow: hidden` (the grid's `[data-grid-scroll]` element is the only
+scroller; the slide makes it fill a flex column through `className`).
 
 ## Helpers
 

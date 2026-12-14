@@ -99,15 +99,36 @@ export function isInAssignedTeam(user: AuthUser | null | undefined, row: Ncr): b
   return isOwnTeam(user, row);
 }
 
+/** Is the user one of the NCR's responsible people ("Sorumlu Kişiler")? */
+export function isResponsible(user: AuthUser | null | undefined, ncr: Ncr): boolean {
+  if (!user || user.id === null || user.id === undefined) return false;
+  const me = String(user.id);
+  return (
+    list(ncr.assigned_members).some((id) => String(id) === me) ||
+    list(ncr.assigned_members_data).some(
+      (m) => typeof m === 'object' && m !== null && String((m as { id?: unknown }).id) === me,
+    )
+  );
+}
+
+/**
+ * Fills in root cause / corrective action and sends to QC: the assigned
+ * group's members, the NCR's responsible people (whatever their own group),
+ * or a superuser. The backend's _can_submit_ncr allows the same people.
+ */
+export function canFillIn(user: AuthUser | null | undefined, ncr: Ncr): boolean {
+  return isInAssignedTeam(user, ncr) || isResponsible(user, ncr);
+}
+
 const status = (ncr: Ncr | null | undefined) => String(ncr?.status ?? '').toLowerCase();
 export const isSubmitted = (ncr: Ncr | null | undefined) => status(ncr) === 'submitted';
 export const isSubmittable = (ncr: Ncr | null | undefined) =>
   ['draft', 'rejected'].includes(status(ncr));
 export const isClosable = (ncr: Ncr | null | undefined) => status(ncr) === 'approved';
 
-/** Draft or rejected NCRs go to QC from the assigned team (or a superuser). */
+/** Draft or rejected NCRs go to QC from the assigned team, a responsible person or a superuser. */
 export function canSubmit(user: AuthUser | null | undefined, ncr: Ncr): boolean {
-  return isSubmittable(ncr) && isInAssignedTeam(user, ncr);
+  return isSubmittable(ncr) && canFillIn(user, ncr);
 }
 
 /**
@@ -142,7 +163,7 @@ export interface NextAction {
 
 /**
  * Who has to move the NCR forward, and what they have to do.
- *   draft / rejected → the assigned group fills in and (re)submits
+ *   draft / rejected → the assigned group (or a responsible person) fills in and (re)submits
  *   submitted / approved → Kalite Kontrol decides / closes
  */
 export function nextAction(
@@ -159,7 +180,7 @@ export function nextAction(
         task: 'Kök neden ve düzeltici faaliyeti girip göndermeli',
         color: 'orange',
         icon: 'fas fa-pen',
-        isMine: isOwnTeam(user, row),
+        isMine: isOwnTeam(user, row) || isResponsible(user, row),
       };
     case 'rejected':
       return {
@@ -168,7 +189,7 @@ export function nextAction(
         task: 'KK reddetti — düzeltip yeniden göndermeli',
         color: 'red',
         icon: 'fas fa-rotate-left',
-        isMine: isOwnTeam(user, row),
+        isMine: isOwnTeam(user, row) || isResponsible(user, row),
       };
     case 'submitted':
       return {

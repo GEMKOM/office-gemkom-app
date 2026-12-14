@@ -328,6 +328,10 @@
 .scope :global .est-alert { background: #fdf2f2; border: 1px solid #f0d9d9; color: #8B0000; white-space: pre-wrap; }
 .scope :global .est-notice { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; align-items: center; flex-wrap: wrap; }
 .scope :global .est-alert i, .scope :global .est-notice i { margin-top: 0.15rem; }
+/* A run the spend / concurrency guard refused: not a failure, so the blue notice, with a title and the amounts. */
+.scope :global .est-refusal { align-items: flex-start; flex-wrap: nowrap; }
+.scope :global .est-refusal strong { display: block; margin-bottom: 0.15rem; }
+.scope :global .est-refusal-figures { margin-top: 0.25rem; font-size: 0.75rem; opacity: 0.85; font-variant-numeric: tabular-nums; }
 
 .scope :global .est-body { padding: 0 1rem 0.5rem; min-width: 0; }
 

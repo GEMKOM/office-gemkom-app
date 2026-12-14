@@ -21,6 +21,8 @@ export type JobOrderOptionsParams = {
   rootOnly?: boolean;
   withCustomer?: boolean;
   weldingOnly?: boolean;
+  /** Only job orders new work may go on: no completed / cancelled / Beklemede, no phased engineering jobs. */
+  openOnly?: boolean;
 };
 
 /** Port of apis/projects/jobOrders.js getJobOrderDropdown. */
@@ -31,6 +33,7 @@ export function jobOrderOptionsQueryOptions(params: JobOrderOptionsParams = {}) 
     root_only: params.rootOnly ? 'true' : undefined,
     with_customer: params.withCustomer ? 'true' : undefined,
     welding_only: params.weldingOnly ? 'true' : undefined,
+    open_only: params.openOnly ? 'true' : undefined,
   };
   return queryOptions({
     queryKey: qk.jobOrders.options(request),

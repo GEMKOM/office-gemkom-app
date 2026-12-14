@@ -1,8 +1,9 @@
-import { SizeNote, type DataTableColumn } from '@/ui';
+import { formatQuantity } from '@/lib/format';
+import { SizedQuantity, type DataTableColumn } from '@/ui';
 import { truncate } from '../shared/columns';
 import {
   isValidFieldValue,
-  pieceShareText,
+  pieceShareParts,
   UNIT_CHOICES,
   type EditableField,
   type PrItem,
@@ -28,28 +29,30 @@ export function itemColumns(): DataTableColumn<PrItem>[] {
     {
       key: 'name',
       header: 'Malzeme Adı',
-      render: (row) => (
-        <>
-          {row.name || '-'}
-          <SizeNote text={pieceShareText(row)} />
-        </>
-      ),
+      render: (row) => row.name || '-',
       editable: { validate: valid('name') },
     },
     {
       key: 'job_no',
       header: 'İş No',
       render: (row) =>
-        merged(row) ? row.allocations!.map((a) => `${a.job_no} (${a.quantity})`).join(', ') : row.job_no || '-',
+        merged(row)
+          ? row.allocations!.map((a) => `${a.job_no} (${formatQuantity(a.quantity)})`).join(', ')
+          : row.job_no || '-',
       editable: { validate: valid('job_no'), enabled: (row) => !merged(row) },
     },
     {
       key: 'quantity',
       header: 'Miktar',
+      // A sized row: "2 adet × 1500×6000 mm" over "toplam 1.413 kg" (not edited here).
+      render: (row) => {
+        const parts = pieceShareParts(row);
+        return parts ? <SizedQuantity sizeParts={parts} /> : row.quantity;
+      },
       editable: {
         type: 'number',
         min: 0,
-        step: 0.01,
+        step: 0.001,
         validate: valid('quantity'),
         enabled: (row) => !merged(row) && !sized(row),
       },
