@@ -15,6 +15,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { isApiError } from '@/api/client';
+import { cuttingPlanKeys } from '@/api/manufacturing/cuttingPlans';
 import { linearCuttingTaskQueryOptions } from '@/api/manufacturing/linearCutting';
 import {
   confirmLinearSession,
@@ -36,7 +37,13 @@ import {
 import { BAR_METRES_INPUT, metresToMm, mmToMetres } from '@/lib/format';
 import { confirm, FaIcon, notify, PageHeader, Panel } from '@/ui';
 import { ConfirmResultModal, CreatePlanModal, StockBarsModal } from './CutsModals';
-import { isPlanFlow, MinRemnantSetting, PlanConfirmModal, PlanStatus } from './CuttingPlanControls';
+import {
+  isPlanFlow,
+  MinRemnantSetting,
+  PlanConfirmModal,
+  PlanStatus,
+  StockLotsPanel,
+} from './CuttingPlanControls';
 import { EmptyState, OptimizationResult } from './OptimizationResult';
 import {
   castNumber,
@@ -239,6 +246,8 @@ export function LinearCuttingCutsPage() {
       });
       setOptimized({ key: sessionKey, result: res, at: Date.now() });
       void queryClient.invalidateQueries({ queryKey: lcSessionKeys.list() });
+      // The lots' "Planda" counts and the stale-choice warning follow the new layout.
+      void queryClient.invalidateQueries({ queryKey: cuttingPlanKeys.stockLots(sessionKey) });
       notify.success('Optimizasyon tamamlandı.');
     } catch (error) {
       notify.error(error, { fallback: 'Optimizasyon başarısız.' });
@@ -651,6 +660,10 @@ export function LinearCuttingCutsPage() {
             </div>
           </Panel>
 
+          {planFlow ? (
+            <StockLotsPanel sessionKey={session.key} useStock={useStock} confirmed={confirmed} />
+          ) : null}
+
           <Panel
             title="Optimizasyon Sonucu"
             icon="fas fa-chart-bar"
@@ -714,6 +727,11 @@ export function LinearCuttingCutsPage() {
           onDone={(res) => {
             setPlanConfirmOpen(false);
             setConfirmResult({ ...res });
+            if (sessionKey) {
+              void queryClient.invalidateQueries({
+                queryKey: cuttingPlanKeys.stockLots(sessionKey),
+              });
+            }
             void reloadSession();
           }}
         />

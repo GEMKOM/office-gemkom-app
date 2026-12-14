@@ -548,9 +548,178 @@ describe('cutting plan flow (bars from stock, backend linear_cutting/plans.py)',
       if (method === 'POST' && path === '/linear_cutting/sessions/LC-0001/optimize/') {
         return json(SESSION.optimization_result);
       }
+      if (method === 'GET' && path === '/linear_cutting/sessions/LC-0001/stock-lots/') {
+        return json(lots());
+      }
+      if (method === 'POST' && path === '/linear_cutting/sessions/LC-0001/stock-lots/') {
+        const changes = (body as { lots: { id: number; state: string }[] }).lots;
+        return json(lots(Object.fromEntries(changes.map((c) => [c.id, c.state])), true));
+      }
       return null;
     };
   }
+
+  const LOT = {
+    quantity: 1,
+    free: 1,
+    warehouse_code: 'HAMMADDE',
+    job_no: '',
+    location: null,
+    heat_number: null,
+    used: 0,
+  };
+  function lots(states: Record<number, string> = {}, changed = false) {
+    return {
+      editable: true,
+      uses_stock: true,
+      optimized: true,
+      choice_changed: changed,
+      cards: [
+        {
+          item_id: 5,
+          item_code: 'BR-40',
+          item_name: 'Boru 40x40',
+          unit: 'metre',
+          lots: [
+            {
+              ...LOT,
+              id: 7,
+              length_mm: 700,
+              warehouse: 'Hammadde',
+              used: 1,
+              state: states[7] ?? 'auto',
+            },
+            {
+              ...LOT,
+              id: 8,
+              length_mm: 1000,
+              warehouse: 'İş Emri · 254-01',
+              location: 'R-02',
+              heat_number: 'D-55',
+              state: states[8] ?? 'auto',
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  it('lists the stock lots the plan may use; untick one, star another, then optimize again', async () => {
+    plan(PLAN);
+    renderPage();
+    const panel = (await screen.findByText('Stoktaki Boylar')).closest('section, div[class]')!;
+    expect(await screen.findByText('İş Emri · 254-01')).toBeInTheDocument();
+    expect(screen.getByText('D-55')).toBeInTheDocument();
+    expect(panel).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: '700 mm lotunu kullan' }));
+    await waitFor(() =>
+      expect(callsTo('POST', '/linear_cutting/sessions/LC-0001/stock-lots/')).toHaveLength(1),
+    );
+    expect(callsTo('POST', '/linear_cutting/sessions/LC-0001/stock-lots/')[0]!.body).toEqual({
+      lots: [{ id: 7, state: 'exclude' }],
+    });
+    expect(await screen.findByText(/Seçim değişti; sonuç güncel değil/)).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: '700 mm lotunu kullan' })).not.toBeChecked();
+    const stars = screen.getAllByRole('button', { name: 'Önce bu lotu kullan' });
+    expect(stars[0]).toBeDisabled(); // a lot left out can't go first
+    fireEvent.click(stars[1]!);
+    await waitFor(() =>
+      expect(callsTo('POST', '/linear_cutting/sessions/LC-0001/stock-lots/')).toHaveLength(2),
+    );
+    expect(callsTo('POST', '/linear_cutting/sessions/LC-0001/stock-lots/')[1]!.body).toEqual({
+      lots: [{ id: 8, state: 'require' }],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Optimize Et' }));
+    await waitFor(() =>
+      expect(callsTo('POST', '/linear_cutting/sessions/LC-0001/optimize/')).toHaveLength(1),
+    );
+    // The panel asks again after the optimize (its counts follow the new layout).
+    await waitFor(() =>
+      expect(callsTo('GET', '/linear_cutting/sessions/LC-0001/stock-lots/').length).toBeGreaterThan(
+        1,
+      ),
+    );
+  });
+
+  it('does not confirm a layout made before the stock choice changed', async () => {
+    plan(PLAN);
+    const base = extra;
+    extra = (call) => {
+      if (call.method === 'POST' && call.path === '/linear_cutting/sessions/LC-0001/confirm/') {
+        return json({ ...PREVIEW, stock_choice_changed: true });
+      }
+      return base(call);
+    };
+    renderPage();
+    await screen.findByDisplayValue('Korkuluk');
+    fireEvent.click(screen.getByRole('button', { name: 'Planı Onayla' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      await within(dialog).findByText(/seçimi son optimizasyondan sonra değişti/),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Onayla' })).toBeDisabled();
+  });
+
+  it('shows each remnant and what the warehouse did with it after the hand-out', async () => {
+    plan({ ...PLAN, confirmed_at: '2026-12-10T10:00:00Z', handed_out_at: '2026-12-11T09:00:00Z' });
+    const base = extra;
+    const remnant = (id: number, status: string, extraFields = {}) => ({
+      id,
+      session: 'LC-0001',
+      session_title: 'Korkuluk',
+      bar_index: id,
+      item_id: 5,
+      item_code: 'BR-40',
+      item_name: 'Boru 40x40',
+      unit: 'metre',
+      stock_length_mm: 6000,
+      cut_mm: 4000,
+      expected_mm: 1994,
+      received_mm: null,
+      loss_mm: 6,
+      status,
+      note: '',
+      decided_by: null,
+      decided_at: null,
+      handed_out_at: '2026-12-11T09:00:00Z',
+      heat_number: null,
+      certificate_no: null,
+      source: { id: 7, length_mm: 6000, warehouse: 'Hammadde', location: null },
+      remnant_piece: null,
+      jobs: ['254-01'],
+      ...extraFields,
+    });
+    extra = (call) => {
+      if (call.method === 'GET' && call.path === '/linear_cutting/sessions/LC-0001/readiness/') {
+        return json({
+          key: 'LC-0001',
+          title: 'Korkuluk',
+          planning_request_number: null,
+          confirmed_at: '2026-12-10T10:00:00Z',
+          handed_out_at: '2026-12-11T09:00:00Z',
+          handed_out_by: 'Depo',
+          jobs: ['254-01'],
+          remnants: [
+            remnant(1, 'awaited'),
+            remnant(2, 'received', {
+              received_mm: 1900,
+              remnant_piece: { id: 40, length_mm: 1900, location: 'R-01' },
+            }),
+            remnant(3, 'not_coming', { note: 'Hurdaya gitti' }),
+          ],
+        });
+      }
+      return base(call);
+    };
+    renderPage();
+    expect(await screen.findByText(/İmalata çıkışı yapıldı/)).toBeInTheDocument();
+    expect(await screen.findByText('Bekleniyor')).toBeInTheDocument();
+    const received = screen.getByText('Teslim alındı').closest('tr')!;
+    expect(within(received).getByText('1.900 mm')).toBeInTheDocument();
+    expect(within(received).getByText('Konum R-01')).toBeInTheDocument();
+    const gone = screen.getByText('Gelmeyecek / hurda').closest('tr')!;
+    expect(within(gone).getByText('Hurdaya gitti')).toBeInTheDocument();
+  });
 
   it('optimizes from stock, previews what it holds and buys, and confirms with the date', async () => {
     plan(PLAN);
