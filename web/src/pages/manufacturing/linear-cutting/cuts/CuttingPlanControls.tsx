@@ -1,7 +1,9 @@
 import {
+  ActionIcon,
   Alert,
   Badge,
   Button,
+  Checkbox,
   Group,
   Loader,
   Modal,
@@ -11,6 +13,7 @@ import {
   Table,
   Text,
   TextInput,
+  Tooltip,
 } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -22,10 +25,16 @@ import {
   patchCuttingSettings,
   planningRequestHref,
   previewCuttingPlan,
+  REMNANT_STATUS,
+  setCuttingPlanStockLots,
+  cuttingPlanStockLotsQueryOptions,
   unconfirmCuttingPlan,
   type PlanConfirmResult,
   type PlanReadiness,
+  type PlanRemnant,
+  type PlanStockLot,
   type PlanSummary,
+  type StockLotState,
 } from '@/api/manufacturing/cuttingPlans';
 import type { LinearCuttingSession } from '@/api/manufacturing/linearCuttingSessions';
 import { formatDateTime } from '@/lib/format';
@@ -39,12 +48,20 @@ import {
   ModalSection,
   modalClassNames,
   notify,
+  Panel,
 } from '@/ui';
 
 // Lineer Kesim cutting plans (backend linear_cutting/plans.py): bar requests
 // come from here. The plan cuts from bars in stock first; confirm holds them
 // and opens whole new bars as planning lines; the warehouse's hand-out
-// (Depo → Kesim Planı Çıkışı) counts the plan as cut.
+// (Depo → Kesim Planı Çıkışı) counts the plan as cut. Planning chooses which
+// stock lots the plan may use (Stoktaki Boylar); the warehouse receives each
+// bar's remnant afterwards (Kesim Artıkları).
+
+/** "1.250 mm". */
+export function mmText(value: number | null | undefined) {
+  return value != null ? `${value.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} mm` : '-';
+}
 
 /**
  * A session on the cutting-plan flow: optimized/confirmed as a plan, or new (not
@@ -186,6 +203,7 @@ export function PlanConfirmModal({
   };
 
   const buys = Boolean(preview?.lines.length);
+  const stale = Boolean(preview?.stock_choice_changed);
   return (
     <Modal
       opened={opened}
@@ -210,6 +228,12 @@ export function PlanConfirmModal({
           </Group>
         ) : (
           <Stack gap="md">
+            {stale ? (
+              <Alert color="orange" icon={<FaIcon icon="fas fa-exclamation-triangle" />}>
+                Stoktaki boyların seçimi son optimizasyondan sonra değişti. Onaylamadan önce{' '}
+                <b>Optimize Et</b>&apos;e basın.
+              </Alert>
+            ) : null}
             <ModalSection title="Stoktan Kullanılacak Boylar" icon="fas fa-warehouse">
               <StockTable stock={preview.stock} />
             </ModalSection>
@@ -245,7 +269,7 @@ export function PlanConfirmModal({
         <Button
           color="green"
           leftSection={<FaIcon icon="fas fa-check" />}
-          disabled={!preview}
+          disabled={!preview || stale}
           loading={busy}
           onClick={() => void submit()}
         >
@@ -281,6 +305,44 @@ function ReadinessTable({ readiness }: { readiness: PlanReadiness }) {
               fw={i.missing ? 600 : undefined}
             >
               {i.missing}
+            </Table.Td>
+          </Table.Tr>
+        ))}
+      </Table.Tbody>
+    </Table>
+  );
+}
+
+/** Each handed-out bar's remnant and what the warehouse did with it. */
+function RemnantsTable({ remnants }: { remnants: PlanRemnant[] }) {
+  return (
+    <Table withTableBorder fz="sm">
+      <Table.Thead>
+        <Table.Tr>
+          <Table.Th>Boy</Table.Th>
+          <Table.Th>Malzeme</Table.Th>
+          <Table.Th ta="right">Beklenen Artık</Table.Th>
+          <Table.Th ta="right">Teslim Alınan</Table.Th>
+          <Table.Th>Durum</Table.Th>
+          <Table.Th>Not</Table.Th>
+        </Table.Tr>
+      </Table.Thead>
+      <Table.Tbody>
+        {remnants.map((r) => (
+          <Table.Tr key={r.id}>
+            <Table.Td>{r.bar_index}</Table.Td>
+            <Table.Td>{r.item_code}</Table.Td>
+            <Table.Td ta="right">{mmText(r.expected_mm)}</Table.Td>
+            <Table.Td ta="right">{r.received_mm != null ? mmText(r.received_mm) : '-'}</Table.Td>
+            <Table.Td>
+              <Badge color={REMNANT_STATUS[r.status].color} variant="light" tt="none">
+                {REMNANT_STATUS[r.status].label}
+              </Badge>
+            </Table.Td>
+            <Table.Td>
+              {[r.note, r.remnant_piece?.location ? `Konum ${r.remnant_piece.location}` : '']
+                .filter(Boolean)
+                .join(' · ') || '-'}
             </Table.Td>
           </Table.Tr>
         ))}
@@ -334,12 +396,24 @@ export function PlanStatus({
   };
 
   if (handedOutAt) {
+    const remnants = row?.remnants ?? [];
     return (
-      <Alert color="green" icon={<FaIcon icon="fas fa-check-double" />} mt="sm">
-        İmalata çıkışı yapıldı ({formatDateTime(handedOutAt)}). Kesilen boylar işlere,
-        kullanılabilir artıklar ({session.min_remnant_mm ?? '-'} mm ve üzeri) Hammadde&apos;ye
-        işlendi.
-      </Alert>
+      <Stack gap="xs" mt="sm">
+        <Alert color="green" icon={<FaIcon icon="fas fa-check-double" />}>
+          İmalata çıkışı yapıldı ({formatDateTime(handedOutAt)}). Kesilen boylar işlere işlendi.
+          Kullanılabilir artıklar ({session.min_remnant_mm ?? '-'} mm ve üzeri) depo teslim
+          aldığında Hammadde&apos;ye girer; gelmeyen artık fire sayılır.
+        </Alert>
+        {readiness.isPending ? (
+          <Loader size="xs" />
+        ) : remnants.length ? (
+          <RemnantsTable remnants={remnants} />
+        ) : (
+          <Text size="xs" c="dimmed">
+            Bu planda kullanılabilir artık kalmadı.
+          </Text>
+        )}
+      </Stack>
     );
   }
   return (
@@ -467,5 +541,161 @@ export function MinRemnantSetting() {
         Kaydet
       </Button>
     </Group>
+  );
+}
+
+function StockLotRow({
+  lot,
+  editable,
+  busy,
+  onChange,
+}: {
+  lot: PlanStockLot;
+  editable: boolean;
+  busy: boolean;
+  onChange: (state: StockLotState) => void;
+}) {
+  const excluded = lot.state === 'exclude';
+  const required = lot.state === 'require';
+  return (
+    <Table.Tr style={excluded ? { opacity: 0.55 } : undefined}>
+      <Table.Td>
+        <Checkbox
+          aria-label={`${mmText(lot.length_mm)} lotunu kullan`}
+          checked={!excluded}
+          disabled={!editable || busy}
+          onChange={(e) => onChange(e.currentTarget.checked ? 'auto' : 'exclude')}
+        />
+      </Table.Td>
+      <Table.Td>{mmText(lot.length_mm)}</Table.Td>
+      <Table.Td>{lot.warehouse}</Table.Td>
+      <Table.Td>{lot.location || '-'}</Table.Td>
+      <Table.Td>{lot.heat_number || '-'}</Table.Td>
+      <Table.Td ta="right">{lot.free}</Table.Td>
+      <Table.Td ta="right" fw={lot.used ? 600 : undefined} c={lot.used ? 'teal' : 'dimmed'}>
+        {lot.used || '-'}
+      </Table.Td>
+      <Table.Td>
+        <Tooltip
+          label={required ? 'Önce kullanılıyor; kaldırmak için tıklayın' : 'Önce bu lotu kullan'}
+        >
+          <ActionIcon
+            variant={required ? 'filled' : 'subtle'}
+            color="yellow"
+            size="sm"
+            aria-label={required ? 'Önceliği kaldır' : 'Önce bu lotu kullan'}
+            aria-pressed={required}
+            disabled={!editable || busy || excluded}
+            onClick={() => onChange(required ? 'auto' : 'require')}
+          >
+            <FaIcon icon="fas fa-star" />
+          </ActionIcon>
+        </Tooltip>
+      </Table.Td>
+    </Table.Tr>
+  );
+}
+
+/**
+ * Stoktaki Boylar: the stock lots the plan may cut from. Untick a lot to leave it
+ * out, star one to use it first; optimize again to apply it.
+ */
+export function StockLotsPanel({
+  sessionKey,
+  useStock,
+  confirmed,
+}: {
+  sessionKey: string;
+  useStock: boolean;
+  confirmed: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const lots = useQuery(cuttingPlanStockLotsQueryOptions(sessionKey));
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const data = lots.data;
+  const editable = Boolean(data?.editable) && !confirmed;
+
+  const change = async (lot: PlanStockLot, state: StockLotState) => {
+    setBusyId(lot.id);
+    try {
+      const next = await setCuttingPlanStockLots(sessionKey, [{ id: lot.id, state }]);
+      queryClient.setQueryData(cuttingPlanKeys.stockLots(sessionKey), next);
+    } catch (e) {
+      notify.error(e, { fallback: 'Seçim kaydedilemedi.' });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const cards = data?.cards ?? [];
+  const count = cards.reduce((n, c) => n + c.lots.length, 0);
+  return (
+    <Panel title="Stoktaki Boylar" icon="fas fa-warehouse">
+      <Text size="sm" c="dimmed" mb="sm">
+        Plan bu boylardan keser. İşaretini kaldırdığınız lot kullanılmaz; yıldızladığınız lot önce
+        kullanılır. Seçimi değiştirdikten sonra <b>Optimize Et</b>&apos;e basın.
+      </Text>
+      {lots.isPending ? (
+        <Loader size="sm" />
+      ) : lots.isError ? (
+        <Alert color="red">Stoktaki boylar yüklenemedi.</Alert>
+      ) : (
+        <Stack gap="sm">
+          {data?.choice_changed && editable ? (
+            <Alert color="orange" icon={<FaIcon icon="fas fa-exclamation-triangle" />} p="xs">
+              Seçim değişti; sonuç güncel değil. <b>Optimize Et</b>&apos;e basın.
+            </Alert>
+          ) : null}
+          {!useStock ? (
+            <Alert color="gray" icon={<FaIcon icon="fas fa-info-circle" />} p="xs">
+              &quot;Stoktaki boyları kullan&quot; kapalı: optimizasyon yalnızca yeni boy açar.
+            </Alert>
+          ) : null}
+          {!count ? (
+            <Text size="sm" c="dimmed">
+              Planın malzemelerinden stokta boy yok; tüm boylar yeni açılır.
+            </Text>
+          ) : (
+            cards
+              .filter((card) => card.lots.length)
+              .map((card) => (
+                <div key={card.item_id}>
+                  <Text size="sm" fw={600} mb={4}>
+                    {card.item_code}{' '}
+                    <Text span size="xs" c="dimmed">
+                      {card.item_name}
+                    </Text>
+                  </Text>
+                  <Table withTableBorder fz="sm">
+                    <Table.Thead>
+                      <Table.Tr>
+                        <Table.Th w={60}>Kullan</Table.Th>
+                        <Table.Th>Boy</Table.Th>
+                        <Table.Th>Yer</Table.Th>
+                        <Table.Th>Konum</Table.Th>
+                        <Table.Th>Döküm No</Table.Th>
+                        <Table.Th ta="right">Serbest</Table.Th>
+                        <Table.Th ta="right">Planda</Table.Th>
+                        <Table.Th w={60}>Önce</Table.Th>
+                      </Table.Tr>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      {card.lots.map((lot) => (
+                        <StockLotRow
+                          key={lot.id}
+                          lot={lot}
+                          editable={editable}
+                          busy={busyId === lot.id}
+                          onChange={(state) => void change(lot, state)}
+                        />
+                      ))}
+                    </Table.Tbody>
+                  </Table>
+                </div>
+              ))
+          )}
+        </Stack>
+      )}
+    </Panel>
   );
 }

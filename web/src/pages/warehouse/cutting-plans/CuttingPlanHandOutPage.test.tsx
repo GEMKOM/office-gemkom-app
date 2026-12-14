@@ -31,6 +31,41 @@ const plan = (key: string, missing: number) => ({
   readiness: { ready: missing === 0, bars: 2, items: [item(missing)] },
 });
 
+const remnant = (id: number, session: string, extra = {}) => ({
+  id,
+  session,
+  session_title: `Plan ${session}`,
+  bar_index: id,
+  item_id: 5,
+  item_code: 'BR-40',
+  item_name: 'Boru 40x40',
+  unit: 'metre',
+  stock_length_mm: 6000,
+  cut_mm: 5000,
+  expected_mm: 994,
+  received_mm: null,
+  loss_mm: 6,
+  status: 'awaited',
+  note: '',
+  decided_by: null,
+  decided_at: null,
+  handed_out_at: '2026-12-11T09:00:00Z',
+  heat_number: 'D-77',
+  certificate_no: null,
+  source: { id: 30 + id, length_mm: 6000, warehouse: 'Hammadde', location: 'R-03' },
+  remnant_piece: null,
+  jobs: ['293-17'],
+  ...extra,
+});
+
+const posts = () =>
+  fetchMock.mock.calls
+    .filter(([, init]) => init?.method === 'POST')
+    .map(([u, init]) => ({
+      path: new URL(String(u)).pathname,
+      body: JSON.parse(String(init?.body ?? '{}')) as unknown,
+    }));
+
 function json(body: unknown, status = 200) {
   return Promise.resolve(new Response(JSON.stringify(body), { status }));
 }
@@ -55,6 +90,41 @@ beforeEach(() => {
     }
     if (method === 'POST' && u.pathname === '/linear_cutting/sessions/LC-0010/hand-out/') {
       return json({ ...plan('LC-0010', 0), handed_out_at: '2026-12-10T09:00:00Z' });
+    }
+    if (method === 'GET' && u.pathname === '/linear_cutting/remnants/') {
+      return u.searchParams.get('status') === 'done'
+        ? json({
+            results: [
+              remnant(9, 'LC-0005', {
+                status: 'not_coming',
+                note: 'Hurdaya gitti',
+                decided_by: 'Depo Ali',
+                decided_at: '2026-12-12T10:00:00Z',
+              }),
+            ],
+            awaited_count: 3,
+          })
+        : json({
+            results: [remnant(1, 'LC-0007'), remnant(2, 'LC-0007'), remnant(3, 'LC-0008')],
+            awaited_count: 3,
+          });
+    }
+    if (method === 'GET' && u.pathname === '/warehouse/locations/') {
+      return json({
+        results: [
+          { id: 4, code: 'R-01', name: 'Boy rafı', inventories: ['boy'], is_active: true },
+          { id: 5, code: 'S-01', name: 'Sac', inventories: ['plate'], is_active: true },
+        ],
+      });
+    }
+    if (method === 'POST' && u.pathname.startsWith('/linear_cutting/remnants/')) {
+      return json(remnant(1, 'LC-0007', { status: 'received' }));
+    }
+    if (
+      method === 'POST' &&
+      u.pathname === '/linear_cutting/sessions/LC-0007/remnants/receive-all/'
+    ) {
+      return json({ received: 2, remnants: [] });
     }
     return json({ detail: 'not mocked' }, 404);
   });
@@ -98,4 +168,82 @@ it('shows the plans already handed out', async () => {
   const row = (await screen.findByText('LC-0007')).closest('tr')!;
   expect(within(row).getByText('Depo Ali')).toBeInTheDocument();
   expect(within(row).getByText('293-17, 293-18')).toBeInTheDocument();
+});
+
+it('puts the awaited remnants in their own tab with a bubble, one panel per plan', async () => {
+  renderPage();
+  await screen.findByText('LC-0010 · Plan LC-0010');
+  expect(await screen.findByText('3')).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Kesim Artıkları'));
+  expect(await screen.findByText('LC-0007 · Plan LC-0007')).toBeInTheDocument();
+  expect(screen.getByText('LC-0008 · Plan LC-0008')).toBeInTheDocument();
+  expect(screen.getAllByText('994 mm')).toHaveLength(3);
+  expect(screen.getAllByText('D-77')).toHaveLength(3);
+  expect(screen.getAllByText('6.000 mm · Hammadde · R-03')).toHaveLength(3);
+});
+
+it('receives a remnant at its measured length on a shelf', async () => {
+  renderPage();
+  fireEvent.click(await screen.findByText('Kesim Artıkları'));
+  await screen.findByText('LC-0007 · Plan LC-0007');
+  fireEvent.click(screen.getAllByRole('button', { name: 'Teslim Al' })[0]!);
+  const dialog = await screen.findByRole('dialog');
+  const length = within(dialog).getByLabelText('Ölçülen boy (mm)');
+  expect(length).toHaveValue('994');
+  fireEvent.change(length, { target: { value: '950' } });
+  expect(await within(dialog).findByText(/Beklenenden 44 mm kısa/)).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByLabelText('Konum (raf)'));
+  fireEvent.click(await screen.findByRole('option', { name: 'R-01 · Boy rafı', hidden: true }));
+  // Only bar (Boy Stoğu) locations are offered.
+  expect(screen.queryByRole('option', { name: /S-01/, hidden: true })).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Teslim Al' }));
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith("LC-0007 boy 1 artığı Hammadde'ye alındı."),
+  );
+  expect(posts()).toEqual([
+    { path: '/linear_cutting/remnants/1/receive/', body: { length_mm: 950, location: 4 } },
+  ]);
+});
+
+it('marks a remnant as not coming only with a reason', async () => {
+  renderPage();
+  fireEvent.click(await screen.findByText('Kesim Artıkları'));
+  await screen.findByText('LC-0007 · Plan LC-0007');
+  fireEvent.click(screen.getAllByRole('button', { name: 'Gelmeyecek' })[1]!);
+  const dialog = await screen.findByRole('dialog');
+  const save = within(dialog).getByRole('button', { name: 'Kaydet' });
+  expect(save).toBeDisabled();
+  fireEvent.change(within(dialog).getByLabelText(/Neden/), { target: { value: 'Hurdaya gitti' } });
+  fireEvent.click(save);
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]).toEqual({
+    path: '/linear_cutting/remnants/2/not-coming/',
+    body: { reason: 'Hurdaya gitti' },
+  });
+});
+
+it("receives all of a plan's remnants at once", async () => {
+  renderPage();
+  fireEvent.click(await screen.findByText('Kesim Artıkları'));
+  await screen.findByText('LC-0007 · Plan LC-0007');
+  fireEvent.click(screen.getAllByRole('button', { name: 'Tümünü Teslim Al' })[0]!);
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText(/2 artık plana göre beklenen boylarıyla/)).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Tümünü Teslim Al' }));
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith("LC-0007: 2 artık Hammadde'ye alındı."),
+  );
+  expect(posts()).toEqual([
+    { path: '/linear_cutting/sessions/LC-0007/remnants/receive-all/', body: { location: null } },
+  ]);
+});
+
+it('shows the remnants already settled', async () => {
+  renderPage();
+  fireEvent.click(await screen.findByText('Kesim Artıkları'));
+  await screen.findByText('LC-0007 · Plan LC-0007');
+  fireEvent.click(screen.getByText('Sonuçlanan'));
+  const row = (await screen.findByText('Gelmeyecek / hurda')).closest('tr')!;
+  expect(within(row).getByText('Hurdaya gitti')).toBeInTheDocument();
+  expect(within(row).getByText('Depo Ali')).toBeInTheDocument();
 });

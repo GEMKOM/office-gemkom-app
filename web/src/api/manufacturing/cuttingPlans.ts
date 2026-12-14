@@ -4,7 +4,9 @@ import { apiFetch } from '../client';
 // Lineer Kesim cutting plans (backend linear_cutting/plans.py): bar requests
 // come from a plan that cuts from real bar stock first; confirm holds the stock
 // bars and opens whole new bars as planning lines; the warehouse's hand-out
-// (İmalata Çıkış) counts the plan as cut.
+// (İmalata Çıkış) counts the plan as cut. Planning may leave stock lots out or
+// use them first; the warehouse receives each bar's remnant afterwards
+// (Kesim Artıkları), or marks it not coming.
 
 /** A stock lot the plan holds (count bars of it). */
 export interface PlanStockUse {
@@ -32,6 +34,8 @@ export interface PlanNewLine {
 export interface PlanSummary {
   stock: PlanStockUse[];
   lines: PlanNewLine[];
+  /** The stock lot choice changed since the last optimize: confirm refuses until it is run again. */
+  stock_choice_changed?: boolean;
 }
 
 export interface PlanConfirmResult extends PlanSummary {
@@ -70,6 +74,93 @@ export interface PlanRow {
   handed_out_by: string | null;
   jobs: string[];
   readiness?: PlanReadiness;
+  /** A handed-out plan: each bar's remnant and what the warehouse did with it. */
+  remnants?: PlanRemnant[];
+}
+
+/** Planning's choice for a stock lot: offered as usual, left out, or used first. */
+export type StockLotState = 'auto' | 'exclude' | 'require';
+
+/** A bar lot in stock the plan may cut from (backend plans.stock_lots_payload). */
+export interface PlanStockLot {
+  id: number;
+  length_mm: number;
+  quantity: number;
+  /** Bars free for this plan (held by other plans don't count). */
+  free: number;
+  /** "Hammadde" or "İş Emri · 293-17". */
+  warehouse: string;
+  warehouse_code: string;
+  job_no: string;
+  location: string | null;
+  heat_number: string | null;
+  origin?: string;
+  state: StockLotState;
+  /** Bars the current layout takes from this lot. */
+  used: number;
+}
+
+export interface PlanStockLotCard {
+  item_id: number;
+  item_code: string;
+  item_name: string;
+  unit: string | null;
+  lots: PlanStockLot[];
+}
+
+export interface PlanStockLots {
+  cards: PlanStockLotCard[];
+  /** False once the plan is confirmed or handed out. */
+  editable: boolean;
+  /** The last optimize used stock ("Stoktaki boyları kullan"). */
+  uses_stock: boolean;
+  /** The choice changed since the last optimize. */
+  choice_changed: boolean;
+  optimized: boolean;
+}
+
+/** awaited: the workshop still has it; received: in Hammadde; not_coming: loss. */
+export type RemnantStatus = 'awaited' | 'received' | 'not_coming';
+
+/** The remnant of one handed-out bar (backend plans.remnant_row). */
+export interface PlanRemnant {
+  id: number;
+  session: string;
+  session_title: string;
+  bar_index: number;
+  item_id: number;
+  item_code: string;
+  item_name: string;
+  unit: string | null;
+  stock_length_mm: number;
+  cut_mm: number;
+  expected_mm: number;
+  received_mm: number | null;
+  loss_mm: number;
+  status: RemnantStatus;
+  note: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  handed_out_at: string | null;
+  heat_number: string | null;
+  certificate_no: string | null;
+  source: { id: number; length_mm: number; warehouse: string; location: string | null };
+  remnant_piece: { id: number; length_mm: number; location: string | null } | null;
+  jobs: string[];
+}
+
+export const REMNANT_STATUS: Record<RemnantStatus, { label: string; color: string }> = {
+  awaited: { label: 'Bekleniyor', color: 'orange' },
+  received: { label: 'Teslim alındı', color: 'teal' },
+  not_coming: { label: 'Gelmeyecek / hurda', color: 'red' },
+};
+
+export type RemnantFilter = 'awaited' | 'done' | 'all';
+
+export interface RemnantList {
+  results: PlanRemnant[];
+  /** Awaited remnants of every plan: the tab's bubble. */
+  awaited_count: number;
 }
 
 export const cuttingPlanKeys = {
@@ -77,6 +168,8 @@ export const cuttingPlanKeys = {
   readiness: (key: string) => ['cuttingPlans', 'readiness', key] as const,
   queue: (done: boolean) => ['cuttingPlans', 'queue', done] as const,
   settings: () => ['cuttingPlans', 'settings'] as const,
+  stockLots: (key: string) => ['cuttingPlans', 'stockLots', key] as const,
+  remnants: (status: RemnantFilter) => ['cuttingPlans', 'remnants', status] as const,
 };
 
 /** The Lineer Kesim page with this plan open. */
@@ -174,4 +267,53 @@ export function patchCuttingSettings(min_remnant_mm: number) {
     method: 'PATCH',
     body: { min_remnant_mm },
   });
+}
+
+/** The plan's candidate stock lots per card, with planning's choice. */
+export function cuttingPlanStockLotsQueryOptions(key: string) {
+  return queryOptions({
+    queryKey: cuttingPlanKeys.stockLots(key),
+    queryFn: ({ signal }) => apiFetch<PlanStockLots>(`${sessionPath(key)}stock-lots/`, { signal }),
+  });
+}
+
+/** Use / don't use / use first; only before confirm. Optimize again to apply it. */
+export function setCuttingPlanStockLots(key: string, lots: { id: number; state: StockLotState }[]) {
+  return apiFetch<PlanStockLots>(`${sessionPath(key)}stock-lots/`, {
+    method: 'POST',
+    body: { lots },
+  });
+}
+
+/** Remnants of handed-out plans for Depo → Kesim Planı Çıkışı → Kesim Artıkları. */
+export function cuttingRemnantsQueryOptions(status: RemnantFilter) {
+  return queryOptions({
+    queryKey: cuttingPlanKeys.remnants(status),
+    queryFn: ({ signal }) =>
+      apiFetch<RemnantList>('/linear_cutting/remnants/', { params: { status }, signal }),
+  });
+}
+
+/** Teslim Al: into Hammadde at the measured length (default: expected), on a shelf. */
+export function receiveRemnant(id: number, body: { length_mm?: number; location?: number | null }) {
+  return apiFetch<PlanRemnant>(`/linear_cutting/remnants/${id}/receive/`, {
+    method: 'POST',
+    body,
+  });
+}
+
+/** Gelmeyecek / Hurda: nothing enters stock; the remnant is loss. */
+export function remnantNotComing(id: number, reason: string) {
+  return apiFetch<PlanRemnant>(`/linear_cutting/remnants/${id}/not-coming/`, {
+    method: 'POST',
+    body: { reason },
+  });
+}
+
+/** Tümünü Teslim Al: every awaited remnant of the plan at its expected length. */
+export function receiveAllRemnants(key: string, body: { location?: number | null }) {
+  return apiFetch<{ received: number; remnants: PlanRemnant[] }>(
+    `${sessionPath(key)}remnants/receive-all/`,
+    { method: 'POST', body },
+  );
 }
