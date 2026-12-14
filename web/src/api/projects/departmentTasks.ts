@@ -45,6 +45,7 @@ export interface SiblingConsultTask {
 
 export interface OfferSummary {
   offer_no?: string;
+  customer_name?: string | null;
   title?: string;
   description?: string;
   delivery_date_requested?: string | null;
