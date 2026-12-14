@@ -48,6 +48,8 @@ import {
 /**
  * A session on the cutting-plan flow: optimized/confirmed as a plan, or new (not
  * confirmed the old way). A backend without the field (undefined) is the old flow.
+ * Confirm/preview still requires uses_piece_stock: an old unconfirmed session is
+ * plan-flow in the UI but POST /confirm/?preview is a real legacy confirm.
  */
 export function isPlanFlow(session: LinearCuttingSession | null | undefined) {
   if (!session || session.uses_piece_stock === undefined) return false;

@@ -552,6 +552,22 @@ describe('cutting plan flow (bars from stock, backend linear_cutting/plans.py)',
     };
   }
 
+  it('does not POST confirm to preview an old unconfirmed session', async () => {
+    // uses_piece_stock false + not yet a planning request is plan-flow in the
+    // UI, but the backend still runs the legacy confirm (and ignores preview).
+    plan({ ...SESSION, uses_piece_stock: false });
+    renderPage();
+    await screen.findByRole('button', { name: 'Planı Onayla' });
+    fireEvent.click(screen.getByRole('button', { name: 'Planı Onayla' }));
+    await waitFor(() =>
+      expect(notify.warning).toHaveBeenCalledWith(
+        'Önce "Optimize Et" ile planı stoktan hesaplayın.',
+      ),
+    );
+    expect(callsTo('POST', '/linear_cutting/sessions/LC-0001/confirm/')).toHaveLength(0);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('optimizes from stock, previews what it holds and buys, and confirms with the date', async () => {
     plan(PLAN);
     renderPage();
