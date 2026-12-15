@@ -42,6 +42,13 @@ export function GeneralHubPage() {
       badge: waitingBadge(crane.data, 'onayınızı bekliyor', 'yellow', '/approvals?queue=crane'),
     },
     {
+      title: 'Bakım Talepleri',
+      description: 'Makine ve ekipman arıza / bakım taleplerinin oluşturulması ve takibi.',
+      icon: 'fas fa-wrench',
+      iconColor: 'danger',
+      link: '/general/maintenance-requests',
+    },
+    {
       title: 'Fason Talepleri',
       description:
         'Atölyenin fason talepleri (büküm, işleme, galvaniz…): satınalma ve malzeme yan yana; depodan tedarikçiye gidiş ve dönüş.',
@@ -55,7 +62,7 @@ export function GeneralHubPage() {
   return (
     <MenuCards
       title="Talepler"
-      subtitle="Departman ve vinç talepleri, atölyenin fason işleri"
+      subtitle="Departman, vinç ve bakım talepleri, atölyenin fason işleri"
       compact
       cards={cards}
     />

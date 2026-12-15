@@ -78,10 +78,10 @@ function LocationProbe() {
   return <div data-testid="location">{useLocation().search}</div>;
 }
 
-function renderPage(route = '/manufacturing/maintenance/fault-requests') {
+function renderPage(route = '/manufacturing/maintenance/fault-requests', requests = false) {
   return renderWithProviders(
     <ModalsProvider>
-      <FaultRequestsPage />
+      <FaultRequestsPage requests={requests} />
       <LocationProbe />
     </ModalsProvider>,
     { route },
@@ -402,4 +402,26 @@ it('long text is cut to one line and shown whole on hover', async () => {
   expect(cell).toHaveAttribute('data-truncate', 'end');
   fireEvent.mouseEnter(cell);
   expect(await screen.findByRole('tooltip')).toHaveTextContent(long);
+});
+
+describe('Talepler › Bakım Talepleri (requester mode)', () => {
+  const ROUTE = '/general/maintenance-requests';
+
+  it("opens on the user's own requests, resolved ones included", async () => {
+    renderPage(ROUTE, true);
+    expect(await screen.findByText('Bakım Taleplerim')).toBeInTheDocument();
+    await screen.findByText('CNC Torna 1');
+    expect(lastListParams()).toEqual({ page: '1', page_size: '20', reported_by: '7' });
+    expect(screen.getByRole('button', { name: 'Yeni Bakım Talebi' })).toBeInTheDocument();
+  });
+
+  it("switches to everyone's requests and back to page 1", async () => {
+    renderPage(`${ROUTE}?page=2`, true);
+    await screen.findByText('CNC Torna 1');
+    fireEvent.click(screen.getByRole('radio', { name: 'Tüm Talepler' }));
+    await waitFor(() => expect(lastListParams()).toEqual({ page: '1', page_size: '20' }));
+    expect(await screen.findByText('Tüm Bakım Talepleri')).toBeInTheDocument();
+    const search = new URLSearchParams(screen.getByTestId('location').textContent ?? '');
+    expect(search.get('scope')).toBe('all');
+  });
 });

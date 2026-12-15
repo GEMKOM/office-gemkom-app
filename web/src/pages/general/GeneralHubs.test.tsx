@@ -70,7 +70,16 @@ describe('Genel', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'Talepler' })).toBeInTheDocument();
     // Talepler (was Genel): Makineler, Mesailer, İzin, İSG and Tartışmalarım moved out.
-    expect(cardTitles()).toEqual(['Departman Talepleri', 'Vinç Talepleri', 'Fason Talepleri']);
+    expect(cardTitles()).toEqual([
+      'Departman Talepleri',
+      'Vinç Talepleri',
+      'Bakım Talepleri',
+      'Fason Talepleri',
+    ]);
+    expect(within(card('Bakım Talepleri')).getByRole('link')).toHaveAttribute(
+      'href',
+      '/general/maintenance-requests',
+    );
     expect(within(card('Fason Talepleri')).getByRole('link')).toHaveAttribute(
       'href',
       '/general/fason',

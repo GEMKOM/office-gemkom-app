@@ -67,6 +67,10 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
     'access_planning',
     'access_procurement',
   ],
+  // Talepler › Bakım Talepleri: whoever holds the Talepler grant ("Page: /general/",
+  // access_general). '/general' itself is always allowed, so the codename is
+  // asked here rather than inheriting the route. The API admits any signed-in user.
+  '/general/maintenance-requests': ['access_general'],
   // Their own views of the fason jobs: the warehouse's and procurement's.
   '/warehouse/fason': ['access_warehouse'],
   // Kesim Planı Çıkışı: the warehouse hands Lineer Kesim plans to the workshop.
@@ -83,6 +87,9 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
 // base page can also open the derived page. The derived page can still be
 // granted independently via its own "Page:" permission — this is an OR.
 const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
+  // Talepler › Bakım Talepleri is the İmalat fault list in its requester mode:
+  // the maintenance team that opens that list opens this one too.
+  '/general/maintenance-requests': ['/manufacturing/maintenance/fault-requests'],
   // Bakım Deposu is the maintenance department's own stock: whoever opens
   // the Bakım section opens it (the API checks the same grant).
   '/manufacturing/maintenance/stock': ['/manufacturing/maintenance'],

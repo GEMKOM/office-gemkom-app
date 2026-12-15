@@ -3,7 +3,7 @@ import { expect, mockBackend, paginated, seedSession, test } from './fixtures';
 // The landing page and the Talepler (was Genel) / Bilgi İşlem / İSG hubs (MenuCards).
 // Contracts used here:
 //   /                       the personal home; no work-area cards (the menu has them)
-//   /general/               title "Talepler": Departman / Vinç Talepleri, Fason
+//   /general/               title "Talepler": Departman / Vinç / Bakım Talepleri, Fason
 //   user menu               every approval waiting (here GET
 //                           /overtime/requests/pending_approval/) counts on the
 //                           avatar and on its Onaylar entry
@@ -51,7 +51,12 @@ test('admin: landing page -> Talepler, approvals on the avatar -> Onaylar, all c
   await menu.getByRole('button', { name: 'Talepler' }).click();
   await expect(page).toHaveURL(/\/general\/?$/);
   await expect(main.getByRole('heading', { level: 1, name: 'Talepler' })).toBeVisible();
-  expect(await cardTitles(page)).toEqual(['Departman Talepleri', 'Vinç Talepleri', 'Fason Talepleri']);
+  expect(await cardTitles(page)).toEqual([
+    'Departman Talepleri',
+    'Vinç Talepleri',
+    'Bakım Talepleri',
+    'Fason Talepleri',
+  ]);
 
   // Every approval is in Onaylar, in the user menu: the avatar wears the total.
   const avatar = page.getByRole('button', { name: /, 4 onay bekliyor$/ }).first();

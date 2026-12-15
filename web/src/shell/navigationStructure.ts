@@ -59,6 +59,8 @@ export const NAVIGATION_STRUCTURE: NavTree = {
   // (Onaylar) are in the user menu (shell/UserMenu.tsx). Departman and Vinç
   // Talepleri open their lists (the user's own by default); their pending
   // pages are Onaylar tabs, and the crane price list is a button on its list.
+  // Bakım Talepleri (2026-12-15) is where anyone with the Talepler grant opens
+  // a fault or maintenance request; it used to sit under İmalat › Bakım only.
   '/general': {
     label: 'Talepler',
     icon: 'fas fa-inbox',
@@ -71,6 +73,11 @@ export const NAVIGATION_STRUCTURE: NavTree = {
       '/general/crane-requests/list': {
         label: 'Vinç Talepleri',
         icon: 'fas fa-truck-pickup',
+        children: {},
+      },
+      '/general/maintenance-requests': {
+        label: 'Bakım Talepleri',
+        icon: 'fas fa-wrench',
         children: {},
       },
       // Fason: imalat, depo, planlama and satınalma all follow it (accessControl).

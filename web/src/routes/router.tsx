@@ -697,6 +697,14 @@ export const appRoutes: RouteObject[] = [
     }),
   },
   {
+    // Talepler › Bakım Talepleri: the İmalat fault list in its requester mode.
+    path: '/general/maintenance-requests',
+    lazy: async () => ({
+      Component: (await import('@/pages/general/maintenance-requests/MaintenanceRequestsPage'))
+        .MaintenanceRequestsPage,
+    }),
+  },
+  {
     path: '/general/department-requests/pending',
     lazy: async () => ({
       Component: (

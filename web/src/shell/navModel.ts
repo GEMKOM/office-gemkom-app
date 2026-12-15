@@ -11,6 +11,7 @@ const BUILT_GENERAL_PAGES = [
   '/general/fason',
   '/general/department-requests',
   '/general/crane-requests',
+  '/general/maintenance-requests',
   '/general/discussions',
   '/general/my-reports',
 ];

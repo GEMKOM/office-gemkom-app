@@ -37,6 +37,8 @@ export type MachineFaultsParams = {
   is_breaking?: boolean;
   is_maintenance?: boolean;
   machine_id?: string;
+  /** The reporter's user id (Talepler › Bakım Talepleri, "Benim Taleplerim"). */
+  reported_by?: number | string;
   resolved_by?: string;
   /** YYYY-MM-DD */
   reported_after?: string;
