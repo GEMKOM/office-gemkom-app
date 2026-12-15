@@ -116,8 +116,10 @@ export const CAPABILITIES = [
  * openers: Neo asks for whatever is missing, then shows a card to confirm.
  */
 export const ACTION_SUGGESTIONS = [
-  // First: it applies to everyone, so the home card shows it.
+  // The first two apply to everyone, so the home card shows them.
   'İzin talebi oluşturmak istiyorum',
+  // Raporlarım: Neo asks what to show, previews it, then proposes the report.
+  'Rapor oluşturmak istiyorum',
   'Bir işe tartışma konusu açmak istiyorum',
   'Bir hata bildirmek istiyorum',
 ];
@@ -129,7 +131,10 @@ const ROLE_ACTION_SUGGESTIONS: { section: string; text: string }[] = [
 ];
 
 export function actionSuggestionsFor(canOpen: (section: string) => boolean): string[] {
-  return [...ACTION_SUGGESTIONS, ...ROLE_ACTION_SUGGESTIONS.filter((s) => canOpen(s.section)).map((s) => s.text)];
+  return [
+    ...ACTION_SUGGESTIONS,
+    ...ROLE_ACTION_SUGGESTIONS.filter((s) => canOpen(s.section)).map((s) => s.text),
+  ];
 }
 
 /** The same writes, for the "what can Neo do" list. */
@@ -137,6 +142,7 @@ export const ACTION_CAPABILITIES = [
   'Tartışma konusu açma ve yorum yazma',
   'Hata ve öneri bildirimi',
   'Kendi izin talebiniz',
+  'Raporlarım: rapor kurma, düzenleyebildiğiniz raporları değiştirme',
   'Planlama talebi ve hazır planlama kalemlerinden satın alma talebi (yetkiniz varsa)',
 ];
 

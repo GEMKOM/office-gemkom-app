@@ -89,7 +89,7 @@ export function NeoHomePanel() {
               {question}
             </UnstyledButton>
           ))}
-          {ACTION_SUGGESTIONS.slice(0, 1).map((opener) => (
+          {ACTION_SUGGESTIONS.slice(0, 2).map((opener) => (
             <UnstyledButton
               key={opener}
               className={`${classes.suggestion} ${classes.actionSuggestion}`}
