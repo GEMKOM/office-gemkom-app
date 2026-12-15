@@ -180,7 +180,7 @@ it('hands items out to a subcontractor and warns when one goes below zero', asyn
   fireEvent.click(within(dialog).getByRole('button', { name: 'Verildi Olarak Kaydet' }));
 
   await waitFor(() =>
-    expect(notify.success).toHaveBeenCalledWith('Malzeme Ver kaydedildi (1 kalem)'),
+    expect(notify.success).toHaveBeenCalledWith('Verilenler kaydedildi (1 kalem)'),
   );
   expect(notify.warning).toHaveBeenCalledWith(
     'Eksiye düştü, sayımda düzeltin: M10x40 cıvata (-3 adet)',

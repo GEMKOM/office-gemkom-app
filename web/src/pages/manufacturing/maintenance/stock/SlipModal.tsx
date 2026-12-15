@@ -28,10 +28,20 @@ import { ItemFormModal } from './ItemFormModal';
 
 export type MoveKind = 'in' | 'out' | 'return';
 
-const TITLES: Record<MoveKind, { title: string; icon: string; submit: string }> = {
-  in: { title: 'Giriş', icon: 'fas fa-arrow-down', submit: 'Girişi Kaydet' },
-  out: { title: 'Malzeme Ver', icon: 'fas fa-hand-holding', submit: 'Verildi Olarak Kaydet' },
-  return: { title: 'İade', icon: 'fas fa-undo', submit: 'İadeyi Kaydet' },
+const TITLES: Record<MoveKind, { title: string; icon: string; submit: string; saved: string }> = {
+  in: {
+    title: 'Giriş',
+    icon: 'fas fa-arrow-down',
+    submit: 'Girişi Kaydet',
+    saved: 'Giriş kaydedildi',
+  },
+  out: {
+    title: 'Malzeme Ver',
+    icon: 'fas fa-hand-holding',
+    submit: 'Verildi Olarak Kaydet',
+    saved: 'Verilenler kaydedildi',
+  },
+  return: { title: 'İade', icon: 'fas fa-undo', submit: 'İadeyi Kaydet', saved: 'İade kaydedildi' },
 };
 
 interface Row {
@@ -133,7 +143,7 @@ export function SlipModal({
     }
     try {
       const slip = await run.mutateAsync(body);
-      notify.success(`${meta.title} kaydedildi (${slip.lines.length} kalem)`);
+      notify.success(`${meta.saved} (${slip.lines.length} kalem)`);
       if (slip.went_negative.length) {
         notify.warning(`Eksiye düştü, sayımda düzeltin: ${negativeText(slip.went_negative)}`);
       }

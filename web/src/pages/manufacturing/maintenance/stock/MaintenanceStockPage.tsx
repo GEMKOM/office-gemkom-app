@@ -1,4 +1,4 @@
-import { Button, Group, Menu, Tabs, Text } from '@mantine/core';
+import { Button, Group, Menu, Stack, Tabs, Text } from '@mantine/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -32,6 +32,7 @@ import {
   fromOrdering,
   notify,
   PageHeader,
+  Panel,
   StatusBadge,
   toOrdering,
   useUrlFilters,
@@ -641,31 +642,34 @@ export function MaintenanceStockPage() {
           </Group>
         }
       />
-      <Tabs
-        value={tab}
-        onChange={(v) => apply({ tab: v === 'movements' ? 'movements' : 'items' })}
-        mb="sm"
-      >
-        <Tabs.List>
-          <Tabs.Tab value="items" leftSection={<FaIcon icon="fas fa-boxes" />}>
-            Malzemeler
-          </Tabs.Tab>
-          <Tabs.Tab value="movements" leftSection={<FaIcon icon="fas fa-history" />}>
-            Hareketler
-          </Tabs.Tab>
-        </Tabs.List>
-      </Tabs>
-      {tab === 'items' ? (
-        <ItemsTab
-          onMove={(kind, item) => setMoving({ kind, item })}
-          onEdit={(item) => setEditing(item)}
-          onShowMovements={(item) =>
-            apply({ tab: 'movements', m_item: String(item.id), m_page: '1' })
-          }
-        />
-      ) : (
-        <MovementsTab />
-      )}
+      <Stack gap="lg">
+        <Panel>
+          <Tabs
+            value={tab}
+            onChange={(v) => apply({ tab: v === 'movements' ? 'movements' : 'items' })}
+          >
+            <Tabs.List aria-label="Bakım Deposu sekmeleri">
+              <Tabs.Tab value="items" leftSection={<FaIcon icon="fas fa-boxes" />}>
+                Malzemeler
+              </Tabs.Tab>
+              <Tabs.Tab value="movements" leftSection={<FaIcon icon="fas fa-history" />}>
+                Hareketler
+              </Tabs.Tab>
+            </Tabs.List>
+          </Tabs>
+        </Panel>
+        {tab === 'items' ? (
+          <ItemsTab
+            onMove={(kind, item) => setMoving({ kind, item })}
+            onEdit={(item) => setEditing(item)}
+            onShowMovements={(item) =>
+              apply({ tab: 'movements', m_item: String(item.id), m_page: '1' })
+            }
+          />
+        ) : (
+          <MovementsTab />
+        )}
+      </Stack>
       {moving ? (
         <SlipModal kind={moving.kind} initialItem={moving.item} onClose={() => setMoving(null)} />
       ) : null}
