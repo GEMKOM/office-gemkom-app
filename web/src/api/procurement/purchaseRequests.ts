@@ -1,4 +1,5 @@
 import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
+import type { OpenQuestion } from '../planning/questions';
 import { apiFetch, isApiError, type QueryParams } from '../client';
 import { extractResults, toPaginated, type Paginated, type SizeParts } from '../types';
 import { extractErrorMessage, type Supplier } from './suppliers';
@@ -633,6 +634,8 @@ export interface ProcurementPlanningItem {
   department?: string | null;
   department_source?: 'department_request' | 'creator' | null;
   department_request_number?: string | null;
+  /** Satın Alma asked planning about the line; it waits for the answer. */
+  open_question?: OpenQuestion | null;
   [key: string]: unknown;
 }
 

@@ -15,6 +15,7 @@ import { StatusBadge, type DataTableColumn, type FilterOption, type StatusFamily
 export const LINE_STATUS_OPTIONS: (FilterOption & { value: PlanningLineStatus })[] = [
   { value: 'stock_check', label: 'Stok Kontrolünde' },
   { value: 'erp', label: 'ERP Girişi Bekliyor' },
+  { value: 'question', label: 'Planlama Yanıtı Bekliyor' },
   { value: 'to_buy', label: 'Satın Alma Bekliyor' },
   { value: 'in_pr', label: 'Satın Alma Talebinde' },
   { value: 'ordered', label: 'Sipariş Verildi' },
@@ -27,6 +28,7 @@ export const LINE_STATUS_OPTIONS: (FilterOption & { value: PlanningLineStatus })
 const LINE_STATUS_COLORS: Record<PlanningLineStatus, StatusFamily> = {
   stock_check: 'yellow',
   erp: 'yellow',
+  question: 'orange',
   to_buy: 'orange',
   in_pr: 'purple',
   ordered: 'blue',
@@ -39,6 +41,7 @@ const LINE_STATUS_COLORS: Record<PlanningLineStatus, StatusFamily> = {
 const LINE_STATUS_TITLES: Record<PlanningLineStatus, string> = {
   stock_check: 'Talep ambarın stok kontrolünü bekliyor',
   erp: 'Talep ERP kodu bekliyor',
+  question: 'Satın alma planlamaya soru sordu; planlama yanıtlayana kadar satın alınamaz',
   to_buy: 'Satın alınacak; henüz bir satın alma talebinde değil',
   in_pr: 'Aktif bir satın alma talebinde; sipariş henüz verilmedi',
   ordered: 'Sipariş verildi, teslim bekleniyor',

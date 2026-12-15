@@ -1,4 +1,5 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import type { OpenQuestion } from './questions';
 import {
   ApiError,
   apiFetch,
@@ -123,6 +124,8 @@ export interface PlanningItem {
   /** One status per line (planning.line_status); list only. */
   line_status?: PlanningLineStatus | null;
   line_status_label?: string | null;
+  /** Satın Alma's open question to planning about the line ("Planlamaya Sor"). */
+  open_question?: OpenQuestion | null;
 }
 
 /** planning.line_status.LINE_STATUS_CHOICES keys. */
@@ -130,6 +133,7 @@ export type PlanningLineStatus =
   | 'cancelled'
   | 'stock_check'
   | 'erp'
+  | 'question'
   | 'from_stock'
   | 'received'
   | 'partially_received'

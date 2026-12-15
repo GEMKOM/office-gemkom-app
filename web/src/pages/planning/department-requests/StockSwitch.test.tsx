@@ -109,7 +109,8 @@ it('gives the line from stock: quantity, note, then the request reloads', async 
       '153.02.0118 stoktan karşılandı; satın almadan çıkarıldı',
     ),
   );
-  const [url, init] = fetchMock.mock.calls[0]!;
+  // The modal also loads the request's questions to planning; find the fill call.
+  const [url, init] = fetchMock.mock.calls.find(([u]) => String(u).includes('/fill_from_stock/'))!;
   expect(new URL(String(url)).pathname).toBe('/planning/items/11/fill_from_stock/');
   expect(init?.method).toBe('POST');
   expect(JSON.parse(String(init?.body))).toEqual({ quantity: '8', note: 'Rafta bulundu' });
@@ -227,7 +228,9 @@ describe('bar (boy) lines', () => {
   it('lists free Hammadde bars, greys out the too short, and pre-picks the shortest that covers', async () => {
     routes();
     const dialog = await openForm(PIPE);
-    const params = new URL(String(fetchMock.mock.calls[0]![0])).searchParams;
+    const params = fetchMock.mock.calls
+      .map(([u]) => new URL(String(u)).searchParams)
+      .find((p) => p.get('warehouse'))!;
     expect(params.get('item')).toBe('77');
     expect(params.get('warehouse')).toBe('HAMMADDE');
     expect(within(dialog).getByText(/parça boyu 0,87 m/)).toBeInTheDocument();

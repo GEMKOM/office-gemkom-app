@@ -9,12 +9,13 @@ import {
   type ProcurementAssignee,
 } from '@/api/procurement/talepLines';
 import { downloadFilesAsZip, notify, sanitizeZipSegment } from '@/ui';
+import { AskPlanningModal } from '../../../../shared/planning-questions/PlanningQuestions';
 import { toAttachment } from '../../shared/badges';
 import { AttachToPrModal } from '../dialogs/PlanningLineDialogs';
 
 // What can be done with the planning lines on the talep, besides buying
 // them: give them to someone in Satın Alma, put them on an existing
-// purchase request, download their files.
+// purchase request, ask planning about them, download their files.
 
 const UNASSIGN = 'none';
 
@@ -110,7 +111,7 @@ export function TalepLineActions({
 }: {
   /** Planning line ids on the talep. */
   lineIds: readonly number[];
-  /** These lines went onto an existing purchase request. */
+  /** These lines left the talep: onto an existing purchase request, or asked to planning. */
   onAttached: (ids: number[]) => void;
   /** Button size: compact in the panel, regular in the full view. */
   size?: 'compact-xs' | 'xs';
@@ -120,6 +121,7 @@ export function TalepLineActions({
   const assign = useAssignLines();
   const [attaching, setAttaching] = useState(false);
   const [assigning, setAssigning] = useState(false);
+  const [asking, setAsking] = useState(false);
   const count = lineIds.length;
 
   const downloadFiles = async () => {
@@ -183,6 +185,9 @@ export function TalepLineActions({
           <Menu.Item leftSection={<i className="fas fa-link" />} onClick={() => setAttaching(true)}>
             Mevcut PR'ye Ekle
           </Menu.Item>
+          <Menu.Item leftSection={<i className="fas fa-comments" />} onClick={() => setAsking(true)}>
+            Planlamaya Sor
+          </Menu.Item>
           <Menu.Item leftSection={<i className="fas fa-download" />} onClick={() => void downloadFiles()}>
             Dosyaları İndir
           </Menu.Item>
@@ -195,6 +200,9 @@ export function TalepLineActions({
           onClose={() => setAssigning(false)}
           onAssign={(assignee) => assign(lineIds, assignee)}
         />
+      ) : null}
+      {asking ? (
+        <AskPlanningModal lineIds={lineIds} onClose={() => setAsking(false)} onAsked={onAttached} />
       ) : null}
       {attaching ? (
         <AttachToPrModal
