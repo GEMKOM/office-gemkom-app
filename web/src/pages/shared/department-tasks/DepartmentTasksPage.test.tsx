@@ -15,6 +15,16 @@ import { DepartmentTasksPage } from './DepartmentTasksPage';
 vi.mock('@/auth/authService', () => ({ authedFetch: vi.fn() }));
 vi.mock('@/lib/backend', () => ({ backendBase: 'https://api.test' }));
 vi.mock('@/auth/AuthProvider', () => ({ useAuth: () => ({ user: { username: 'ali' } }) }));
+/** Pages the user may open; null leaves route access to the real check. */
+const access = vi.hoisted(() => ({ routes: null as Set<string> | null }));
+vi.mock('@/auth/accessControl', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/auth/accessControl')>();
+  return {
+    ...actual,
+    hasRouteAccess: (route: string) =>
+      access.routes ? access.routes.has(route) : actual.hasRouteAccess(route),
+  };
+});
 
 const fetchMock = vi.mocked(authedFetch);
 
@@ -98,6 +108,7 @@ function cell(rowId: string, col: string): HTMLElement {
 }
 
 beforeEach(() => {
+  access.routes = null;
   detail = { ...MAIN };
   rows = [MAIN, STANDALONE];
   standalone = STANDALONE;
@@ -428,4 +439,68 @@ it('a sibling consult shows its answer note, files and discussion comments', asy
   // Read-only here: no edit pencil, no new-comment box.
   expect(within(sibling).queryByRole('button', { name: 'Düzenle' })).not.toBeInTheDocument();
   expect(within(sibling).queryByRole('button', { name: /Yorum Ekle/ })).not.toBeInTheDocument();
+});
+
+it('a won consultation links the job order it became, and its offer, in new tabs', async () => {
+  access.routes = new Set(['/projects/project-tracking', '/sales/offers']);
+  const CONSULT = {
+    id: 3,
+    job_order: null,
+    title: 'Teklif danışma',
+    task_type: 'sales_consult',
+    is_consultation: true,
+    department: 'planning',
+    status: 'completed',
+    status_display: 'Tamamlandı',
+    subtasks_count: 0,
+    offer_summary: { offer_no: 'TKL-26-009' },
+    offer_job_orders: [
+      { job_no: '254-07', title: 'Silo', status: 'active', status_display: 'Aktif' },
+    ],
+  };
+  rows = [MAIN, CONSULT];
+  detail = { ...CONSULT, discussion_topic: null };
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) =>
+    new URL(String(url)).pathname === '/projects/department-tasks/3/'
+      ? json(detail)
+      : base(url, init),
+  );
+  renderPage(PLANNING_TASKS, '/planning/projects/?task=3');
+
+  // The list's İş Emri cell names the job order instead of the task id.
+  await screen.findByText('Konveyör Hattı');
+  const listLink = within(cell('3', 'job_order')).getByRole('link', { name: '254-07' });
+  expect(listLink).toHaveAttribute('href', '/projects/project-tracking?job_no=254-07');
+  expect(listLink).toHaveAttribute('target', '_blank');
+
+  const modal = await screen.findByRole('dialog', { name: 'Görev İşlemleri' });
+  expect(await within(modal).findByText('İş Emirleri (1)')).toBeInTheDocument();
+  const jobLink = within(modal).getByRole('link', { name: /254-07/ });
+  expect(jobLink).toHaveAttribute('href', '/projects/project-tracking?job_no=254-07');
+  expect(jobLink).toHaveAttribute('target', '_blank');
+  expect(within(modal).getByText('Aktif')).toBeInTheDocument();
+  const offerLink = within(modal).getByRole('link', { name: /TKL-26-009/ });
+  expect(offerLink).toHaveAttribute('href', '/sales/offers?offer_no=TKL-26-009&tab=genel');
+  expect(offerLink).toHaveAttribute('target', '_blank');
+});
+
+it('a consultation not yet won keeps its task id, and links stay text without access', async () => {
+  access.routes = new Set();
+  const CONSULT = {
+    id: 3,
+    job_order: null,
+    title: 'Teklif danışma',
+    task_type: 'sales_consult',
+    is_consultation: true,
+    status: 'pending',
+    subtasks_count: 0,
+    offer_summary: { offer_no: 'TKL-26-010' },
+    offer_job_orders: [],
+  };
+  rows = [MAIN, CONSULT];
+  renderPage();
+  await screen.findByText('Konveyör Hattı');
+  expect(within(cell('3', 'job_order')).getByText('3')).toBeInTheDocument();
+  expect(within(cell('3', 'job_order')).queryByRole('link')).toBeNull();
 });

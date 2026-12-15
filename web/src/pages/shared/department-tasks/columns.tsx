@@ -14,6 +14,7 @@ import {
 } from '@/ui';
 import type { DepartmentTasksConfig } from './config';
 import classes from './DepartmentTasks.module.css';
+import { jobOrderHref } from './links';
 import {
   clampPercent,
   dateOnly,
@@ -190,6 +191,24 @@ export function JobOrderCell({ task }: { task: DepartmentTask }) {
     );
   }
   if (task.is_consultation) {
+    // Once the offer is won, the job order(s) it became; until then the task id.
+    const jobs = Array.isArray(task.offer_job_orders) ? task.offer_job_orders : [];
+    if (jobs.length > 0) {
+      return (
+        <div title="Teklifin dönüştürüldüğü iş emri">
+          <SubtaskPrefix task={task} />
+          {jobs.map((job, i) => {
+            const href = jobOrderHref(job.job_no);
+            return (
+              <span key={job.job_no}>
+                {i > 0 ? ', ' : null}
+                {href ? <KeyLink href={href}>{job.job_no}</KeyLink> : <strong>{job.job_no}</strong>}
+              </span>
+            );
+          })}
+        </div>
+      );
+    }
     return (
       <div>
         <SubtaskPrefix task={task} />

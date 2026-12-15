@@ -12,6 +12,8 @@ const auth = vi.hoisted(() => ({
   groups: ['planlama'] as string[],
   admin: false,
   perms: new Set<string>(),
+  /** Pages the user may open; null leaves route access to the real check. */
+  routes: null as Set<string> | null,
 }));
 
 vi.mock('@/api/client', async (importOriginal) => ({
@@ -23,6 +25,14 @@ vi.mock('@/auth/authService', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   hasPerm: (perm: string) => auth.perms.has(perm),
 }));
+vi.mock('@/auth/accessControl', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/auth/accessControl')>();
+  return {
+    ...actual,
+    hasRouteAccess: (route: string) =>
+      auth.routes ? auth.routes.has(route) : actual.hasRouteAccess(route),
+  };
+});
 vi.mock('@/auth/AuthProvider', () => ({
   useAuth: () => ({
     user: { id: 7, username: 'ben', user_groups: auth.groups },
@@ -109,13 +119,15 @@ const calls = (): Call[] =>
 const requested = (path: string) => calls().some((c) => c.path === path);
 
 let topics = TOPICS;
+let job: Record<string, unknown> = JOB;
 
 function route(path: string, options: ApiFetchOptions = {}): unknown {
   const method = options.method ?? 'GET';
-  if (path === '/projects/job-orders/260-01/') return JOB;
+  if (path === '/projects/job-orders/260-01/') return job;
   if (path === '/projects/job-orders/260-01/phases/') return [];
   if (path === '/projects/job-orders/260-01/department_tasks/') return { results: TASKS };
-  if (path === '/projects/job-orders/260-01/files/') return { job_order_files: [], offer_files: [] };
+  if (path === '/projects/job-orders/260-01/files/')
+    return { job_order_files: [], offer_files: [] };
   if (path === '/projects/discussion-topics/' && method === 'POST') return { id: 99 };
   if (path === '/projects/discussion-topics/') return { results: topics };
   if (path === '/projects/discussion-topics/70/')
@@ -169,7 +181,9 @@ beforeEach(() => {
   auth.groups = ['planlama'];
   auth.admin = false;
   auth.perms = new Set();
+  auth.routes = null;
   topics = TOPICS;
+  job = JOB;
   fetchMock.mockReset();
   uploadMock.mockReset();
   fetchMock.mockImplementation(async (path, options) => route(String(path), options) as never);
@@ -188,11 +202,71 @@ describe('JobOrderDetailModal', () => {
     expect(screen.getByText('Malzeme gecikti')).toBeInTheDocument();
     // The sub-job on hold for a drawing revision reads "Revizyonda".
     expect(screen.getByText('Revizyonda')).toBeInTheDocument();
-    expect(await screen.findByText('Bu iş emri için henüz üretim fazı oluşturulmamış.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Bu iş emri için henüz üretim fazı oluşturulmamış.'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Faz Oluştur/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Detay/ }));
     expect(actions.view).toHaveBeenCalledWith('260-01-01');
+  });
+
+  it('links Kaynak Teklif No and the offer consultations in new tabs where allowed', async () => {
+    auth.routes = new Set(['/sales/offers', '/logistics/projects']);
+    job = {
+      ...JOB,
+      source_offer: 4,
+      source_offer_no: 'TKL-26-001',
+      offer_consultations: {
+        offer_id: 4,
+        offer_no: 'TKL-26-001',
+        inherited: false,
+        tasks: [
+          {
+            id: 11,
+            department: 'logistics',
+            department_display: 'Lojistik',
+            status: 'completed',
+            status_display: 'Tamamlandı',
+            completed_by_name: 'Ece',
+          },
+          {
+            id: 12,
+            department: 'design',
+            department_display: 'Tasarım Danışma',
+            status: 'pending',
+            status_display: 'Bekliyor',
+          },
+        ],
+      },
+    };
+    renderModal();
+    expect(await screen.findByText('Teklif Danışmaları (2)')).toBeInTheDocument();
+
+    const offerLinks = screen.getAllByRole('link', { name: /TKL-26-001/ });
+    expect(offerLinks.map((a) => a.getAttribute('href'))).toEqual([
+      '/sales/offers?offer_no=TKL-26-001&tab=genel',
+      '/sales/offers?offer_no=TKL-26-001&tab=consultations',
+    ]);
+    for (const a of offerLinks) expect(a).toHaveAttribute('target', '_blank');
+
+    const logistics = screen.getByRole('link', { name: /Lojistik/ });
+    expect(logistics).toHaveAttribute('href', '/logistics/projects?task=11');
+    expect(logistics).toHaveAttribute('target', '_blank');
+    expect(logistics).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(screen.getByText('Ece')).toBeInTheDocument();
+    // No access to the design page: the department is plain text.
+    expect(screen.getByText('Tasarım Danışma')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Tasarım Danışma/ })).toBeNull();
+  });
+
+  it('shows the offer number as text without access to Teklifler, and no consultations block without an offer', async () => {
+    auth.routes = new Set();
+    job = { ...JOB, source_offer: 4, source_offer_no: 'TKL-26-002', offer_consultations: null };
+    renderModal();
+    expect(await screen.findByText('TKL-26-002')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /TKL-26-002/ })).toBeNull();
+    expect(screen.queryByText(/Teklif Danışmaları/)).toBeNull();
   });
 
   it('routes Düzenle and Revize Et through the actions context', async () => {
