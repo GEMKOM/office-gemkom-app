@@ -422,6 +422,11 @@ export const NAVIGATION_STRUCTURE: NavTree = {
               },
             },
           },
+          '/manufacturing/maintenance/stock': {
+            label: 'Bakım Deposu',
+            icon: 'fas fa-toolbox',
+            children: {},
+          },
           '/manufacturing/maintenance/reports': {
             label: 'Raporlar',
             icon: 'fas fa-chart-bar',

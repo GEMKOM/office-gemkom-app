@@ -129,6 +129,7 @@
   "/manufacturing/maintenance/reports/faults",
   "/manufacturing/maintenance/reports/monthly-metrics",
   "/manufacturing/maintenance/reports/staff-report",
+  "/manufacturing/maintenance/stock",
   "/planning/inventory/cards",
   "/planning/inventory/equipment",
   "/planning/items",

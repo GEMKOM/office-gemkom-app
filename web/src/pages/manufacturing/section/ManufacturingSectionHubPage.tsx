@@ -81,6 +81,7 @@ const LINKS = {
   maintenance: [
     { label: 'Dashboard', link: MAINTENANCE_DASHBOARD },
     { label: 'Arıza Talepleri', link: FAULTS },
+    { label: 'Bakım Deposu', link: '/manufacturing/maintenance/stock' },
   ],
   subcontracting: [
     { label: 'Genel Bakış', link: '/manufacturing/subcontracting/overview' },
