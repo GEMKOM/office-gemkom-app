@@ -932,6 +932,13 @@ export const appRoutes: RouteObject[] = [
     }),
   },
   {
+    path: '/manufacturing/maintenance/stock',
+    lazy: async () => ({
+      Component: (await import('@/pages/manufacturing/maintenance/stock/MaintenanceStockPage'))
+        .MaintenanceStockPage,
+    }),
+  },
+  {
     path: '/manufacturing/maintenance/reports/faults',
     lazy: async () => ({
       Component: (await import('@/pages/manufacturing/maintenance/reports/faults/FaultsReportPage'))
@@ -1193,6 +1200,13 @@ export const appRoutes: RouteObject[] = [
     path: '/general/discussions',
     lazy: async () => ({
       Component: (await import('@/pages/general/discussions/DiscussionsPage')).DiscussionsPage,
+    }),
+  },
+  // Raporlarım: self-built reports (user menu); ?report=, ?new=1, ?edit= pick the view.
+  {
+    path: '/general/my-reports',
+    lazy: async () => ({
+      Component: (await import('@/pages/general/my-reports/MyReportsPage')).MyReportsPage,
     }),
   },
   {

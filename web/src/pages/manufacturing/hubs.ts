@@ -83,6 +83,7 @@ export const MANUFACTURING_HUBS: Record<string, ManufacturingHub> = {
             icon: 'fas fa-exclamation-triangle',
             link: '/manufacturing/maintenance/fault-requests',
           },
+          { label: 'Bakım Deposu', icon: 'fas fa-toolbox', link: '/manufacturing/maintenance/stock' },
           { label: 'Raporlar', icon: 'fas fa-chart-bar', link: '/manufacturing/maintenance/reports' },
         ],
       },
@@ -261,6 +262,13 @@ export const MANUFACTURING_HUBS: Record<string, ManufacturingHub> = {
         iconColor: 'danger',
         link: '/manufacturing/maintenance/fault-requests',
         figure: 'openFaults',
+      },
+      {
+        title: 'Bakım Deposu',
+        description: 'Bakımın kendi malzemeleri: giriş, taşerona ve ekiplere verilenler, sayım.',
+        icon: 'fas fa-toolbox',
+        iconColor: 'warning',
+        link: '/manufacturing/maintenance/stock',
       },
       {
         title: 'Raporlar',

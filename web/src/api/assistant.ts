@@ -190,7 +190,8 @@ export type NeoPageType =
   | 'purchase_order'
   | 'ncr'
   | 'planning_request'
-  | 'daily_summary';
+  | 'daily_summary'
+  | 'saved_report';
 
 /** The record on screen, sent with a question so "bu iş" means it. */
 export interface NeoPageContext {

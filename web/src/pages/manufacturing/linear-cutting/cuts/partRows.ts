@@ -25,13 +25,13 @@ export interface PartRow {
   label: string;
   image_no: string;
   /**
-   * The part's stock bar length override in metres ("6", "6,5"): bar lengths read in
-   * metres, never mm. Sent in mm. The cut lengths (nominal_length_mm, Kesit, offsets)
-   * are drawing dimensions and stay in mm.
+   * Lengths read in metres on this page, like every bar length in the app ("6", "2,5",
+   * "1,2505"), with as many decimals as typed; sent in mm. Kesit and köşe farkı stay in mm.
    */
-  /** The part's own bar length in mm (empty: the plan's). */
-  stock_mm: string;
-  nominal_length_mm: string;
+  /** The part's own bar length in metres (empty: the plan's). Sent in whole mm. */
+  stock_m: string;
+  /** The cut length in metres. Sent in mm to 0.01 mm. */
+  length_m: string;
   quantity: string;
   angle_left_deg: string;
   angle_right_deg: string;
@@ -54,11 +54,10 @@ export type SideConfig = (typeof SIDES)[number];
 export const sideConfig = (side: Side): SideConfig => (side === 'left' ? SIDES[0] : SIDES[1]);
 
 // Stored as IntegerField on LinearCuttingPart — a decimal here 400s.
-// (nominal_length_mm is NOT one of these: cut lengths are fractional. The stock
-// length is typed in metres and rounded to whole mm on the way out.)
+// (The stock and cut lengths are typed in metres and rounded on the way out:
+// stock to whole mm, the cut length to 0.01 mm.)
 export const INTEGER_MM_FIELDS = [
   ['profile_height_mm', 'Kesit'],
-  ['stock_length_mm', 'Stok boyu'],
   ['quantity', 'Adet'],
 ] as const;
 
@@ -75,6 +74,33 @@ export function round2(v: unknown) {
 }
 
 const text = (v: unknown) => (v === null || v === undefined ? '' : String(v));
+
+/**
+ * A length in mm (from the API) as the metres text an input holds: 6000 → "6",
+ * 1250.5 → "1.2505"; '' when there is none. Exact to 0.01 mm, no trailing zeros.
+ */
+export function mmToMetresText(mm: unknown): string {
+  if (mm === null || mm === undefined || `${mm}`.trim() === '') return '';
+  const n = Number(mm);
+  return Number.isFinite(n) ? String(Number((n / 1000).toFixed(5))) : '';
+}
+
+/**
+ * Metres as typed ("2,5", "1.2505") → mm with `decimals` mm decimals (0 = whole mm);
+ * null when blank or not a number.
+ */
+export function metresTextToMm(metres: string, decimals: number): number | null {
+  const t = metres.trim().replace(',', '.');
+  if (t === '') return null;
+  const n = Number(t);
+  // toFixed undoes float noise: 1.2505 * 1000 is 1250.4999999999998.
+  return Number.isFinite(n) ? Number((n * 1000).toFixed(decimals)) : null;
+}
+
+/** A length in mm as it reads in metres: 1250.5 → "1,2505". */
+export function metresLabel(mm: unknown): string {
+  return mmToMetresText(mm).replace('.', ',');
+}
 
 /** "Malzeme" text: title first, then code — the title is what people recognize. */
 export function itemText(part: Pick<LinearPart, 'item_name' | 'item_code' | 'item_unit'>) {
@@ -94,8 +120,8 @@ export function partToRow(p: LinearPart): PartRow {
     profile_height_mm: text(p.profile_height_mm ?? 0),
     label: p.label ?? '',
     image_no: p.image_no ?? '',
-    stock_mm: text(p.stock_length_mm),
-    nominal_length_mm: text(p.nominal_length_mm),
+    stock_m: mmToMetresText(p.stock_length_mm),
+    length_m: mmToMetresText(p.nominal_length_mm),
     quantity: text(p.quantity),
     angle_left_deg: text(p.angle_left_deg ?? 0),
     angle_right_deg: text(p.angle_right_deg ?? 0),
@@ -139,8 +165,8 @@ export function emptyRow(rows: readonly PartRow[]): PartRow {
     profile_height_mm: '0',
     label: '',
     image_no: '',
-    stock_mm: '',
-    nominal_length_mm: '',
+    stock_m: '',
+    length_m: '',
     quantity: '1',
     angle_left_deg: '0',
     angle_right_deg: '0',
@@ -182,7 +208,7 @@ export function effectiveHeight(row: PartRow, rows: readonly PartRow[]) {
 
 export function shapeSpec(row: PartRow, rows: readonly PartRow[]) {
   return {
-    nominal_length_mm: castNumber(row.nominal_length_mm, null),
+    nominal_length_mm: metresTextToMm(row.length_m, 2),
     profile_height_mm: effectiveHeight(row, rows),
     angle_left_deg: castNumber(row.angle_left_deg, 0),
     angle_right_deg: castNumber(row.angle_right_deg, 0),
@@ -247,16 +273,14 @@ export function pickItem(
 
 /** Port of buildPartPayloadFromRowId. */
 export function toPayload(row: PartRow, session: string): LinearPartPayload {
-  const stockText = row.stock_mm.trim().replace(',', '.');
-  const stock = stockText === '' ? '' : Number(stockText);
   return {
     session,
     item: row.item ? Number(row.item) : null,
-    stock_length_mm: stock === '' ? null : stock,
+    stock_length_mm: metresTextToMm(row.stock_m, 0),
     label: row.label || '',
     image_no: row.image_no.trim(),
     job_no: row.jobNo || '',
-    nominal_length_mm: castNumber(row.nominal_length_mm, 0),
+    nominal_length_mm: metresTextToMm(row.length_m, 2) ?? 0,
     quantity: castNumber(row.quantity, 1),
     angle_left_deg: castNumber(row.angle_left_deg, 0),
     angle_right_deg: castNumber(row.angle_right_deg, 0),
@@ -304,7 +328,7 @@ export function validatePayload(
     if (length < needed) {
       return (
         `${prefix}Açılar bu boya sığmıyor — ${h} mm kesitte bu açılar için ` +
-        `en az ${round2(needed)} mm gerekir (girilen: ${length} mm).`
+        `en az ${metresLabel(needed)} m gerekir (girilen: ${metresLabel(length)} m).`
       );
     }
   }

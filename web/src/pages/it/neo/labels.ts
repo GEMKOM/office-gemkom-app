@@ -106,6 +106,9 @@ export const TOOL_LABELS: Record<string, string> = {
   propose_leave_request: 'İzin talebi önerisi',
   propose_planning_request: 'Planlama talebi önerisi',
   propose_purchase_request: 'Satın alma talebi önerisi',
+  propose_saved_report: 'Rapor önerisi',
+  propose_saved_report_update: 'Rapor değişikliği önerisi',
+  get_saved_reports: 'Kayıtlı raporlar',
 };
 
 /** DailySummary.status → [label, badge family]; no yellow by house rule. */

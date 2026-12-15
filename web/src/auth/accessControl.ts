@@ -12,7 +12,9 @@ import type { NavTree } from '@/shell/navigationStructure';
 
 // '/general/notifications' and '/general/discussions' are personal rather than
 // departmental: they only ever show the signed-in user's own notifications,
-// topics and comments, so they need no page permission.
+// topics and comments, so they need no page permission. So is Raporlarım
+// ('/general/my-reports'): a report shows only data the viewer's own grants
+// reach, which the API checks on every run.
 //
 // The İSG pages are open by design: a safety finding concerns everyone in the
 // plant, and anyone can be assigned one. Raising or closing an issue still
@@ -30,6 +32,7 @@ const ALWAYS_ALLOWED_ROUTES = new Set([
   '/general',
   '/general/notifications',
   '/general/discussions',
+  '/general/my-reports',
   '/isg',
   '/isg/issues',
   // Onaylar is personal: each tab shows only for a queue the user can open.
@@ -76,6 +79,8 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
   // Özel gün önizlemesi: the backend honours a previewed date for manage_hr
   // (and staff/superusers), so the page opens for the same people.
   '/human_resources/special-days': ['manage_hr'],
+  // Bakım Deposu: the saha app's maintenance grant opens it too (the API admits both).
+  '/manufacturing/maintenance/stock': ['access_maintenance'],
 };
 
 // Routes that inherit access from another page's grant: whoever can open the
@@ -85,6 +90,9 @@ const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
   // Talepler › Bakım Talepleri is the İmalat fault list in its requester mode:
   // the maintenance team that opens that list opens this one too.
   '/general/maintenance-requests': ['/manufacturing/maintenance/fault-requests'],
+  // Bakım Deposu is the maintenance department's own stock: whoever opens
+  // the Bakım section opens it (the API checks the same grant).
+  '/manufacturing/maintenance/stock': ['/manufacturing/maintenance'],
   // Puantaj Formları are printed by whoever keys the welding time entries;
   // the backend page grant (users 0062) mirrors the same rule.
   '/manufacturing/welding/timesheets': ['/manufacturing/welding/time-entries'],

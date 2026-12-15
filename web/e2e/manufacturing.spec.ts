@@ -151,10 +151,10 @@ test('a user with some grants sees only their lanes and figures', async ({
   await expect(main.getByRole('region').first()).toBeVisible();
   expect(await laneNames(page)).toEqual(['Kaynaklı İmalat', 'Bakım']);
   // Grants are per page: only the granted links stay (Puantaj Onayı follows
-  // the time entries grant, ROUTE_ACCESS_INHERITS).
+  // the time entries grant, Bakım Deposu the Bakım section's: ROUTE_ACCESS_INHERITS).
   await expect(
     main.getByRole('region', { name: 'Bakım' }).getByRole('navigation').getByRole('link'),
-  ).toHaveText(['Arıza Talepleri']);
+  ).toHaveText(['Arıza Talepleri', 'Bakım Deposu']);
   await expect(
     main.getByRole('region', { name: 'Kaynaklı İmalat' }).getByRole('navigation').getByRole('link'),
   ).toHaveText(['Zaman Kayıtları', 'Puantaj Onayı']);

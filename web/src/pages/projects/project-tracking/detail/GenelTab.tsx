@@ -6,11 +6,26 @@ import {
   jobOrderPhasesQueryOptions,
   useInvalidateJobOrders,
   type JobOrder,
+  type OfferConsultations,
   type TargetDateRevision,
 } from '@/api/projects/jobOrders';
 import { extractResults } from '@/api/types';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
-import { confirm, DataTable, FaIcon, notify, type DataTableColumn, type RowAction } from '@/ui';
+import {
+  departmentTaskHref,
+  NEW_TAB,
+  offerHref,
+  taskStatusFamily,
+} from '@/pages/shared/department-tasks/links';
+import {
+  confirm,
+  DataTable,
+  FaIcon,
+  notify,
+  StatusBadge,
+  type DataTableColumn,
+  type RowAction,
+} from '@/ui';
 import { useJobOrderActions, useJobOrderPermissions } from '../jobOrderActions';
 import { CreatePhasesForm } from './CreatePhasesForm';
 import css from './JobOrderDetail.module.css';
@@ -67,6 +82,84 @@ function PhaseBanner({ job }: { job: ChildJob & { has_phases?: boolean } }) {
   return null;
 }
 
+/** An offer number, a link to the offer's modal (new tab) when the user can open Teklifler. */
+function OfferLink({ offerNo, tab }: { offerNo: string | null | undefined; tab?: string }) {
+  if (!offerNo) return <>-</>;
+  const href = offerHref(offerNo, tab);
+  if (!href) return <>{offerNo}</>;
+  return (
+    <Anchor href={href} {...NEW_TAB} fw={600}>
+      {offerNo} <FaIcon icon="fas fa-external-link-alt" size={11} />
+    </Anchor>
+  );
+}
+
+/**
+ * The consultation tasks of the offer this job came from. Each row opens the
+ * task's modal on its department's page in a new tab, when the user can open
+ * that page; otherwise it is plain text.
+ */
+function ConsultationsSection({ consultations }: { consultations: OfferConsultations }) {
+  const tasks = consultations.tasks ?? [];
+  return (
+    <Section
+      title={`Teklif Danışmaları (${tasks.length})`}
+      icon="fas fa-handshake"
+      action={<OfferLink offerNo={consultations.offer_no} tab="consultations" />}
+    >
+      {consultations.inherited ? (
+        <p className={css.state}>Üst iş emrinin teklifinden: {consultations.offer_no}</p>
+      ) : null}
+      {tasks.length === 0 ? (
+        <p className={css.state}>Bu teklif için departman danışması gönderilmemiş.</p>
+      ) : (
+        <Table.ScrollContainer minWidth={600}>
+          <Table striped highlightOnHover verticalSpacing="xs" fz="sm">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Departman</Table.Th>
+                <Table.Th>Durum</Table.Th>
+                <Table.Th>Atanan</Table.Th>
+                <Table.Th>Tamamlayan</Table.Th>
+                <Table.Th>Tamamlanma</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {tasks.map((task) => {
+                const href = departmentTaskHref(task.department, task.id);
+                const name = task.department_display || task.department;
+                return (
+                  <Table.Tr key={task.id}>
+                    <Table.Td fw={600}>
+                      {href ? (
+                        <Anchor href={href} {...NEW_TAB} size="sm" fw={600}>
+                          {name} <FaIcon icon="fas fa-external-link-alt" size={10} />
+                        </Anchor>
+                      ) : (
+                        name
+                      )}
+                    </Table.Td>
+                    <Table.Td>
+                      <StatusBadge color={taskStatusFamily(task.status)}>
+                        {task.status_display || task.status}
+                      </StatusBadge>
+                    </Table.Td>
+                    <Table.Td>{dash(task.assigned_to_name)}</Table.Td>
+                    <Table.Td>{dash(task.completed_by_name)}</Table.Td>
+                    <Table.Td>
+                      {task.completed_at ? formatDateTime(task.completed_at) : '-'}
+                    </Table.Td>
+                  </Table.Tr>
+                );
+              })}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      )}
+    </Section>
+  );
+}
+
 /** Legacy temelBilgilerHtml: the job's fields in five titled blocks. */
 function JobInfo({ job }: { job: ChildJob }) {
   const actions = useJobOrderActions();
@@ -119,7 +212,7 @@ function JobInfo({ job }: { job: ChildJob }) {
           <span className={css.preWrap}>{dash(job.erp_product_codes)}</span>
         </FieldRow>
         <FieldRow label="Kaynak Teklif No" icon="fas fa-tag">
-          {dash(job.source_offer_no)}
+          <OfferLink offerNo={job.source_offer_no} />
         </FieldRow>
       </FieldSection>
 
@@ -408,6 +501,9 @@ export function GenelTab({ job }: { job: ChildJob }) {
       <section className={css.section}>
         <JobInfo job={job} />
       </section>
+      {job.offer_consultations ? (
+        <ConsultationsSection consultations={job.offer_consultations} />
+      ) : null}
       {job.children_count && job.children_count > 0 ? <ChildrenSection job={job} /> : null}
       {!job.is_phase_job ? <PhasesSection job={job} /> : null}
       <RevisionsSection revisions={job.target_date_revisions} />

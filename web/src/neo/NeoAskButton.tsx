@@ -32,6 +32,11 @@ export const ASK_QUESTIONS: Record<NeoPageType, ((id: string) => string)[]> = {
     (id) => `${id} planlama talebi ne durumda?`,
     (id) => `${id} talebindeki malzemeler için satın alma talebi açıldı mı?`,
   ],
+  saved_report: [
+    (id) => `#${id} numaralı raporumda öne çıkanlar neler?`,
+    (id) => `#${id} numaralı raporuma bir filtre ya da gruplama eklemek istiyorum.`,
+    (id) => `#${id} numaralı raporu daha anlaşılır bir grafikle göster.`,
+  ],
   daily_summary: [
     (date) => `${trDate(date)} özetinde beni ilgilendiren ne var?`,
     (date) => `${trDate(date)} özetindeki geciken veya riskli işler hangileri?`,
