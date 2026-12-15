@@ -1,4 +1,4 @@
-import { Button, Stack, Text } from '@mantine/core';
+import { Button, SegmentedControl, Stack, Text } from '@mantine/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -38,7 +38,17 @@ const URL_DEFAULTS = {
   reported_before: '',
   page: '1',
   page_size: '20',
+  // Whose requests: used by the requester mode only (below).
+  scope: '',
 };
+
+// Talepler › Bakım Talepleri: the requester's view. It opens on the user's own
+// requests (`scope`), resolved ones included, so they can follow what they asked.
+const REQUEST_URL_DEFAULTS = { ...URL_DEFAULTS, status: '', scope: 'mine' };
+const SCOPES = [
+  { value: 'mine', label: 'Benim Taleplerim' },
+  { value: 'all', label: 'Tüm Talepler' },
+];
 
 type FilterKeys =
   'status' | 'type' | 'machine_id' | 'resolved_by' | 'reported_after' | 'reported_before';
@@ -79,11 +89,22 @@ function positiveInt(value: string, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+export interface FaultRequestsPageProps {
+  /**
+   * Talepler › Bakım Talepleri (/general/maintenance-requests): where anyone
+   * opens a maintenance request and follows it. Lists the user's own by
+   * default, everyone's on the switch (the API lists every fault to any
+   * signed-in user, as the İmalat page always did).
+   */
+  requests?: boolean;
+}
+
 /** Port of manufacturing/maintenance/fault-requests (list.js). */
-export function FaultRequestsPage() {
+export function FaultRequestsPage({ requests = false }: FaultRequestsPageProps) {
   const { user, isAdmin } = useAuth();
-  const url = useUrlFilters(URL_DEFAULTS);
+  const url = useUrlFilters(requests ? REQUEST_URL_DEFAULTS : URL_DEFAULTS);
   const { values, apply } = url;
+  const mine = requests && values.scope !== 'all';
 
   const filters = useMemo<FilterState>(
     () => ({
@@ -106,7 +127,12 @@ export function FaultRequestsPage() {
   const page = positiveInt(values.page, 1);
   const pageSize = positiveInt(values.page_size, 20);
 
-  const params: MachineFaultsParams = { page, page_size: pageSize, ...faultFilterParams(filters) };
+  const params: MachineFaultsParams = {
+    page,
+    page_size: pageSize,
+    ...faultFilterParams(filters),
+    ...(mine ? { reported_by: user.id } : {}),
+  };
   const list = useQuery({
     ...machineFaultsQueryOptions(params),
     placeholderData: keepPreviousData,
@@ -254,10 +280,14 @@ export function FaultRequestsPage() {
   return (
     <>
       <PageHeader
-        title="Arıza Talepleri"
-        subtitle="Tüm arıza taleplerini görüntüleyin ve yönetin"
-        icon="exclamation-triangle"
-        backTo="/manufacturing/maintenance"
+        title={requests ? (mine ? 'Bakım Taleplerim' : 'Tüm Bakım Talepleri') : 'Arıza Talepleri'}
+        subtitle={
+          requests
+            ? 'Arıza ve bakım talebi oluşturun, taleplerinizi takip edin'
+            : 'Tüm arıza taleplerini görüntüleyin ve yönetin'
+        }
+        icon={requests ? 'wrench' : 'exclamation-triangle'}
+        backTo={requests ? '/general' : '/manufacturing/maintenance'}
         stats={[
           { id: 'faults-total', label: 'Toplam', value: figure(total) },
           { id: 'faults-pending', label: 'Bekleyen', value: figure(stats.pending) },
@@ -266,14 +296,25 @@ export function FaultRequestsPage() {
         ]}
         actions={
           <Button leftSection={<FaIcon icon="fas fa-plus" />} onClick={() => setCreating(true)}>
-            Yeni Arıza Talebi
+            {requests ? 'Yeni Bakım Talebi' : 'Yeni Arıza Talebi'}
           </Button>
         }
       />
 
       <DataTable
-        columnsKey="maintenance-fault-requests"
-        title="Arıza Talepleri"
+        columnsKey={requests ? 'general-maintenance-requests' : 'maintenance-fault-requests'}
+        title={requests ? 'Bakım Talepleri' : 'Arıza Talepleri'}
+        toolbar={
+          requests ? (
+            <SegmentedControl
+              size="xs"
+              aria-label="Listelenen talepler"
+              value={mine ? 'mine' : 'all'}
+              onChange={(scope) => apply({ scope, page: '1' })}
+              data={SCOPES}
+            />
+          ) : null
+        }
         filters={
           <FilterBar
             inline

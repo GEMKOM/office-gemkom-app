@@ -85,6 +85,7 @@
   "/general/crane-requests/prices",
   "/general/department-requests/list",
   "/general/department-requests/pending",
+  "/general/maintenance-requests",
   "/general/fason",
   "/warehouse/fason",
   "/warehouse/cutting-plans",

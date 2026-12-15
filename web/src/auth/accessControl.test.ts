@@ -53,6 +53,16 @@ describe('hasRouteAccess', () => {
     expect(inheritedAccessRoutes()).toContain('/manufacturing/welding/timesheets');
   });
 
+  it('opens Bakım Talepleri to the Talepler grant and the maintenance team', () => {
+    // '/general' is always allowed, so that alone must not open the page.
+    grant({});
+    expect(hasRouteAccess('/general/maintenance-requests')).toBe(false);
+    grant({ access_general: page('/general/') });
+    expect(hasRouteAccess('/general/maintenance-requests')).toBe(true);
+    grant({ f: page('/manufacturing/maintenance/fault-requests/') });
+    expect(hasRouteAccess('/general/maintenance-requests/')).toBe(true);
+  });
+
   it('opens the report center for anyone who can open one report in it', () => {
     grant({});
     expect(hasRouteAccess('/reports')).toBe(false);
