@@ -46,6 +46,8 @@ export function ImpersonationBadge() {
 const MY_LEAVE = '/general/vacation/requests';
 const MY_OVERTIME = '/human_resources/overtime/registry';
 const APPROVALS_ROUTE = '/approvals';
+// Raporlarım: reports the user built or that were shared with them.
+const MY_REPORTS = '/general/my-reports';
 
 export function UserMenu({
   position = 'bottom-end',
@@ -99,6 +101,9 @@ export function UserMenu({
           </Menu.Item>
           <Menu.Item leftSection={<FaIcon icon="fas fa-comments" />} onClick={() => navigate('/general/discussions')}>
             Tartışmalarım
+          </Menu.Item>
+          <Menu.Item leftSection={<FaIcon icon="fas fa-chart-pie" />} onClick={() => navigate(MY_REPORTS)}>
+            Raporlarım
           </Menu.Item>
           {hasRouteAccess(MY_LEAVE) && (
             <Menu.Item leftSection={<FaIcon icon="fas fa-calendar-plus" />} onClick={() => navigate(MY_LEAVE)}>

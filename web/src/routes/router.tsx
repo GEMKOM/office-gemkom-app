@@ -1187,6 +1187,13 @@ export const appRoutes: RouteObject[] = [
       Component: (await import('@/pages/general/discussions/DiscussionsPage')).DiscussionsPage,
     }),
   },
+  // Raporlarım: self-built reports (user menu); ?report=, ?new=1, ?edit= pick the view.
+  {
+    path: '/general/my-reports',
+    lazy: async () => ({
+      Component: (await import('@/pages/general/my-reports/MyReportsPage')).MyReportsPage,
+    }),
+  },
   {
     path: '/isg/issues',
     lazy: async () => ({
