@@ -36,11 +36,47 @@ export interface Draft {
   gantt: GanttSpec;
 }
 
-export const MAX_COLUMNS = 14;
+export const MAX_COLUMNS = 20;
 export const MAX_FILTERS = 8;
 export const MAX_MEASURES = 4;
 
 export const isDate = (f?: DatasetField) => f?.type === 'date' || f?.type === 'datetime';
+
+/** How many groupings a look takes: a table three, a chart two, a pie one. */
+export function maxGroups(visual: VisualType): number {
+  if (visual === 'kpi') return 0;
+  if (visual === 'pie') return 1;
+  return visual === 'table' ? 3 : 2;
+}
+
+const keyOf = (m: ReportMeasure) => measureKey(m.fn, m.field);
+
+/** The first measure not already in the report: a plain sum first, never a duplicate. */
+export function nextMeasure(
+  measures: ReportMeasure[],
+  numeric: DatasetField[],
+): ReportMeasure | null {
+  const used = new Set(measures.map(keyOf));
+  const plain = numeric.filter((f) => !f.currency);
+  for (const fn of ['sum', 'avg', 'max', 'min'] as MeasureFn[]) {
+    for (const f of fn === 'sum' || fn === 'avg' ? plain : numeric) {
+      if (!used.has(measureKey(fn, f.key))) return { fn, field: f.key };
+    }
+  }
+  return used.has('count') ? null : { fn: 'count' };
+}
+
+/** Swap a money measure for its EUR equivalent (dropping it if that is already there). */
+export function eurMeasures(measures: ReportMeasure[], field: DatasetField): ReportMeasure[] {
+  if (!field.eur) return measures;
+  const next: ReportMeasure[] = [];
+  for (const m of measures) {
+    const swapped = m.field === field.key && (m.fn === 'sum' || m.fn === 'avg');
+    const candidate = swapped ? { fn: m.fn, field: field.eur } : m;
+    if (!next.some((n) => keyOf(n) === keyOf(candidate))) next.push(candidate);
+  }
+  return next;
+}
 
 export function emptyDraft(dataset = ''): Draft {
   return {
@@ -98,13 +134,13 @@ export function seedFor(draft: Draft, ds: DatasetInfo | undefined): Draft {
     const firstField = ds.fields.find((f) => f.key === first?.field);
     if (!first || !isDate(firstField)) {
       const date = dates.find((f) => f.key === 'created_at') ?? dates[0];
-      if (date) next.groupBy = [{ field: date.key, bucket: 'month' }, ...next.groupBy.slice(1, 2)];
+      if (date) next.groupBy = [{ field: date.key, bucket: 'month' }, ...next.groupBy.slice(1)];
     }
   } else if (!next.groupBy.length && next.visual !== 'table') {
     const pick = choice ?? text;
     if (pick) next.groupBy = [{ field: pick.key }];
   }
-  if (next.visual === 'pie') next.groupBy = next.groupBy.slice(0, 1);
+  next.groupBy = next.groupBy.slice(0, maxGroups(next.visual));
   const keys = next.measures.map((m) => measureKey(m.fn, m.field));
   if (!keys.includes(next.chartMeasure)) next.chartMeasure = keys[0] ?? 'count';
   return next;
@@ -147,8 +183,11 @@ export function draftProblem(draft: Draft, ds: DatasetInfo | undefined): string 
       const first = ds.fields.find((f) => f.key === draft.groupBy[0]?.field);
       if (!isDate(first)) return 'Çizgi grafiğin ilk gruplaması bir tarih olmalı.';
     }
-    if (currencyProblem(draft, ds))
-      return 'Para tutarını toplamak için para birimiyle gruplayın ya da tek para birimine filtreleyin.';
+    const money = currencyProblem(draft, ds);
+    if (money)
+      return money.eur
+        ? 'Farklı para birimleri toplanamaz: soldaki “EUR karşılığını kullan” ile güncel kurla toplayın ya da para birimine ayırın.'
+        : 'Para tutarını toplamak için para birimiyle gruplayın ya da tek para birimine filtreleyin.';
   }
   for (const f of draft.filters) {
     if (!f.field) return 'Filtrenin alanını seçin.';

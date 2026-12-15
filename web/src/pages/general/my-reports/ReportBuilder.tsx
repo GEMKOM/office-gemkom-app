@@ -16,6 +16,7 @@ import { useDebouncedValue } from '@mantine/hooks';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { ApiError } from '@/api/client';
+import { useUsers, type UserOption } from '@/api/reference/users';
 import {
   catalogQueryOptions,
   createReport,
@@ -36,12 +37,15 @@ import {
   currencyProblem,
   draftProblem,
   emptyDraft,
+  eurMeasures,
   fromReport,
   isDate,
   MAX_COLUMNS,
   MAX_FILTERS,
   MAX_MEASURES,
+  maxGroups,
   modeFor,
+  nextMeasure,
   seedFor,
   toDefinition,
   type Draft,
@@ -80,6 +84,67 @@ function Section({
 const fieldOptions = (fields: DatasetField[]) =>
   fields.map((f) => ({ value: f.key, label: f.label }));
 
+const GROUP_LABELS = ['Grupla', 'İkinci gruplama', 'Üçüncü gruplama'];
+
+/** Exactly what the server compares against: the username, or first + ' ' + last. */
+function userValue(u: UserOption, kind: 'username' | 'name'): string {
+  return kind === 'name' ? `${u.first_name ?? ''} ${u.last_name ?? ''}` : u.username;
+}
+
+/** A person column: pick from the user list instead of typing a name. */
+function UserValue({
+  kind,
+  filter,
+  onChange,
+}: {
+  kind: 'username' | 'name';
+  filter: ReportFilter;
+  onChange: (value: ReportFilter['value']) => void;
+}) {
+  // Everyone, departed staff too: old records still carry their names.
+  const users = useUsers({ is_active: 'all' });
+  const data: { value: string; label: string }[] = [];
+  const seen = new Set<string>();
+  for (const u of users.data ?? []) {
+    const value = userValue(u, kind);
+    if (!value.trim() || seen.has(value)) continue;
+    seen.add(value);
+    const name = `${u.first_name ?? ''} ${u.last_name ?? ''}`.trim() || u.username;
+    const label = kind === 'name' ? name : `${name} (${u.username})`;
+    data.push({ value, label: u.is_active === false ? `${label} · ayrıldı` : label });
+  }
+  const current = Array.isArray(filter.value) ? filter.value.map(String) : [];
+  // A stored value no longer in the list still shows.
+  for (const v of filter.op === 'in'
+    ? current
+    : typeof filter.value === 'string'
+      ? [filter.value]
+      : [])
+    if (v && !seen.has(v)) data.push({ value: v, label: v });
+  const placeholder = users.isPending ? 'Yükleniyor…' : 'Kişi seçin';
+  return filter.op === 'in' ? (
+    <MultiSelect
+      size="xs"
+      data={data}
+      value={current}
+      onChange={onChange}
+      searchable
+      placeholder={placeholder}
+      aria-label="Kişiler"
+    />
+  ) : (
+    <Select
+      size="xs"
+      data={data}
+      value={typeof filter.value === 'string' && filter.value ? filter.value : null}
+      onChange={(v) => onChange(v ?? '')}
+      searchable
+      placeholder={placeholder}
+      aria-label="Kişi"
+    />
+  );
+}
+
 function FilterValue({
   field,
   filter,
@@ -92,6 +157,8 @@ function FilterValue({
   onChange: (value: ReportFilter['value']) => void;
 }) {
   if (filter.op === 'empty' || filter.op === 'not_empty') return null;
+  if (field.user && filter.op !== 'contains')
+    return <UserValue kind={field.user} filter={filter} onChange={onChange} />;
   const value = filter.value;
   if (field.type === 'choice' && field.options) {
     return filter.op === 'in' ? (
@@ -255,10 +322,15 @@ export function ReportBuilder({
   const relative = catalog.data?.relative_dates ?? [];
   const buckets = catalog.data?.buckets ?? [];
 
-  const measureKeys = draft.measures.map((m) => ({
-    value: measureKey(m.fn, m.field),
-    label: `${FN_LABEL[m.fn]}${m.field ? ` · ${fieldByKey(m.field)?.label ?? m.field}` : ''}`,
-  }));
+  // One option per distinct measure: Select refuses duplicate values.
+  const measureKeys = draft.measures
+    .map((m) => ({
+      value: measureKey(m.fn, m.field),
+      label: `${FN_LABEL[m.fn]}${m.field ? ` · ${fieldByKey(m.field)?.label ?? m.field}` : ''}`,
+    }))
+    .filter((o, i, all) => all.findIndex((x) => x.value === o.value) === i);
+  const extraMeasure = nextMeasure(draft.measures, numeric);
+  const groupSlots = maxGroups(draft.visual);
   const sortOptions =
     draft.mode === 'list'
       ? fieldOptions(outputs)
@@ -488,112 +560,138 @@ export function ReportBuilder({
               step={3}
               title={draft.visual === 'kpi' ? 'Göstergeler' : 'Gruplama ve ölçüler'}
             >
-              {draft.visual !== 'kpi'
-                ? [0, 1].slice(0, draft.visual === 'pie' ? 1 : 2).map((i) => {
-                    const group = draft.groupBy[i];
-                    const field = group ? fieldByKey(group.field) : undefined;
-                    if (i === 1 && !draft.groupBy[0]) return null;
-                    if (i === 1 && !group) {
-                      return (
-                        <Button
-                          key={i}
-                          size="xs"
-                          variant="subtle"
-                          leftSection={<FaIcon icon="fas fa-plus" />}
-                          onClick={() => update({ groupBy: [...draft.groupBy, { field: '' }] })}
-                        >
-                          {draft.visual === 'table'
-                            ? 'İkinci gruplama'
-                            : 'Renklere ayır (ikinci gruplama)'}
-                        </Button>
-                      );
-                    }
-                    return (
-                      <div key={i} className={classes.row}>
-                        <Select
-                          size="xs"
-                          label={
-                            i === 0
-                              ? draft.visual === 'line'
-                                ? 'Zaman ekseni'
-                                : 'Grupla'
-                              : 'Renklere ayır'
-                          }
-                          data={fieldOptions(
-                            i === 0 && draft.visual === 'line' ? dateFields : groupable,
-                          )}
-                          value={group?.field || null}
-                          searchable
-                          onChange={(v) => {
-                            const f = fieldByKey(v ?? '');
-                            const next = [...draft.groupBy];
-                            next[i] = {
-                              field: v ?? '',
-                              ...(isDate(f)
-                                ? { bucket: (group?.bucket ?? 'month') as Bucket }
-                                : {}),
-                            };
-                            update({ groupBy: next });
-                          }}
-                        />
-                        {isDate(field) ? (
-                          <Select
-                            size="xs"
-                            label="Dönem"
-                            w={110}
-                            data={buckets}
-                            value={group?.bucket ?? 'month'}
-                            allowDeselect={false}
-                            onChange={(v) => {
-                              const next = [...draft.groupBy];
-                              next[i] = { field: group!.field, bucket: (v ?? 'month') as Bucket };
-                              update({ groupBy: next });
-                            }}
-                          />
-                        ) : null}
-                        {i === 1 ? (
-                          <ActionIcon
-                            variant="subtle"
-                            color="gray"
-                            className={classes.rowRemove}
-                            aria-label="Gruplamayı kaldır"
-                            onClick={() => update({ groupBy: draft.groupBy.slice(0, 1) })}
-                          >
-                            <FaIcon icon="fas fa-xmark" />
-                          </ActionIcon>
-                        ) : null}
-                      </div>
-                    );
-                  })
-                : null}
+              {Array.from({ length: groupSlots }, (_, i) => i).map((i) => {
+                const group = draft.groupBy[i];
+                const field = group ? fieldByKey(group.field) : undefined;
+                if (i > draft.groupBy.length) return null;
+                const label =
+                  i === 0 && draft.visual === 'line'
+                    ? 'Zaman ekseni'
+                    : i === 1 && draft.visual !== 'table'
+                      ? 'Renklere ayır'
+                      : GROUP_LABELS[i]!;
+                if (!group) {
+                  if (i === 0) return null;
+                  return (
+                    <Button
+                      key={i}
+                      size="xs"
+                      variant="subtle"
+                      leftSection={<FaIcon icon="fas fa-plus" />}
+                      onClick={() => update({ groupBy: [...draft.groupBy, { field: '' }] })}
+                    >
+                      {i === 1 && draft.visual !== 'table'
+                        ? 'Renklere ayır (ikinci gruplama)'
+                        : label}
+                    </Button>
+                  );
+                }
+                // A field already grouped elsewhere (dates may repeat with another period).
+                const taken = new Set(draft.groupBy.filter((_, j) => j !== i).map((g) => g.field));
+                const options = (i === 0 && draft.visual === 'line' ? dateFields : groupable).map(
+                  (f) => ({
+                    value: f.key,
+                    label: f.label,
+                    disabled: taken.has(f.key) && !isDate(f),
+                  }),
+                );
+                return (
+                  <div key={i} className={classes.row}>
+                    <Select
+                      size="xs"
+                      label={label}
+                      data={options}
+                      value={group?.field || null}
+                      searchable
+                      onChange={(v) => {
+                        const f = fieldByKey(v ?? '');
+                        const next = [...draft.groupBy];
+                        next[i] = {
+                          field: v ?? '',
+                          ...(isDate(f) ? { bucket: (group?.bucket ?? 'month') as Bucket } : {}),
+                        };
+                        update({ groupBy: next });
+                      }}
+                    />
+                    {isDate(field) ? (
+                      <Select
+                        size="xs"
+                        label="Dönem"
+                        w={110}
+                        data={buckets}
+                        value={group?.bucket ?? 'month'}
+                        allowDeselect={false}
+                        onChange={(v) => {
+                          const next = [...draft.groupBy];
+                          next[i] = { field: group!.field, bucket: (v ?? 'month') as Bucket };
+                          update({ groupBy: next });
+                        }}
+                      />
+                    ) : null}
+                    {i > 0 ? (
+                      <ActionIcon
+                        variant="subtle"
+                        color="gray"
+                        className={classes.rowRemove}
+                        aria-label="Gruplamayı kaldır"
+                        onClick={() => update({ groupBy: draft.groupBy.filter((_, j) => j !== i) })}
+                      >
+                        <FaIcon icon="fas fa-xmark" />
+                      </ActionIcon>
+                    ) : null}
+                  </div>
+                );
+              })}
 
               <div className={classes.subhead}>Ölçüler</div>
               {draft.measures.map((m, i) => {
-                const choices =
-                  m.fn === 'sum' || m.fn === 'avg' ? numeric : [...numeric, ...dateFields];
+                const choicesFor = (fn: MeasureFn) =>
+                  fn === 'sum' || fn === 'avg' ? numeric : [...numeric, ...dateFields];
+                const choices = choicesFor(m.fn);
+                // The other measures: picking one of theirs again would duplicate it.
+                const others = new Set(
+                  draft.measures.filter((_, j) => j !== i).map((x) => measureKey(x.fn, x.field)),
+                );
                 return (
                   <div key={i} className={classes.row}>
                     <Select
                       size="xs"
                       w={120}
-                      data={Object.entries(FN_LABEL).map(([value, label]) => ({ value, label }))}
+                      data={Object.entries(FN_LABEL).map(([value, label]) => ({
+                        value,
+                        label,
+                        disabled: value === 'count' && others.has('count'),
+                      }))}
                       value={m.fn}
                       allowDeselect={false}
                       aria-label="Ölçü"
                       onChange={(v) => {
                         const next = [...draft.measures];
                         const fn = (v ?? 'count') as MeasureFn;
+                        const free = choicesFor(fn).filter(
+                          (c) => !others.has(measureKey(fn, c.key)),
+                        );
                         next[i] =
                           fn === 'count'
                             ? { fn }
-                            : { fn, field: choices.some((c) => c.key === m.field) ? m.field : '' };
+                            : {
+                                fn,
+                                field: free.some((c) => c.key === m.field)
+                                  ? m.field
+                                  : (free[0]?.key ?? ''),
+                              };
                         update({ measures: next }, true);
                       }}
                     />
                     {m.fn !== 'count' ? (
                       <Select
                         size="xs"
-                        data={fieldOptions(choices)}
+                        searchable
+                        data={choices.map((f) => ({
+                          value: f.key,
+                          label: f.label,
+                          disabled: others.has(measureKey(m.fn, f.key)),
+                        }))}
                         value={m.field || null}
                         placeholder="Alan"
                         aria-label="Ölçü alanı"
@@ -622,16 +720,12 @@ export function ReportBuilder({
                   </div>
                 );
               })}
-              {draft.measures.length < MAX_MEASURES ? (
+              {draft.measures.length < MAX_MEASURES && extraMeasure ? (
                 <Button
                   size="xs"
                   variant="subtle"
                   leftSection={<FaIcon icon="fas fa-plus" />}
-                  onClick={() =>
-                    update({
-                      measures: [...draft.measures, { fn: 'sum', field: numeric[0]?.key ?? '' }],
-                    })
-                  }
+                  onClick={() => update({ measures: [...draft.measures, extraMeasure] }, true)}
                 >
                   Ölçü ekle
                 </Button>
@@ -640,9 +734,19 @@ export function ReportBuilder({
                 <div className={classes.warn}>
                   <FaIcon icon="fas fa-coins" />
                   <span>
-                    <strong>{money.label}</strong> farklı para birimlerinde. Birlikte toplanamaz.
+                    <strong>{money.label}</strong> farklı para birimlerinde olabilir; birlikte
+                    toplanamaz.
+                    {money.eur ? ' Güncel kurla EUR karşılığını toplayabilirsiniz.' : null}
                   </span>
-                  {draft.groupBy.length < 2 && draft.visual !== 'pie' && draft.visual !== 'kpi' ? (
+                  {money.eur ? (
+                    <Button
+                      size="compact-xs"
+                      onClick={() => update({ measures: eurMeasures(draft.measures, money) }, true)}
+                    >
+                      EUR karşılığını kullan
+                    </Button>
+                  ) : null}
+                  {draft.groupBy.length < groupSlots ? (
                     <Button
                       size="compact-xs"
                       variant="white"

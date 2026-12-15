@@ -4,8 +4,11 @@ import {
   currencyProblem,
   draftProblem,
   emptyDraft,
+  eurMeasures,
   fromReport,
+  maxGroups,
   modeFor,
+  nextMeasure,
   seedFor,
   toDefinition,
 } from './builder';
@@ -32,7 +35,9 @@ const OFFERS = {
     field('offer_no', 'text'),
     field('customer', 'text'),
     field('status', 'choice'),
-    field('approved_amount', 'number', { currency: 'currency' }),
+    field('approved_amount', 'number', { currency: 'currency', eur: 'approved_amount_eur' }),
+    field('approved_amount_eur', 'number'),
+    field('total_weight_kg', 'number'),
     field('currency', 'text'),
     field('created_at', 'datetime'),
     field('offer_expiry_date', 'date'),
@@ -139,5 +144,51 @@ describe('report formatting', () => {
     const now = Date.parse('2026-12-15T10:00:00Z');
     expect(ageText('2026-12-15T09:58:00Z', now)).toBe('2 dk önce');
     expect(ageText('2026-12-15T09:59:50Z', now)).toBe('az önce');
+  });
+});
+
+describe('measures and groups', () => {
+  const numeric = OFFERS.fields.filter((f) => f.type === 'number');
+
+  it('never offers a measure that is already there', () => {
+    const first = nextMeasure([{ fn: 'count' }], numeric);
+    expect(first).toEqual({ fn: 'sum', field: 'approved_amount_eur' });
+    const all = [
+      { fn: 'count' as const },
+      { fn: 'sum' as const, field: 'approved_amount_eur' },
+      { fn: 'sum' as const, field: 'total_weight_kg' },
+    ];
+    expect(nextMeasure(all, numeric)).toEqual({ fn: 'avg', field: 'approved_amount_eur' });
+    expect(nextMeasure([], [])).toEqual({ fn: 'count' });
+    expect(nextMeasure([{ fn: 'count' }], [])).toBeNull();
+  });
+
+  it('swaps a money sum for its EUR equivalent without duplicating it', () => {
+    const money = OFFERS.fields.find((f) => f.key === 'approved_amount')!;
+    expect(eurMeasures([{ fn: 'sum', field: 'approved_amount' }], money)).toEqual([
+      { fn: 'sum', field: 'approved_amount_eur' },
+    ]);
+    expect(
+      eurMeasures(
+        [
+          { fn: 'sum', field: 'approved_amount_eur' },
+          { fn: 'sum', field: 'approved_amount' },
+        ],
+        money,
+      ),
+    ).toEqual([{ fn: 'sum', field: 'approved_amount_eur' }]);
+  });
+
+  it('a table takes three groupings, a chart two, a pie one', () => {
+    expect([maxGroups('table'), maxGroups('bar'), maxGroups('pie'), maxGroups('kpi')]).toEqual([
+      3, 2, 1, 0,
+    ]);
+    const three = {
+      ...emptyDraft('sales_offers'),
+      visual: 'table' as const,
+      groupBy: [{ field: 'customer' }, { field: 'status' }, { field: 'currency' }],
+    };
+    expect(seedFor(three, OFFERS).groupBy).toHaveLength(3);
+    expect(seedFor({ ...three, visual: 'bar' }, OFFERS).groupBy).toHaveLength(2);
   });
 });
