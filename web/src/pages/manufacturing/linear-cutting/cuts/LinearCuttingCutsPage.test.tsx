@@ -191,6 +191,8 @@ it('loads the plan from ?session=: details, parts in order, stock bars and the r
   expect(bodyRows.map((r) => r.getAttribute('data-row-id'))).toEqual(['p-11', 'p-12']);
   expect(within(bodyRows[1]!).getByText('45° (alt uzun)')).toBeInTheDocument();
   expect(within(bodyRows[0]!).getByText('254-01')).toBeInTheDocument();
+  // Uzunluk reads in metres, like every bar length.
+  expect(within(bodyRows[1]!).getByText('0,8')).toBeInTheDocument();
 
   // Result: summary, warnings (also as toasts), a tab per material.
   expect(screen.getByText('91.5%', { exact: false })).toBeInTheDocument();
@@ -331,7 +333,7 @@ it('edits a saved part in place and saves it with a default name', async () => {
   await screen.findByText('Dikme', { selector: 'div' });
   const unnamed = () => partRow(12);
   fireEvent.click(within(unnamed()).getByRole('button', { name: 'Düzenle' }));
-  fireEvent.change(within(unnamed()).getByLabelText('Uzunluk (mm)'), { target: { value: '900' } });
+  fireEvent.change(within(unnamed()).getByLabelText('Uzunluk (m)'), { target: { value: '0.9' } });
   fireEvent.click(within(unnamed()).getByRole('button', { name: 'Kaydet' }));
   await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Parça güncellendi.'));
   expect(callsTo('PATCH', '/linear_cutting/parts/12/')[0]!.body).toMatchObject({

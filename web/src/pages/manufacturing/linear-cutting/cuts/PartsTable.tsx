@@ -25,6 +25,7 @@ import {
   ownHeight,
   pickItem,
   reapplySetbacks,
+  metresLabel,
   round2,
   shapeSpec,
   SIDES,
@@ -39,7 +40,7 @@ export interface PartsTableProps {
   /** The saved row in inline edit, if any. */
   editingId: string | null;
   savingId: string | null;
-  /** The plan's stock length (mm), the placeholder of the Stok (mm) inputs. */
+  /** The plan's stock length (mm), the placeholder of the Stok (m) inputs. */
   sessionStockMm?: number | null;
   onChange: (row: PartRow) => void;
   onEdit: (row: PartRow) => void;
@@ -55,21 +56,25 @@ type TextField =
   | 'profile_height_mm'
   | 'label'
   | 'image_no'
-  | 'stock_mm'
-  | 'nominal_length_mm'
+  | 'stock_m'
+  | 'length_m'
   | 'quantity';
 
 // Whole-millimetre fields carry step="1" so the browser flags a decimal
-// before the request goes out (see INTEGER_MM_FIELDS).
+// before the request goes out (see INTEGER_MM_FIELDS). Metre fields take any
+// number of decimals.
 const STEP: Partial<Record<TextField, string>> = {
   profile_height_mm: '1',
-  stock_mm: '1',
+  stock_m: 'any',
   quantity: '1',
-  nominal_length_mm: '0.01',
+  length_m: 'any',
 };
 
-/** A part's stock override as it reads: "6500 mm". */
-const stockText = (row: PartRow) => `${row.stock_mm} mm`;
+/** A length typed in metres as it reads: "1.2505" → "1,2505". */
+const metresText = (value: string) => value.replace('.', ',');
+
+/** A part's stock override as it reads: "6,5 m". */
+const stockText = (row: PartRow) => `${metresText(row.stock_m)} m`;
 
 function Dash({ center = false }: { center?: boolean }) {
   return (
@@ -310,7 +315,7 @@ export function PartsTable({
   onRemoveNew,
   onDelete,
 }: PartsTableProps) {
-  // Stok (mm) override column — rarely used, collapsed by default.
+  // Stok (m) override column — rarely used, collapsed by default.
   const [stockOpen, setStockOpen] = useState(false);
   const [openGeom, setOpenGeom] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -390,7 +395,7 @@ export function PartsTable({
             <Table.Th w={stockOpen ? 110 : 40} ta="center">
               {stockOpen ? (
                 <Group gap={4} justify="center" wrap="nowrap">
-                  Stok (mm)
+                  Stok (m)
                   <ActionIcon
                     size="xs"
                     variant="subtle"
@@ -405,8 +410,8 @@ export function PartsTable({
                 <ActionIcon
                   size="xs"
                   variant="subtle"
-                  aria-label="Stok boyu (mm) sütununu genişlet"
-                  title="Stok boyu (mm) sütununu genişlet — özel durumlarda bar boyu satır bazında değiştirilebilir"
+                  aria-label="Stok boyu (m) sütununu genişlet"
+                  title="Stok boyu (m) sütununu genişlet — özel durumlarda bar boyu satır bazında değiştirilebilir"
                   onClick={() => setStockOpen(true)}
                 >
                   <FaIcon icon="fas fa-ruler-horizontal" />
@@ -414,7 +419,7 @@ export function PartsTable({
               )}
             </Table.Th>
             <Table.Th w={120} ta="center">
-              Uzunluk (mm)
+              Uzunluk (m)
             </Table.Th>
             <Table.Th w={80} ta="center">
               Adet
@@ -459,7 +464,7 @@ export function PartsTable({
             const geomOpen = openGeom.has(row.rowId);
             const derived = row.setback_left_mm != null || row.setback_right_mm != null;
             const saving = savingId === row.rowId;
-            const stockPh = sessionStockMm ? `Varsayılan: ${sessionStockMm}` : '';
+            const stockPh = sessionStockMm ? `Varsayılan: ${metresLabel(sessionStockMm)}` : '';
             return (
               <Fragment key={row.rowId}>
                 <Table.Tr data-row-id={row.rowId}>
@@ -551,7 +556,7 @@ export function PartsTable({
                   </Table.Td>
                   <Table.Td>
                     {!stockOpen ? (
-                      row.stock_mm !== '' ? (
+                      row.stock_m !== '' ? (
                         <Text ta="center" size="xs" title={`Stok boyu: ${stockText(row)}`}>
                           {stockText(row)}
                         </Text>
@@ -561,8 +566,8 @@ export function PartsTable({
                         </Text>
                       )
                     ) : editable ? (
-                      input(row, 'stock_mm', { placeholder: stockPh, min: 0 })
-                    ) : row.stock_mm !== '' ? (
+                      input(row, 'stock_m', { placeholder: stockPh, min: 0 })
+                    ) : row.stock_m !== '' ? (
                       center(stockText(row))
                     ) : (
                       <Dash center />
@@ -570,10 +575,10 @@ export function PartsTable({
                   </Table.Td>
                   <Table.Td>
                     {editable ? (
-                      input(row, 'nominal_length_mm', { min: 0 })
-                    ) : row.nominal_length_mm !== '' ? (
+                      input(row, 'length_m', { min: 0 })
+                    ) : row.length_m !== '' ? (
                       <Text ta="center" fw={700} size="sm">
-                        {row.nominal_length_mm}
+                        {metresText(row.length_m)}
                       </Text>
                     ) : (
                       <Dash center />
@@ -725,8 +730,8 @@ const FIELD_LABEL: Record<TextField, string> = {
   profile_height_mm: 'Kesit (mm)',
   label: 'Parça Adı',
   image_no: 'Resim No',
-  stock_mm: 'Stok (mm)',
-  nominal_length_mm: 'Uzunluk (mm)',
+  stock_m: 'Stok (m)',
+  length_m: 'Uzunluk (m)',
   quantity: 'Adet',
 };
 
