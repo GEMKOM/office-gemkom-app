@@ -194,7 +194,11 @@ export function itemOptionsQueryOptions() {
 export function groupsQueryOptions() {
   return queryOptions({
     queryKey: maintenanceStockKeys.groups,
-    queryFn: ({ signal }) => apiFetch<string[]>(`${BASE}/items/groups/`, { signal }),
+    // A plain list of names; anything else (an error page, a stub) reads as none.
+    queryFn: ({ signal }) =>
+      apiFetch<unknown>(`${BASE}/items/groups/`, { signal }).then((data) =>
+        Array.isArray(data) ? data.filter((g): g is string => typeof g === 'string') : [],
+      ),
     staleTime: 60_000,
   });
 }
