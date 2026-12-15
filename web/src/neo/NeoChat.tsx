@@ -51,6 +51,7 @@ export const PAGE_NOUNS: Record<NeoPageContext['type'], string> = {
   ncr: 'NCR',
   planning_request: 'Planlama talebi',
   daily_summary: 'Günlük özet',
+  saved_report: 'Rapor',
 };
 
 export function pageLabel(page: NeoPageContext): string {

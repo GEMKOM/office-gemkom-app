@@ -12,7 +12,9 @@ import type { NavTree } from '@/shell/navigationStructure';
 
 // '/general/notifications' and '/general/discussions' are personal rather than
 // departmental: they only ever show the signed-in user's own notifications,
-// topics and comments, so they need no page permission.
+// topics and comments, so they need no page permission. So is Raporlarım
+// ('/general/my-reports'): a report shows only data the viewer's own grants
+// reach, which the API checks on every run.
 //
 // The İSG pages are open by design: a safety finding concerns everyone in the
 // plant, and anyone can be assigned one. Raising or closing an issue still
@@ -30,6 +32,7 @@ const ALWAYS_ALLOWED_ROUTES = new Set([
   '/general',
   '/general/notifications',
   '/general/discussions',
+  '/general/my-reports',
   '/isg',
   '/isg/issues',
   // Onaylar is personal: each tab shows only for a queue the user can open.

@@ -55,6 +55,9 @@ export const TOOL_LABELS: Record<string, string> = {
   propose_leave_request: 'İzin talebi hazırlanıyor',
   propose_planning_request: 'Planlama talebi hazırlanıyor',
   propose_purchase_request: 'Satın alma talebi hazırlanıyor',
+  propose_saved_report: 'Rapor hazırlanıyor',
+  propose_saved_report_update: 'Rapor değişikliği hazırlanıyor',
+  get_saved_reports: 'Raporlarınız okunuyor',
 };
 
 export const GENERIC_TOOL_LABEL = 'Veri alınıyor';

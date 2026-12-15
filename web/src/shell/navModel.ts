@@ -12,10 +12,11 @@ const BUILT_GENERAL_PAGES = [
   '/general/department-requests',
   '/general/crane-requests',
   '/general/discussions',
+  '/general/my-reports',
 ];
 
 // Personal pages reached from the user menu instead of the section menus.
-export const USER_MENU_PATHS = ['/general/discussions', '/general/vacation/requests'];
+export const USER_MENU_PATHS = ['/general/discussions', '/general/my-reports', '/general/vacation/requests'];
 
 // Entries kept in the menu tree (search, breadcrumbs, back links) but left off
 // the rail: Onaylar is in the user menu, Günün Quizi on the home page.

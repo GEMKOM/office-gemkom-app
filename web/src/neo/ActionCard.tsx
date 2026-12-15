@@ -25,6 +25,8 @@ const ICONS: Record<string, string> = {
   leave_request: 'fas fa-umbrella-beach',
   planning_request: 'fas fa-clipboard-list',
   purchase_request: 'fas fa-cart-shopping',
+  saved_report: 'fas fa-chart-pie',
+  saved_report_update: 'fas fa-chart-pie',
 };
 
 /** What a confirmed action changes, so open pages show it without a reload. */
@@ -35,6 +37,9 @@ const INVALIDATES: Record<string, QueryKey[]> = {
   leave_request: [['vacationRequests'], ['vacation']],
   planning_request: [['planningRequests'], ['planningItems'], ['procurementLines']],
   purchase_request: [['purchaseRequests'], ['planningRequests'], ['planningItems'], ['procurementLines']],
+  // Raporlarım: the list, the open report and its data (a new definition is a new result).
+  saved_report: [['custom-reports']],
+  saved_report_update: [['custom-reports']],
 };
 
 const CLOSED_TEXT: Record<string, string> = {
