@@ -1,5 +1,6 @@
 import {
   Alert,
+  Anchor,
   Badge,
   Button,
   Group,
@@ -19,10 +20,12 @@ import {
   cuttingPlanQueueQueryOptions,
   cuttingRemnantsQueryOptions,
   handOutCuttingPlan,
+  planningRequestHref,
   receiveAllRemnants,
   receiveRemnant,
   REMNANT_STATUS,
   remnantNotComing,
+  type PlanReadinessItem,
   type PlanRemnant,
   type PlanRow,
 } from '@/api/manufacturing/cuttingPlans';
@@ -51,9 +54,109 @@ function mmText(value: number | null | undefined) {
   return value != null ? `${value.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} mm` : '-';
 }
 
+/** "2 boy". */
+function barsText(n: number) {
+  return `${n} boy`;
+}
+
+const PURCHASE_COLOR: Record<string, string> = {
+  to_buy: 'gray',
+  in_pr: 'blue',
+  ordered: 'indigo',
+  partially_received: 'yellow',
+  received: 'teal',
+  cancelled: 'red',
+};
+
+/** Bars cut from stock: held for the plan at confirm. */
+function StockCell({ item }: { item: PlanReadinessItem }) {
+  const total = item.from_stock ?? 0;
+  if (!total) return <Text c="dimmed">-</Text>;
+  const gone = total - (item.from_stock_ready ?? 0);
+  return (
+    <Stack gap={2}>
+      <Text size="sm" fw={600}>
+        {barsText(total)}
+      </Text>
+      {gone > 0 ? (
+        <Text size="xs" c="red">
+          {gone} boy stokta bulunamadı
+        </Text>
+      ) : (
+        <Text size="xs" c="teal">
+          Depoda, bu plana ayrıldı
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
+/** New bars bought through the plan's planning request. */
+function PurchaseCell({ item }: { item: PlanReadinessItem }) {
+  const total = item.to_buy ?? 0;
+  if (!total) return <Text c="dimmed">-</Text>;
+  const received = item.to_buy_received ?? 0;
+  const waiting = total - received;
+  return (
+    <Stack gap={4}>
+      <Text size="sm" fw={600}>
+        {barsText(total)}
+      </Text>
+      <Text size="xs" c={waiting ? 'orange' : 'teal'}>
+        {waiting
+          ? `${received} geldi · ${waiting} boy Mal Kabul bekleniyor`
+          : 'Hepsi geldi, bu plana ayrıldı'}
+      </Text>
+      {item.purchase?.length ? (
+        <Group gap={4}>
+          {item.purchase.map((p) => (
+            <Badge
+              key={p.status}
+              size="xs"
+              variant="light"
+              color={PURCHASE_COLOR[p.status] ?? 'gray'}
+              tt="none"
+            >
+              {p.label}
+              {item.purchase!.length > 1 ? ` · ${p.bars}` : ''}
+            </Badge>
+          ))}
+        </Group>
+      ) : null}
+    </Stack>
+  );
+}
+
+/** Where the warehouse picks the bars it holds for the plan. */
+function LotsCell({ item }: { item: PlanReadinessItem }) {
+  const lots = item.lots ?? [];
+  if (!lots.length) return <Text c="dimmed">-</Text>;
+  return (
+    <Stack gap={2}>
+      {lots.map((l) => (
+        <Text key={`${l.piece_id}-${l.source}`} size="xs">
+          {l.count} × {mmText(l.length_mm)} · {l.warehouse}
+          {l.location ? ` · ${l.location}` : ' · konumsuz'}
+          {l.heat_number ? ` · döküm ${l.heat_number}` : ''}
+          <Text span size="xs" c="dimmed">
+            {l.source === 'bought' ? ' (satın alındı)' : ' (stoktan)'}
+          </Text>
+        </Text>
+      ))}
+    </Stack>
+  );
+}
+
 function PlanCard({ row, onDone }: { row: PlanRow; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const readiness = row.readiness;
+  const items = readiness?.items ?? [];
+  const waitingBought = items.reduce((n, i) => n + (i.to_buy ?? 0) - (i.to_buy_received ?? 0), 0);
+  const missingStock = items.reduce(
+    (n, i) => n + (i.from_stock ?? 0) - (i.from_stock_ready ?? 0),
+    0,
+  );
+  const anyBought = items.some((i) => (i.to_buy ?? 0) > 0);
   const handOut = async () => {
     const ok = await confirm({
       title: 'Kesim Planını İmalata Ver',
@@ -98,37 +201,61 @@ function PlanCard({ row, onDone }: { row: PlanRow; onDone: () => void }) {
           </Badge>
         ))}
         {row.planning_request_number ? (
-          <Badge variant="outline" tt="none">
+          <Anchor
+            href={planningRequestHref(row.planning_request_number)}
+            target="_blank"
+            rel="noopener noreferrer"
+            size="sm"
+          >
             Planlama Talebi {row.planning_request_number}
-          </Badge>
+          </Anchor>
         ) : (
           <Badge variant="outline" color="gray" tt="none">
-            Stoktan karşılandı
+            Satın alma yok, hepsi stoktan
           </Badge>
         )}
         {readiness?.ready ? (
           <Badge color="teal" variant="light" tt="none">
-            Boylar depoda
+            Hazır: tüm boylar depoda
           </Badge>
-        ) : (
+        ) : null}
+        {missingStock > 0 ? (
+          <Badge color="red" variant="light" tt="none">
+            {missingStock} stok boyu bulunamadı
+          </Badge>
+        ) : null}
+        {waitingBought > 0 ? (
           <Badge color="orange" variant="light" tt="none">
-            Boylar bekleniyor
+            Satın alınan {waitingBought} boy bekleniyor
           </Badge>
-        )}
+        ) : null}
       </Group>
+      {!readiness?.ready && waitingBought > 0 ? (
+        <Text size="xs" c="dimmed" mb="xs">
+          Satın alınan boylar Mal Kabul&apos;de teslim alınınca bu plana ayrılır; hepsi gelince
+          İmalata Ver açılır.
+        </Text>
+      ) : null}
+      {missingStock > 0 ? (
+        <Text size="xs" c="red" mb="xs">
+          Planın kullandığı stok boyu artık depoda değil. Planlama onayı geri alıp planı yeniden
+          optimize etmeli.
+        </Text>
+      ) : null}
       {readiness ? (
         <Table withTableBorder fz="sm">
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Malzeme</Table.Th>
               <Table.Th>Boy</Table.Th>
-              <Table.Th ta="right">Gereken</Table.Th>
-              <Table.Th ta="right">Depoda (ayrılmış)</Table.Th>
-              <Table.Th ta="right">Bekleniyor</Table.Th>
+              <Table.Th ta="right">Toplam</Table.Th>
+              <Table.Th>Stoktan</Table.Th>
+              {anyBought ? <Table.Th>Satın alınacak</Table.Th> : null}
+              <Table.Th>Depodan alınacak yer</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {readiness.items.map((i) => (
+            {items.map((i) => (
               <Table.Tr key={`${i.item_id}-${i.length_mm}`}>
                 <Table.Td>
                   <Text size="sm" fw={600}>
@@ -139,14 +266,19 @@ function PlanCard({ row, onDone }: { row: PlanRow; onDone: () => void }) {
                   </Text>
                 </Table.Td>
                 <Table.Td>{i.length_label}</Table.Td>
-                <Table.Td ta="right">{i.needed}</Table.Td>
-                <Table.Td ta="right">{i.ready}</Table.Td>
-                <Table.Td
-                  ta="right"
-                  c={i.missing ? 'orange' : undefined}
-                  fw={i.missing ? 600 : undefined}
-                >
-                  {i.missing}
+                <Table.Td ta="right" fw={600}>
+                  {barsText(i.needed)}
+                </Table.Td>
+                <Table.Td>
+                  <StockCell item={i} />
+                </Table.Td>
+                {anyBought ? (
+                  <Table.Td>
+                    <PurchaseCell item={i} />
+                  </Table.Td>
+                ) : null}
+                <Table.Td>
+                  <LotsCell item={i} />
                 </Table.Td>
               </Table.Tr>
             ))}
@@ -650,7 +782,7 @@ export function CuttingPlanHandOutPage() {
             value={tab}
             onChange={(v) => setTab(v as Tab)}
             data={[
-              { value: 'waiting', label: 'Bekleyen' },
+              { value: 'waiting', label: 'Çıkış Bekleyen' },
               { value: 'done', label: 'İmalata Verilen' },
               {
                 value: 'remnants',

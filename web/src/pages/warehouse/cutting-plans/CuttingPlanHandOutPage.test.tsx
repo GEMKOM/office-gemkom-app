@@ -19,11 +19,45 @@ const item = (missing: number) => ({
   needed: 2,
   ready: 2 - missing,
   missing,
+  // One bar from a stock lot, one bought for the plan (missing: not received yet).
+  from_stock: 1,
+  from_stock_ready: 1,
+  to_buy: 1,
+  to_buy_received: 1 - missing,
+  lots: [
+    {
+      piece_id: 31,
+      length_mm: 6000,
+      warehouse: 'Hammadde',
+      location: 'R-03',
+      heat_number: 'D-77',
+      source: 'stock',
+      count: 1,
+    },
+    ...(missing
+      ? []
+      : [
+          {
+            piece_id: 32,
+            length_mm: 6000,
+            warehouse: 'Hammadde',
+            location: null,
+            heat_number: null,
+            source: 'bought',
+            count: 1,
+          },
+        ]),
+  ],
+  purchase: [
+    missing
+      ? { status: 'ordered', label: 'Sipariş Verildi', bars: 1 }
+      : { status: 'received', label: 'Teslim Alındı', bars: 1 },
+  ],
 });
 const plan = (key: string, missing: number) => ({
   key,
   title: `Plan ${key}`,
-  planning_request_number: missing ? 'GR-0042' : null,
+  planning_request_number: `GR-00${key.slice(-2)}`,
   confirmed_at: '2026-12-10T08:00:00Z',
   handed_out_at: null,
   handed_out_by: null,
@@ -149,8 +183,18 @@ it('lists confirmed plans; only a plan whose bars are all here can be handed out
   const buttons = screen.getAllByRole('button', { name: 'İmalata Ver' });
   expect(buttons[0]).toBeEnabled();
   expect(buttons[1]).toBeDisabled();
-  expect(screen.getAllByText('Boylar bekleniyor')).toHaveLength(1);
   expect(ready).toBeTruthy();
+  // Stock vs bought bars, said plainly; the waiting plan says what it waits for.
+  expect(screen.getAllByText('Hazır: tüm boylar depoda')).toHaveLength(1);
+  expect(screen.getByText('Satın alınan 1 boy bekleniyor')).toBeInTheDocument();
+  expect(screen.getByText('0 geldi · 1 boy Mal Kabul bekleniyor')).toBeInTheDocument();
+  expect(screen.getByText('Sipariş Verildi')).toBeInTheDocument();
+  expect(screen.getAllByText('Depoda, bu plana ayrıldı')).toHaveLength(2);
+  expect(screen.getAllByText(/Hammadde · R-03 · döküm D-77/)).toHaveLength(2);
+  expect(screen.getByRole('link', { name: 'Planlama Talebi GR-0011' })).toHaveAttribute(
+    'href',
+    '/planning/department-requests?tab=planning&pr_request_number=GR-0011&talep=GR-0011',
+  );
 
   fireEvent.click(buttons[0]!);
   fireEvent.click(await screen.findByRole('button', { name: 'Evet, İmalata Ver' }));
