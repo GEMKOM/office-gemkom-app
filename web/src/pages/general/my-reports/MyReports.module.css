@@ -245,6 +245,14 @@
   color: var(--gk-line-strong);
 }
 
+/* "İlk raporu oluştur" and "Neo’ya anlatın" side by side. */
+.emptyActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
 .empty p {
   margin: 0;
   max-width: 420px;

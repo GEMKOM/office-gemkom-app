@@ -8,6 +8,8 @@ import {
   type SavedReportSummary,
 } from '@/api/customReports';
 import { formatDate } from '@/lib/format';
+import { askNeo } from '@/neo/neoStore';
+import { useNeoAccess } from '@/neo/queries';
 import { FaIcon, PageHeader, Panel } from '@/ui';
 import { VISUAL_META } from './format';
 import classes from './MyReports.module.css';
@@ -16,7 +18,8 @@ const TABS: Record<ReportScope, { label: string; icon: string; empty: string }> 
   mine: {
     label: 'Raporlarım',
     icon: 'fa-chart-pie',
-    empty: 'Henüz raporunuz yok. “Yeni Rapor” ile oluşturun ya da Neo’dan isteyin.',
+    empty:
+      'Henüz raporunuz yok. Kendiniz kurun ya da ne görmek istediğinizi Neo’ya anlatın, raporu o hazırlasın.',
   },
   shared: {
     label: 'Benimle Paylaşılanlar',
@@ -93,6 +96,9 @@ export function ReportList({
   const [search, setSearch] = useState('');
   const [q] = useDebouncedValue(search.trim(), 300);
   const list = useQuery(reportListQueryOptions(scope, q));
+  // Only reads what the panel already learned; no request of its own.
+  const { locked: neoLocked } = useNeoAccess(false);
+  const askNeoForReport = () => void askNeo('Rapor oluşturmak istiyorum', 'suggestion');
   const reports = list.data ?? [];
 
   return (
@@ -102,9 +108,20 @@ export function ReportList({
         subtitle="Kendi raporlarınızı kurun, paylaşın ve Neo'dan değiştirmesini isteyin. Veri her açılışta canlı okunur."
         icon="fas fa-chart-pie"
         actions={
-          <Button leftSection={<FaIcon icon="fas fa-plus" />} onClick={onNew}>
-            Yeni Rapor
-          </Button>
+          <>
+            {neoLocked ? null : (
+              <Button
+                variant="default"
+                leftSection={<FaIcon icon="fas fa-robot" />}
+                onClick={askNeoForReport}
+              >
+                Neo ile oluştur
+              </Button>
+            )}
+            <Button leftSection={<FaIcon icon="fas fa-plus" />} onClick={onNew}>
+              Yeni Rapor
+            </Button>
+          </>
         }
       />
       <Panel
@@ -158,9 +175,24 @@ export function ReportList({
               <FaIcon icon={`fas ${TABS[scope].icon}`} />
               <p>{q ? 'Aramaya uyan rapor yok.' : TABS[scope].empty}</p>
               {scope === 'mine' && !q ? (
-                <Button variant="light" leftSection={<FaIcon icon="fas fa-plus" />} onClick={onNew}>
-                  İlk raporu oluştur
-                </Button>
+                <div className={classes.emptyActions}>
+                  <Button
+                    variant="light"
+                    leftSection={<FaIcon icon="fas fa-plus" />}
+                    onClick={onNew}
+                  >
+                    İlk raporu oluştur
+                  </Button>
+                  {neoLocked ? null : (
+                    <Button
+                      variant="default"
+                      leftSection={<FaIcon icon="fas fa-robot" />}
+                      onClick={askNeoForReport}
+                    >
+                      Neo’ya anlatın
+                    </Button>
+                  )}
+                </div>
               ) : null}
             </div>
           )}

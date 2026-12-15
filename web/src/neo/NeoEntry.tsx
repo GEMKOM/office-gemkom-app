@@ -12,8 +12,8 @@ export const UNREAD_TITLE = 'Bugünün özeti okunmadı';
 export const NEO_HINT = "Neo'ya her sayfadan soru sorabilirsiniz";
 /** Shown once to users who already saw NEO_HINT; bump NEWS_VERSION for the next one. */
 export const NEO_NEWS =
-  'Neo artık kayıt da hazırlıyor: tartışma konusu ve yorum, hata bildirimi, izin talebi. Kartı kontrol edip Onayla demeden hiçbir şey kaydedilmez.';
-const NEWS_VERSION = '2026-11-actions';
+  'Yeni: Raporlarım. Neo’ya ne görmek istediğinizi anlatın, raporu o kursun; kaydedip paylaşabilirsiniz. Profil menünüzden açılır.';
+const NEWS_VERSION = '2026-12-reports';
 export const newsKey = (userId: number) => `gk.neoNews.${NEWS_VERSION}.${userId}`;
 
 function hintSeen(key: string): boolean {
