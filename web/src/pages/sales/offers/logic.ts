@@ -26,7 +26,15 @@ export const canSubmitApproval = (offer: Pick<OfferDetail, 'status' | 'total_pri
   offer.status === 'pricing' && Number.parseFloat(String(offer.total_price ?? '')) > 0;
 
 export type OfferTab =
-  'genel' | 'kalemler' | 'plan' | 'dosyalar' | 'consultations' | 'pricing' | 'approval' | 'tahmin';
+  | 'genel'
+  | 'kalemler'
+  | 'plan'
+  | 'dosyalar'
+  | 'consultations'
+  | 'pricing'
+  | 'approval'
+  | 'donusum'
+  | 'tahmin';
 
 export const TAB_LABELS: Record<OfferTab, string> = {
   genel: 'Genel',
@@ -36,6 +44,7 @@ export const TAB_LABELS: Record<OfferTab, string> = {
   consultations: 'Departman Görüşleri',
   pricing: 'Fiyatlandırma',
   approval: 'Onay',
+  donusum: 'Planlama Onayı',
   tahmin: 'Tahmin',
 };
 
@@ -400,6 +409,29 @@ export function editsPayload(d: ItemsDraft): OfferItemUpdate[] {
 export type KalemNode =
   | { kind: 'existing'; id: number; item: OfferItem; edit: ItemEdit; children: KalemNode[] }
   | { kind: 'staged'; staged: StagedItem; children: KalemNode[] };
+
+const filled = (v: unknown) => v !== null && v !== undefined && v !== '';
+
+/**
+ * "Birleştir": a saved kalem without a price whose only child is a saved
+ * kalem becomes one kalem — the child's name, quantity, price and weight move
+ * up and the child goes (POST fold-item). It would otherwise become an İş
+ * Emri with a single child job. Same rules as the backend; null = not foldable.
+ */
+export function foldCandidate(node: KalemNode): OfferItem | null {
+  if (node.kind !== 'existing' || node.children.length !== 1) return null;
+  const only = node.children[0]!;
+  if (only.kind !== 'existing') return null;
+  if (Object.keys(node.edit).length || Object.keys(only.edit).length) return null;
+  const parent = node.item;
+  const child = only.item;
+  if (filled(parent.unit_price)) return null;
+  if (filled(parent.weight_kg) && !filled(child.weight_kg)) return null;
+  const parentQty = Number(parent.quantity ?? 1) || 1;
+  const childQty = Number(child.quantity ?? 1) || 1;
+  if (parentQty !== 1 && parentQty !== childQty) return null;
+  return child;
+}
 
 /**
  * Saved items rebuilt with their pending parent moves, deletes left out, and

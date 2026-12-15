@@ -1,4 +1,14 @@
-import { Alert, Button, Center, Grid, List, Loader, Text, TextInput } from '@mantine/core';
+import {
+  Alert,
+  Button,
+  Center,
+  Grid,
+  List,
+  Loader,
+  Text,
+  Textarea,
+  TextInput,
+} from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import {
@@ -15,7 +25,11 @@ import { useOffers } from '../context';
 import { missingCustomerFields } from '../logic';
 import { FileChecklist } from '../parts';
 
-/** Legacy showConvertModal: the requested date (required), the customer check and the files to carry over. */
+/**
+ * Legacy showConvertModal: the requested date (required), the customer check
+ * and the files to carry over. Since 2026-12-15 it asks planning: the job
+ * orders are created when planning approves the job tree (Teklif Dönüşüm Onayı).
+ */
 export function ConvertModal({ offerId, onClose }: { offerId: number; onClose: () => void }) {
   const offer = useQuery(offerQueryOptions(offerId));
 
@@ -53,6 +67,7 @@ function ConvertForm({ offer, onClose }: { offer: OfferDetail; onClose: () => vo
   const [date, setDate] = useState(offer.delivery_date_requested || '');
   const [dateError, setDateError] = useState<string | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
+  const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   // The offer query refetches after a customer edit, so the warning follows it.
   const missing = missingCustomerFields(offer.customer_detail ?? null);
@@ -67,8 +82,8 @@ function ConvertForm({ offer, onClose }: { offer: OfferDetail; onClose: () => vo
       if (!offer.delivery_date_requested || offer.delivery_date_requested !== date) {
         await patchOffer(offer.id, { delivery_date_requested: date || null });
       }
-      const result = await convertToJobOrder(offer.id, selected);
-      notify.success(`İş emrine dönüştürüldü: ${result?.job_no ?? ''}`);
+      await convertToJobOrder(offer.id, selected, note);
+      notify.success('Planlama onayına gönderildi. İş emirleri planlama onaylayınca oluşur.');
       onClose();
       await invalidate();
     } catch (error) {
@@ -86,6 +101,7 @@ function ConvertForm({ offer, onClose }: { offer: OfferDetail; onClose: () => vo
       subtitle={[offer.offer_no, offer.title].filter(Boolean).join(' · ')}
       icon="fas fa-exchange-alt"
       size="lg"
+      submitLabel="Planlama Onayına Gönder"
       submitting={busy}
       onSubmit={(e) => {
         e.preventDefault();
@@ -94,7 +110,8 @@ function ConvertForm({ offer, onClose }: { offer: OfferDetail; onClose: () => vo
     >
       <ModalSection title="Dönüşüm Bilgileri" icon="fas fa-info-circle">
         <Text c="dimmed" size="sm" mb="sm">
-          Teklifi iş emrine dönüştürmek istediğinize emin misiniz? İş emrine aktarılacak dosyaları
+          Teklif önce planlamaya gider: planlama iş emri ağacını kontrol eder, gerekirse kalemler
+          için düzeltme ister. Onaylayınca iş emirleri oluşur. İş emrine aktarılacak dosyaları
           seçebilirsiniz.
         </Text>
         {missing.length ? (
@@ -138,6 +155,15 @@ function ConvertForm({ offer, onClose }: { offer: OfferDetail; onClose: () => vo
                 setDate(e.currentTarget.value);
                 setDateError(null);
               }}
+            />
+          </Grid.Col>
+          <Grid.Col span={12}>
+            <Textarea
+              label="Planlamaya not"
+              placeholder="İsteğe bağlı"
+              rows={2}
+              value={note}
+              onChange={(e) => setNote(e.currentTarget.value)}
             />
           </Grid.Col>
         </Grid>

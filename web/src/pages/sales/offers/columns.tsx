@@ -1,4 +1,5 @@
 import { Text, UnstyledButton } from '@mantine/core';
+import { REVIEW_STATUS_COLORS, REVIEW_STATUS_LABELS } from '@/api/sales/conversionReviews';
 import { offerStatusFamily, offerStatusLabel, type Offer } from '@/api/sales/offers';
 import { StatusBadge, type DataTableColumn } from '@/ui';
 import {
@@ -83,17 +84,38 @@ export function offerColumns(
       accessor: (row) => offerStatusLabel(row),
       render: (row) => {
         const tab = statusTab(row.status);
+        const review = row.conversion_review;
+        // Planning's check before conversion shows under the status until it is approved.
+        const waiting = review && review.status !== 'approved' ? review : null;
         return (
-          <UnstyledButton
-            className={css.statusButton}
-            title={`${TAB_LABELS[tab]} sekmesini aç`}
-            onClick={(event) => {
-              event.stopPropagation();
-              open(row, tab);
-            }}
-          >
-            <StatusBadge color={offerStatusFamily(row.status)}>{offerStatusLabel(row)}</StatusBadge>
-          </UnstyledButton>
+          <>
+            <UnstyledButton
+              className={css.statusButton}
+              title={`${TAB_LABELS[tab]} sekmesini aç`}
+              onClick={(event) => {
+                event.stopPropagation();
+                open(row, tab);
+              }}
+            >
+              <StatusBadge color={offerStatusFamily(row.status)}>
+                {offerStatusLabel(row)}
+              </StatusBadge>
+            </UnstyledButton>
+            {waiting ? (
+              <UnstyledButton
+                className={css.statusButton}
+                title={`${TAB_LABELS.donusum} sekmesini aç`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  open(row, 'donusum');
+                }}
+              >
+                <StatusBadge color={REVIEW_STATUS_COLORS[waiting.status]}>
+                  {REVIEW_STATUS_LABELS[waiting.status]}
+                </StatusBadge>
+              </UnstyledButton>
+            ) : null}
+          </>
         );
       },
     },

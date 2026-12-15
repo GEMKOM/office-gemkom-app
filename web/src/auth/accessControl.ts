@@ -123,6 +123,9 @@ const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
   '/planning/stock-locations': ['/warehouse/locations'],
   // İş Emri Reçetesi joins planning, purchasing and warehouse documents of a
   // job (read-only, no prices): whoever opens one of those lists opens it.
+  // Teklif Dönüşüm Onayı: planning staff who open Görevler (access_planning_projects,
+  // the grant the API checks) review the job tree before an offer becomes İş Emri.
+  '/planning/offer-conversions': ['/planning/projects'],
   '/planning/job-recipe': [
     '/planning/department-requests',
     '/planning/items',

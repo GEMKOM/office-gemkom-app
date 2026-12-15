@@ -93,6 +93,7 @@ describe('the Planlama menu', () => {
       '/planning/department-requests',
       '/planning/procurement-lines',
       '/planning/job-recipe',
+      '/planning/offer-conversions',
       '/planning/stock-locations',
       '/planning/projects',
       '/planning/cnc-cutting',

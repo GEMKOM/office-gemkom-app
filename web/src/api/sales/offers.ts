@@ -31,6 +31,8 @@ export interface Offer {
   created_by_name?: string;
   offer_expiry_date?: string | null;
   created_at?: string;
+  /** Planning's check before conversion; null until sales asks. */
+  conversion_review?: ConversionReviewSummary | null;
   [key: string]: unknown;
 }
 
@@ -195,6 +197,19 @@ export interface OfferJobOrder {
 }
 
 export type PricingMode = 'flat' | 'leaf';
+
+/** Planning's check before conversion, as the offer carries it. */
+export interface ConversionReviewSummary {
+  id: number;
+  status: 'pending' | 'changes_requested' | 'approved';
+  status_display: string;
+  round: number;
+  requested_by_name: string;
+  requested_at: string | null;
+  decided_by_name: string;
+  decided_at: string | null;
+  open_comment_count: number;
+}
 
 /** GET /sales/offers/<id>/. */
 export interface OfferDetail extends Offer {
@@ -678,11 +693,25 @@ export function runOfferAction(id: number, action: OfferAction) {
   return apiFetch<unknown>(`${detailPath(id)}${action}/`, { method: 'POST' });
 }
 
-/** Files go along only when some are picked (legacy convertToJobOrder). */
-export function convertToJobOrder(id: number, fileIds: number[]) {
-  return apiFetch<{ job_no?: string }>(`${detailPath(id)}convert/`, {
+/**
+ * İş Emrine Dönüştür asks planning (backend #248): the job orders are created
+ * when planning approves the job tree on Teklif Dönüşüm Onayı.
+ */
+export function convertToJobOrder(id: number, fileIds: number[], note = '') {
+  const body: Record<string, unknown> = {};
+  if (fileIds.length) body.file_ids = fileIds;
+  if (note.trim()) body.note = note.trim();
+  return apiFetch<{ detail?: string; review_status?: string }>(`${detailPath(id)}convert/`, {
     method: 'POST',
-    body: fileIds.length ? { file_ids: fileIds } : undefined,
+    body: Object.keys(body).length ? body : undefined,
+  });
+}
+
+/** Folds a parent kalem without a price into its only "+ alt" kalem (Birleştir). */
+export function foldOfferItem(id: number, itemId: number) {
+  return apiFetch<unknown>(`${detailPath(id)}fold-item/`, {
+    method: 'POST',
+    body: { item: itemId },
   });
 }
 

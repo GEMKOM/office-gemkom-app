@@ -1,0 +1,76 @@
+/* Teklif Dönüşüm Onayı: two trees side by side and the notes under them. */
+
+.tree {
+  display: flex;
+  flex-direction: column;
+}
+
+.treeRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-xs);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--mantine-color-gray-2);
+}
+
+.treeRow[data-flagged] {
+  background: var(--mantine-color-red-0);
+}
+
+.treeRow[data-suggest] {
+  background: var(--mantine-color-yellow-0);
+}
+
+.treeRow[data-merged] {
+  background: var(--mantine-color-teal-0);
+}
+
+.treeMain {
+  flex: 1;
+  min-width: 0;
+}
+
+.treeMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}
+
+.treeNotes {
+  padding: 4px 8px 8px 22px;
+  border-bottom: 1px solid var(--mantine-color-gray-2);
+}
+
+.comment {
+  padding: 4px 6px;
+  border-left: 3px solid var(--mantine-color-red-5);
+  background: var(--mantine-color-white);
+  margin-top: 4px;
+}
+
+.comment[data-resolved] {
+  border-left-color: var(--mantine-color-green-5);
+  opacity: 0.7;
+}
+
+.comment[data-resolved] .commentText {
+  text-decoration: line-through;
+}
+
+.commentIcon {
+  color: var(--mantine-color-dimmed);
+  margin-top: 3px;
+}
+
+.commentText {
+  white-space: pre-wrap;
+}
+
+.historyRow {
+  padding: 4px 0;
+  border-bottom: 1px dashed var(--mantine-color-gray-3);
+}
