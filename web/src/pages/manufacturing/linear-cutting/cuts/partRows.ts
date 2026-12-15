@@ -4,7 +4,6 @@ import {
   setbackFromAngle,
 } from '@/pages/manufacturing/linear-cutting/shared/lcGeometry';
 import type { LinearPart, LinearPartPayload } from '@/api/manufacturing/linearCuttingSessions';
-import { metresToMm, mmToMetres } from '@/lib/format';
 
 /**
  * One row of the parts table. The typed fields hold the input text, as the
@@ -30,7 +29,8 @@ export interface PartRow {
    * metres, never mm. Sent in mm. The cut lengths (nominal_length_mm, Kesit, offsets)
    * are drawing dimensions and stay in mm.
    */
-  stock_m: string;
+  /** The part's own bar length in mm (empty: the plan's). */
+  stock_mm: string;
   nominal_length_mm: string;
   quantity: string;
   angle_left_deg: string;
@@ -58,6 +58,7 @@ export const sideConfig = (side: Side): SideConfig => (side === 'left' ? SIDES[0
 // length is typed in metres and rounded to whole mm on the way out.)
 export const INTEGER_MM_FIELDS = [
   ['profile_height_mm', 'Kesit'],
+  ['stock_length_mm', 'Stok boyu'],
   ['quantity', 'Adet'],
 ] as const;
 
@@ -93,7 +94,7 @@ export function partToRow(p: LinearPart): PartRow {
     profile_height_mm: text(p.profile_height_mm ?? 0),
     label: p.label ?? '',
     image_no: p.image_no ?? '',
-    stock_m: text(mmToMetres(p.stock_length_mm)),
+    stock_mm: text(p.stock_length_mm),
     nominal_length_mm: text(p.nominal_length_mm),
     quantity: text(p.quantity),
     angle_left_deg: text(p.angle_left_deg ?? 0),
@@ -138,7 +139,7 @@ export function emptyRow(rows: readonly PartRow[]): PartRow {
     profile_height_mm: '0',
     label: '',
     image_no: '',
-    stock_m: '',
+    stock_mm: '',
     nominal_length_mm: '',
     quantity: '1',
     angle_left_deg: '0',
@@ -246,7 +247,8 @@ export function pickItem(
 
 /** Port of buildPartPayloadFromRowId. */
 export function toPayload(row: PartRow, session: string): LinearPartPayload {
-  const stock = metresToMm(row.stock_m.trim());
+  const stockText = row.stock_mm.trim().replace(',', '.');
+  const stock = stockText === '' ? '' : Number(stockText);
   return {
     session,
     item: row.item ? Number(row.item) : null,
