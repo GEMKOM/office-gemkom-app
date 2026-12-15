@@ -37,6 +37,11 @@ import {
   type DetailSection,
 } from '@/ui';
 import { NeoAskButton } from '@/neo';
+import {
+  OpenQuestionBadge,
+  RequestQuestions,
+  useRequestQuestions,
+} from '../../shared/planning-questions/PlanningQuestions';
 import { PlanningStatusBadge, PriorityBadge } from './columns';
 import { toAttachmentFiles } from './DepartmentRequestDetailModal';
 import { downloadItemsCsv } from './exportCsv';
@@ -236,6 +241,11 @@ function ItemsTable({
                 </Table.Td>
                 <Table.Td>
                   <ItemNameCell item={item} />
+                  {item.open_question ? (
+                    <div>
+                      <OpenQuestionBadge question={item.open_question} />
+                    </div>
+                  ) : null}
                 </Table.Td>
                 <Table.Td style={nowrap}>{item.job_no || '-'}</Table.Td>
                 <Table.Td ta="right">
@@ -363,8 +373,19 @@ export function PlanningRequestDetailModal({
   const [erpOpen, setErpOpen] = useState(false);
   const [fillItem, setFillItem] = useState<PlanningRequestItem | null>(null);
   const items = r?.items ?? [];
+  const { questions, openCount } = useRequestQuestions(r?.id);
+  const questionSection: DetailSection = {
+    title: openCount
+      ? `Satın Alma Soruları (${openCount} yanıt bekliyor)`
+      : 'Satın Alma Soruları',
+    icon: 'fas fa-comments',
+    hidden: questions.length === 0,
+    content: <RequestQuestions questions={questions} />,
+  };
   const sections: DetailSection[] = r
     ? [
+        // An unanswered question holds lines from purchasing: show it first.
+        ...(openCount ? [questionSection] : []),
         {
           title: 'Genel Bilgiler',
           icon: 'fas fa-info-circle',
@@ -431,6 +452,7 @@ export function PlanningRequestDetailModal({
           hidden: items.length === 0,
           content: <ItemsTable request={r} onFillFromStock={setFillItem} />,
         },
+        ...(openCount ? [] : [questionSection]),
         {
           title: 'Talep Dosyaları',
           icon: 'fas fa-paperclip',

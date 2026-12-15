@@ -1,4 +1,5 @@
 import { queryOptions } from '@tanstack/react-query';
+import type { OpenQuestion } from './questions';
 import { apiFetch, type QueryParams } from '../client';
 import { toPaginated, type SizeParts } from '../types';
 
@@ -65,6 +66,8 @@ export interface PlanningRequestItem {
   /** The Lineer Kesim cutting plan (its key) that made the line: whole bars; missing on older backends. */
   linear_session?: string | null;
   [key: string]: unknown;
+  /** Satın Alma's open question to planning about the line ("Planlamaya Sor"). */
+  open_question?: OpenQuestion | null;
 }
 
 export interface StockSwitchState {

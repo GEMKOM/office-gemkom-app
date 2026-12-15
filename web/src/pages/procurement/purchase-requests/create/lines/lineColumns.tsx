@@ -12,6 +12,7 @@ import {
   type DataTableColumn,
   type StatusFamily,
 } from '@/ui';
+import { OpenQuestionBadge } from '../../../../shared/planning-questions/PlanningQuestions';
 import { DueDate } from '../../../shared/dueDates';
 import { truncate } from '../../shared/columns';
 import { PRIORITY_LABELS } from './linesFilters';
@@ -37,6 +38,13 @@ export interface LineColumnHandlers {
 }
 
 function LineStatus({ row }: { row: TalepLine }) {
+  if (row.open_question) {
+    return (
+      <span title="Planlamaya soruldu; yanıt gelene kadar talebe eklenemez">
+        <StatusBadge color="orange">Planlama yanıtı bekleniyor</StatusBadge>
+      </span>
+    );
+  }
   if (maxQty(row) <= 0 || row.is_converted) {
     return (
       <span title={row.purchase_request_number || undefined}>
@@ -144,6 +152,11 @@ export function lineColumns(handlers: LineColumnHandlers): DataTableColumn<Talep
         <div className={classes.material}>
           <span className={classes.code}>{row.item_code || '-'}</span>
           <span>
+            {row.open_question ? (
+              <span style={{ marginRight: 4 }}>
+                <OpenQuestionBadge question={row.open_question} />
+              </span>
+            ) : null}
             {row.is_critical ? (
               <span
                 title="Kritik: imalat bu kalem teslim edilmeden devam edemez"

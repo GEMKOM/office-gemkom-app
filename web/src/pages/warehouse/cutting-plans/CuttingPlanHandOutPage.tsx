@@ -61,6 +61,7 @@ function barsText(n: number) {
 
 const PURCHASE_COLOR: Record<string, string> = {
   to_buy: 'gray',
+  question: 'orange',
   in_pr: 'blue',
   ordered: 'indigo',
   partially_received: 'yellow',
