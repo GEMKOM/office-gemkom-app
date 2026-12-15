@@ -55,6 +55,14 @@ export interface OfferSummary {
   [key: string]: unknown;
 }
 
+/** A top-level job order made from a consultation's offer. */
+export interface OfferJobOrder {
+  job_no: string;
+  title?: string | null;
+  status?: string | null;
+  status_display?: string | null;
+}
+
 export interface WeightAllocation {
   subcontractor_id?: number;
   subcontractor_name?: string;
@@ -104,6 +112,8 @@ export interface DepartmentTask {
   has_qc_approval?: boolean;
   is_consultation?: boolean;
   offer_summary?: OfferSummary | null;
+  /** Consultation tasks: the job orders the offer became (empty until it is won). */
+  offer_job_orders?: OfferJobOrder[];
   offer_no?: string | null;
   shared_files?: TaskFile[];
   completion_files?: TaskFile[];

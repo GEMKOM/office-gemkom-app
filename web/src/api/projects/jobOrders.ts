@@ -56,7 +56,35 @@ export interface JobOrder {
   cost_currency?: string | null;
   is_phase?: boolean;
   phase_number?: number | null;
+  source_offer?: number | null;
+  source_offer_no?: string | null;
+  /** Detail only: the consultation tasks of the offer the job came from. */
+  offer_consultations?: OfferConsultations | null;
   [key: string]: unknown;
+}
+
+/** A consultation task (sales_consult) sales sent to a department for an offer. */
+export interface OfferConsultationTask {
+  id: number;
+  department: string;
+  department_display?: string | null;
+  title?: string | null;
+  status: string;
+  status_display?: string | null;
+  assigned_to_name?: string | null;
+  completed_by_name?: string | null;
+  completed_at?: string | null;
+}
+
+/**
+ * The offer a job order came from (its own `source_offer`, else the nearest
+ * ancestor's: `inherited`) and that offer's consultation tasks.
+ */
+export interface OfferConsultations {
+  offer_id: number;
+  offer_no: string;
+  inherited: boolean;
+  tasks: OfferConsultationTask[];
 }
 
 export interface Choice {

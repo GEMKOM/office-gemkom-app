@@ -1,4 +1,5 @@
 import {
+  Anchor,
   Badge,
   Button,
   Grid,
@@ -21,6 +22,7 @@ import {
   uncompleteDepartmentTask,
   uploadConsultTaskFile,
   type DepartmentTask,
+  type OfferJobOrder,
   type TaskComment,
   type TaskFile,
 } from '@/api/projects/departmentTasks';
@@ -34,10 +36,12 @@ import {
   notify,
   RichText,
   RichTextEditor,
+  StatusBadge,
   type AttachmentFile,
 } from '@/ui';
 import { useDepartmentTasks } from '../context';
 import classes from '../DepartmentTasks.module.css';
+import { jobOrderHref, jobStatusFamily, NEW_TAB, offerHref } from '../links';
 import { TabTitle } from './SimpleTabs';
 
 export function toAttachment(file: TaskFile): AttachmentFile {
@@ -205,6 +209,48 @@ export function Comment({
   );
 }
 
+/** The offer number, a link to the offer (new tab) when the user can open Teklifler. */
+function OfferNo({ offerNo }: { offerNo: string | null | undefined }) {
+  if (!offerNo) return <>-</>;
+  const href = offerHref(offerNo);
+  if (!href) return <>{offerNo}</>;
+  return (
+    <Anchor href={href} {...NEW_TAB} size="sm" fw={600}>
+      {offerNo} <FaIcon icon="fas fa-external-link-alt" size={10} />
+    </Anchor>
+  );
+}
+
+/** A job order the offer became: a link to its Proje Takibi modal when allowed. */
+function OfferJobOrderRow({ job }: { job: OfferJobOrder }) {
+  const href = jobOrderHref(job.job_no);
+  const label = (
+    <>
+      <strong>{job.job_no}</strong>
+      {job.title ? <span className={classes.muted}> — {job.title}</span> : null}
+    </>
+  );
+  return (
+    <Group
+      justify="space-between"
+      wrap="nowrap"
+      py={6}
+      style={{ borderBottom: '1px solid var(--gk-line)' }}
+    >
+      {href ? (
+        <Anchor href={href} {...NEW_TAB} size="sm">
+          {label} <FaIcon icon="fas fa-external-link-alt" size={10} />
+        </Anchor>
+      ) : (
+        <Text size="sm">{label}</Text>
+      )}
+      {job.status_display ? (
+        <StatusBadge color={jobStatusFamily(job.status)}>{job.status_display}</StatusBadge>
+      ) : null}
+    </Group>
+  );
+}
+
 /** Legacy renderConsultationTab + setupConsultationTabListeners. */
 export function ConsultationTab({ task }: { task: DepartmentTask }) {
   const { openDialog, reloadList, applyTask } = useDepartmentTasks();
@@ -214,6 +260,7 @@ export function ConsultationTab({ task }: { task: DepartmentTask }) {
   const shared = task.shared_files ?? [];
   const completion = task.completion_files ?? [];
   const siblings = Array.isArray(task.sibling_consult_tasks) ? task.sibling_consult_tasks : [];
+  const jobOrders = Array.isArray(task.offer_job_orders) ? task.offer_job_orders : [];
   const topic = task.discussion_topic ?? null;
   const comments = Array.isArray(topic?.comments) ? topic.comments : [];
   const offerLabel = summary.offer_no || 'Teklif';
@@ -312,7 +359,7 @@ export function ConsultationTab({ task }: { task: DepartmentTask }) {
       <Card title="Teklif Bilgisi" icon="fas fa-file-invoice-dollar">
         <Grid gap="xs">
           <Grid.Col span={6}>
-            <strong>Teklif No:</strong> {summary.offer_no || '-'}
+            <strong>Teklif No:</strong> <OfferNo offerNo={summary.offer_no} />
           </Grid.Col>
           <Grid.Col span={6}>
             <strong>Termin:</strong>{' '}
@@ -347,6 +394,19 @@ export function ConsultationTab({ task }: { task: DepartmentTask }) {
           </Text>
         ) : null}
       </Card>
+
+      {jobOrders.length > 0 ? (
+        <Card title={`İş Emirleri (${jobOrders.length})`} icon="fas fa-project-diagram">
+          <Text size="sm" c="dimmed" mb="xs">
+            Bu teklif iş emrine dönüştürüldü.
+          </Text>
+          <Stack gap={0}>
+            {jobOrders.map((job) => (
+              <OfferJobOrderRow key={job.job_no} job={job} />
+            ))}
+          </Stack>
+        </Card>
+      ) : null}
 
       {task.description ? (
         <Card title="Danışma Notu" icon="fas fa-sticky-note">
