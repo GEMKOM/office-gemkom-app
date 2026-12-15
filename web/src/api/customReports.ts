@@ -35,6 +35,10 @@ export interface DatasetField {
   groupable: boolean;
   output: boolean;
   currency: string | null;
+  /** The same amount in EUR (summable across currencies), when the dataset has one. */
+  eur?: string | null;
+  /** A person: filters offer a user picker; the column holds the username or full name. */
+  user?: 'username' | 'name' | null;
 }
 
 export interface DatasetInfo {
