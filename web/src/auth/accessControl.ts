@@ -75,12 +75,17 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
   // Özel gün önizlemesi: the backend honours a previewed date for manage_hr
   // (and staff/superusers), so the page opens for the same people.
   '/human_resources/special-days': ['manage_hr'],
+  // Bakım Deposu: the saha app's maintenance grant opens it too (the API admits both).
+  '/manufacturing/maintenance/stock': ['access_maintenance'],
 };
 
 // Routes that inherit access from another page's grant: whoever can open the
 // base page can also open the derived page. The derived page can still be
 // granted independently via its own "Page:" permission — this is an OR.
 const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
+  // Bakım Deposu is the maintenance department's own stock: whoever opens
+  // the Bakım section opens it (the API checks the same grant).
+  '/manufacturing/maintenance/stock': ['/manufacturing/maintenance'],
   // Puantaj Formları are printed by whoever keys the welding time entries;
   // the backend page grant (users 0062) mirrors the same rule.
   '/manufacturing/welding/timesheets': ['/manufacturing/welding/time-entries'],
