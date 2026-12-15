@@ -14,7 +14,7 @@ import {
 } from './partRows';
 
 function row(over: Partial<PartRow> = {}): PartRow {
-  return { ...emptyRow([]), item: '5', nominal_length_mm: '1000', ...over };
+  return { ...emptyRow([]), item: '5', length_m: '1', ...over };
 }
 
 it('turns a saved part into input text the way the legacy inputs held it', () => {
@@ -35,7 +35,8 @@ it('turns a saved part into input text the way the legacy inputs held it', () =>
     rowId: 'p-3',
     item: '5',
     itemLabel: 'Boru 40x40 — BR-40 (adet)',
-    nominal_length_mm: '1250.50',
+    length_m: '1.2505',
+    stock_m: '',
     quantity: '4',
     profile_height_mm: '0',
     angle_left_deg: '45',
@@ -63,7 +64,7 @@ it('builds the legacy payload: casts, defaults and an explicit null setback', ()
       label: '',
       image_no: ' R-1 ',
       jobNo: '254-01',
-      stock_mm: '',
+      stock_m: '',
       quantity: '',
       angle_left_deg: '',
       order: '',
@@ -90,18 +91,24 @@ it('builds the legacy payload: casts, defaults and an explicit null setback', ()
   });
 });
 
-it("holds a part's stock bar override in metres and sends it in whole mm", () => {
+it('holds the stock and cut lengths in metres and sends them in mm', () => {
   const part = partToRow({
     id: 4,
     item: 5,
-    nominal_length_mm: '800',
+    nominal_length_mm: '800.00',
     stock_length_mm: 6500,
   } as Parameters<typeof partToRow>[0]);
-  // Bar lengths read in metres, never mm; the cut length stays in mm.
-  expect(part).toMatchObject({ stock_mm: '6500', nominal_length_mm: '800' });
-  expect(toPayload(row({ stock_mm: '6500' }), 'LC-1').stock_length_mm).toBe(6500);
-  expect(toPayload(row({ stock_mm: '12000' }), 'LC-1').stock_length_mm).toBe(12000);
-  expect(toPayload(row({ stock_mm: '' }), 'LC-1').stock_length_mm).toBeNull();
+  expect(part).toMatchObject({ stock_m: '6.5', length_m: '0.8' });
+  const sent = (over: Partial<PartRow>) => toPayload(row(over), 'LC-1');
+  expect(sent({ stock_m: '6,5' }).stock_length_mm).toBe(6500);
+  expect(sent({ stock_m: '12' }).stock_length_mm).toBe(12000);
+  expect(sent({ stock_m: '' }).stock_length_mm).toBeNull();
+  // A stock length past whole mm is rounded, never refused.
+  expect(sent({ stock_m: '6,0004' }).stock_length_mm).toBe(6000);
+  // As many decimals as needed, down to 0.01 mm.
+  expect(sent({ length_m: '1,2505' }).nominal_length_mm).toBe(1250.5);
+  expect(sent({ length_m: '0.00001' }).nominal_length_mm).toBe(0.01);
+  expect(sent({ length_m: '3' }).nominal_length_mm).toBe(3000);
 });
 
 describe('validatePayload', () => {
@@ -110,7 +117,7 @@ describe('validatePayload', () => {
 
   it('needs a material, a length and a quantity', () => {
     expect(check(row({ item: '' }), [], 'Satır 2')).toBe('Satır 2: Malzeme seçilmelidir.');
-    expect(check(row({ nominal_length_mm: '0' }))).toBe('Uzunluk ve Adet sıfırdan büyük olmalı.');
+    expect(check(row({ length_m: '0' }))).toBe('Uzunluk ve Adet sıfırdan büyük olmalı.');
     expect(check(row({ quantity: '0' }))).toBe('Uzunluk ve Adet sıfırdan büyük olmalı.');
     expect(check(row())).toBeNull();
   });
@@ -120,25 +127,23 @@ describe('validatePayload', () => {
       'Kesit tam sayı (mm) olmalı — 40.5 yerine 41 girin.',
     );
     expect(check(row({ quantity: '2.5' }))).toBe('Adet tam sayı (mm) olmalı — 2.5 yerine 3 girin.');
-    expect(check(row({ stock_mm: '6500,5' }))).toBe(
-      'Stok boyu tam sayı (mm) olmalı — 6500.5 yerine 6501 girin.',
-    );
-    // Cut lengths are fractional.
-    expect(check(row({ nominal_length_mm: '1000.25' }))).toBeNull();
+    // Lengths in metres take decimals.
+    expect(check(row({ length_m: '1,00025' }))).toBeNull();
+    expect(check(row({ stock_m: '6,5' }))).toBeNull();
   });
 
   it('refuses angles that do not fit the length or exceed the maximum', () => {
     expect(
       check(
         row({
-          nominal_length_mm: '50',
+          length_m: '0,05',
           profile_height_mm: '40',
           angle_left_deg: '45',
           angle_right_deg: '45',
         }),
       ),
     ).toBe(
-      'Açılar bu boya sığmıyor — 40 mm kesitte bu açılar için en az 80 mm gerekir (girilen: 50 mm).',
+      'Açılar bu boya sığmıyor — 40 mm kesitte bu açılar için en az 0,08 m gerekir (girilen: 0,05 m).',
     );
     expect(check(row({ profile_height_mm: '40', angle_right_deg: '-86' }))).toBe(
       'Sağ açı -86° — en fazla ±85° olabilir.',
