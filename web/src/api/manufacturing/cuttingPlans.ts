@@ -43,15 +43,46 @@ export interface PlanConfirmResult extends PlanSummary {
   created_tasks: string[];
 }
 
+/** A lot the plan holds for a bar length: where the warehouse picks it. */
+export interface PlanReadinessLot {
+  piece_id: number;
+  length_mm: number;
+  /** "Hammadde" or "İş Emri 293-17". */
+  warehouse: string;
+  location: string | null;
+  heat_number: string | null;
+  /** stock: a lot that was in stock at confirm; bought: a bar bought for the plan, received. */
+  source: 'stock' | 'bought';
+  count: number;
+}
+
+/** Where the plan's bought bars of a length stand (Planlama Talebi line status). */
+export interface PlanPurchaseState {
+  status: string;
+  label: string;
+  bars: number;
+}
+
 export interface PlanReadinessItem {
   item_id: number;
   item_code: string;
   item_name: string;
   length_mm: number;
   length_label: string;
+  /** All bars of this length the plan cuts. */
   needed: number;
+  /** Bars of them in the warehouse, held for the plan. */
   ready: number;
+  /** Bars not in the warehouse yet. */
   missing: number;
+  /** Bars cut from stock lots (held at confirm), and how many are still there. */
+  from_stock?: number;
+  from_stock_ready?: number;
+  /** New bars bought through the plan's planning request, and how many arrived. */
+  to_buy?: number;
+  to_buy_received?: number;
+  lots?: PlanReadinessLot[];
+  purchase?: PlanPurchaseState[];
 }
 
 export interface PlanReadiness {
