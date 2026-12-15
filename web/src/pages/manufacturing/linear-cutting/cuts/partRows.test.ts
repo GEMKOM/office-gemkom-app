@@ -63,7 +63,7 @@ it('builds the legacy payload: casts, defaults and an explicit null setback', ()
       label: '',
       image_no: ' R-1 ',
       jobNo: '254-01',
-      stock_m: '',
+      stock_mm: '',
       quantity: '',
       angle_left_deg: '',
       order: '',
@@ -91,14 +91,17 @@ it('builds the legacy payload: casts, defaults and an explicit null setback', ()
 });
 
 it("holds a part's stock bar override in metres and sends it in whole mm", () => {
-  const part = partToRow({ id: 4, item: 5, nominal_length_mm: '800', stock_length_mm: 6500 } as Parameters<
-    typeof partToRow
-  >[0]);
+  const part = partToRow({
+    id: 4,
+    item: 5,
+    nominal_length_mm: '800',
+    stock_length_mm: 6500,
+  } as Parameters<typeof partToRow>[0]);
   // Bar lengths read in metres, never mm; the cut length stays in mm.
-  expect(part).toMatchObject({ stock_m: '6.5', nominal_length_mm: '800' });
-  expect(toPayload(row({ stock_m: '6,5' }), 'LC-1').stock_length_mm).toBe(6500);
-  expect(toPayload(row({ stock_m: '12' }), 'LC-1').stock_length_mm).toBe(12000);
-  expect(toPayload(row({ stock_m: '' }), 'LC-1').stock_length_mm).toBeNull();
+  expect(part).toMatchObject({ stock_mm: '6500', nominal_length_mm: '800' });
+  expect(toPayload(row({ stock_mm: '6500' }), 'LC-1').stock_length_mm).toBe(6500);
+  expect(toPayload(row({ stock_mm: '12000' }), 'LC-1').stock_length_mm).toBe(12000);
+  expect(toPayload(row({ stock_mm: '' }), 'LC-1').stock_length_mm).toBeNull();
 });
 
 describe('validatePayload', () => {
@@ -117,6 +120,9 @@ describe('validatePayload', () => {
       'Kesit tam sayı (mm) olmalı — 40.5 yerine 41 girin.',
     );
     expect(check(row({ quantity: '2.5' }))).toBe('Adet tam sayı (mm) olmalı — 2.5 yerine 3 girin.');
+    expect(check(row({ stock_mm: '6500,5' }))).toBe(
+      'Stok boyu tam sayı (mm) olmalı — 6500.5 yerine 6501 girin.',
+    );
     // Cut lengths are fractional.
     expect(check(row({ nominal_length_mm: '1000.25' }))).toBeNull();
   });
