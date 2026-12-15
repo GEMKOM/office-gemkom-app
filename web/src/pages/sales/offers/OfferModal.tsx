@@ -7,6 +7,7 @@ import {
   offerQueryOptions,
   type OfferDetail,
 } from '@/api/sales/offers';
+import { ReviewPanel } from '@/pages/planning/offer-conversions/ReviewPanel';
 import { EstimateReport } from '@/pages/projects/estimate-report/EstimateReport';
 import { FaIcon, ModalBody, ModalFooter, ModalHeader, modalClassNames, notify } from '@/ui';
 import { useOffers } from './context';
@@ -28,6 +29,7 @@ const TAB_ICONS: Record<OfferTab, string> = {
   consultations: 'fas fa-comments',
   pricing: 'fas fa-coins',
   approval: 'fas fa-check-double',
+  donusum: 'fas fa-sitemap',
   tahmin: 'fas fa-calculator',
 };
 
@@ -67,6 +69,9 @@ function TabContent({ tab, offer }: { tab: OfferTab; offer: OfferDetail }) {
       return <PricingTab offer={offer} />;
     case 'approval':
       return <ApprovalTab offer={offer} />;
+    case 'donusum':
+      // Planning's check of the job tree before conversion (Teklif Dönüşüm Onayı).
+      return <ReviewPanel offerId={offer.id} mode="sales" />;
     case 'tahmin':
       // The drawing-based estimate (estimator app); only view_estimates holders get the tab.
       return <EstimateReport subject={{ offerId: offer.id }} />;
@@ -118,7 +123,9 @@ export function OfferModal({
   }, [query.isError, query.data, onClose]);
 
   const tabs = (Object.keys(TAB_LABELS) as OfferTab[]).filter(
-    (t) => t !== 'tahmin' || estimatesAllowed,
+    (t) =>
+      (t !== 'tahmin' || estimatesAllowed) &&
+      (t !== 'donusum' || Boolean(offer?.conversion_review)),
   );
 
   return (

@@ -961,6 +961,13 @@ export const appRoutes: RouteObject[] = [
     }),
   },
   {
+    path: '/planning/offer-conversions',
+    lazy: async () => ({
+      Component: (await import('@/pages/planning/offer-conversions/OfferConversionsPage'))
+        .OfferConversionsPage,
+    }),
+  },
+  {
     path: '/planning/job-recipe',
     lazy: async () => ({
       Component: (await import('@/pages/planning/job-recipe/JobRecipePage')).JobRecipePage,

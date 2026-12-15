@@ -5,11 +5,13 @@ import {
   addOfferItems,
   bulkDeleteOfferItems,
   bulkUpdateOfferItems,
+  foldOfferItem,
   offerErrorMessage,
   offerItemsQueryOptions,
   useInvalidateOffers,
   type OfferItem,
 } from '@/api/sales/offers';
+import { reviewQueryOptions, type ReviewComment } from '@/api/sales/conversionReviews';
 import { confirm, FaIcon, notify } from '@/ui';
 import { PasteItemsModal } from '../dialogs/PasteModals';
 import {
@@ -20,6 +22,7 @@ import {
   EMPTY_DRAFT,
   flatItemMap,
   flattenStaged,
+  foldCandidate,
   isClosed,
   originalTitle,
   savedSubtree,
@@ -98,6 +101,19 @@ export function ItemsTab({ offer }: TabProps) {
   const [focusRef, setFocusRef] = useState<string | null>(null);
   const counter = useRef(0);
   const editable = !isClosed(offer.status);
+  // Planning's open comments per kalem (Teklif Dönüşüm Onayı), shown on the rows.
+  const review = useQuery({
+    ...reviewQueryOptions(offer.id),
+    enabled: Boolean(offer.conversion_review),
+  });
+  const planningNotes = useMemo(() => {
+    const map = new Map<number, ReviewComment[]>();
+    for (const c of review.data?.comments ?? []) {
+      if (c.kind !== 'comment' || c.item_id === null || c.resolved) continue;
+      map.set(c.item_id, [...(map.get(c.item_id) ?? []), c]);
+    }
+    return map;
+  }, [review.data]);
   const flat = useMemo(() => flatItemMap(items.data ?? []), [items.data]);
   const tree = useMemo(() => buildKalemTree(flat, draft), [flat, draft]);
   const changed = draftHasChanges(draft);
@@ -210,8 +226,32 @@ export function ItemsTab({ offer }: TabProps) {
     if (ok) dispatch({ type: 'clear', parts: ['staged', 'edits', 'deletes'] });
   };
 
+  const fold = async (parent: OfferItem, child: OfferItem) => {
+    const ok = await confirm({
+      title: 'Kalemleri Birleştir',
+      icon: 'fas fa-compress-alt',
+      message: `"${resolvedTitle(parent)}" ve tek alt kalemi "${resolvedTitle(child)}" tek kalem olsun mu?`,
+      description:
+        'Alt kalemin adı, adedi, fiyatı ve ağırlığı üst kaleme taşınır, alt kalem silinir. ' +
+        'Toplam değişmez; onaylı teklif onayını korur. Böylece iş emri gereksiz bir alt iş emri taşımaz.',
+      confirmLabel: 'Birleştir',
+    });
+    if (!ok) return;
+    try {
+      await foldOfferItem(offer.id, parent.id);
+      notify.success('Kalemler birleştirildi');
+    } catch (error) {
+      notify.error(offerErrorMessage(error, 'Birleştirilemedi'));
+    } finally {
+      await invalidate();
+    }
+  };
+
   const rowProps: RowHandlers = {
     editable,
+    canFold: editable && !changed && !saving,
+    fold: (parent, child) => void fold(parent, child),
+    notesFor: (id) => planningNotes.get(id) ?? [],
     focusRef,
     onFocused: () => setFocusRef(null),
     dispatch,
@@ -337,6 +377,11 @@ const nodeKey = (node: KalemNode) => (node.kind === 'existing' ? `e${node.id}` :
 
 interface RowHandlers {
   editable: boolean;
+  /** "Birleştir" only with nothing unsaved: it saves on its own. */
+  canFold: boolean;
+  fold: (parent: OfferItem, child: OfferItem) => void;
+  /** Planning's open comments on a saved kalem. */
+  notesFor: (itemId: number) => ReviewComment[];
   focusRef: string | null;
   onFocused: () => void;
   dispatch: (action: Action) => void;
@@ -406,6 +451,8 @@ function SavedRow({
   const original = originalTitle(item);
   const showOriginal = Boolean(original && title && original.trim() !== title.trim());
   const pending = Object.keys(edit).length > 0;
+  const foldChild = foldCandidate(node);
+  const notes = h.notesFor(item.id);
   const drop = useDrop(
     (pick) => h.addNode(pick, { parentId: item.id }),
     (id) => {
@@ -451,6 +498,30 @@ function SavedRow({
             <span className={css.originalTitle} title={original}>
               {original}
             </span>
+          ) : null}
+          {notes.length ? (
+            <Badge
+              size="sm"
+              color="red"
+              variant="light"
+              title={notes.map((c) => `${c.author_name}: ${c.text}`).join('\n')}
+              leftSection={<FaIcon icon="fas fa-comment" />}
+            >
+              Planlama: {notes.map((c) => c.text).join(' · ')}
+            </Badge>
+          ) : null}
+          {foldChild ? (
+            <Button
+              size="compact-xs"
+              color="yellow"
+              variant="light"
+              leftSection={<FaIcon icon="fas fa-compress-alt" />}
+              title="Tek alt kalemi var: iş emrinde gereksiz bir alt seviye olur. Birleştirmek fiyatı korur."
+              disabled={!h.canFold}
+              onClick={() => h.fold(item, foldChild)}
+            >
+              Birleştir
+            </Button>
           ) : null}
         </div>
         <input

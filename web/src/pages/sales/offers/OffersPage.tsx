@@ -386,12 +386,24 @@ function OffersTable({
       onClick: () => void runAction(row.id, 'mark-lost'),
     },
     {
+      // Asks planning; the job orders are created when planning approves.
       key: 'convert',
       label: 'İş Emrine Dönüştür',
       icon: 'fas fa-exchange-alt',
       color: 'success',
-      hidden: row.status !== 'won',
+      hidden: row.status !== 'won' || Boolean(row.conversion_review),
       onClick: () => openDialog({ kind: 'convert', offerId: row.id }),
+    },
+    {
+      key: 'conversion_review',
+      label:
+        row.conversion_review?.status === 'changes_requested'
+          ? 'Planlama Düzeltme İstedi'
+          : 'Planlama Onayı',
+      icon: 'fas fa-sitemap',
+      color: row.conversion_review?.status === 'changes_requested' ? 'danger' : 'warning',
+      hidden: !row.conversion_review || row.conversion_review.status === 'approved',
+      onClick: () => openOffer(row, 'donusum'),
     },
     {
       key: 'revert_won',

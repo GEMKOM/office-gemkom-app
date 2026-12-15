@@ -9,6 +9,7 @@ import {
   EMPTY_DRAFT,
   flatItemMap,
   flattenStaged,
+  foldCandidate,
   guessItemColumnRoles,
   guessPriceColumnRoles,
   itemSubtotal,
@@ -23,6 +24,7 @@ import {
   wouldCreateCycle,
   workflowRows,
   type ItemsDraft,
+  type KalemNode,
   type StagedItem,
 } from './logic';
 
@@ -289,4 +291,31 @@ it('lists the customer fields a conversion needs', () => {
     'Vergi Dairesi',
   ]);
   expect(missingCustomerFields(null)).toHaveLength(4);
+});
+
+describe('Birleştir (fold a needless parent kalem)', () => {
+  const saved = (item: OfferItem, children: KalemNode[] = []): KalemNode => ({
+    kind: 'existing',
+    id: item.id,
+    item,
+    edit: {},
+    children,
+  });
+  const child: OfferItem = { id: 2, parent: 1, quantity: 2, unit_price: '10800', weight_kg: '795' };
+  const parent: OfferItem = { id: 1, quantity: 1, unit_price: null };
+
+  it('offers a parent without a price and with one child', () => {
+    expect(foldCandidate(saved(parent, [saved(child)]))?.id).toBe(2);
+  });
+
+  it('leaves a priced parent, a mismatched quantity and two children alone', () => {
+    expect(foldCandidate(saved({ ...parent, unit_price: '5' }, [saved(child)]))).toBeNull();
+    expect(foldCandidate(saved({ ...parent, quantity: 3 }, [saved(child)]))).toBeNull();
+    expect(foldCandidate(saved(parent, [saved(child), saved({ ...child, id: 3 })]))).toBeNull();
+  });
+
+  it('waits while either row has unsaved edits', () => {
+    const edited: KalemNode = { ...saved(child), edit: { quantity: 4 } } as KalemNode;
+    expect(foldCandidate(saved(parent, [edited]))).toBeNull();
+  });
 });
