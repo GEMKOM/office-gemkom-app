@@ -110,6 +110,16 @@ export interface LinearCuttingSession {
   planning_request_number?: string | null;
   /** The plan's planning request status ('cancelled': confirm again); missing on older backends. */
   planning_request_status?: string | null;
+  /** Depo onayı: 'pending' after confirm until the warehouse decides; '' before it existed. */
+  warehouse_review?: '' | 'pending' | 'approved' | 'rejected';
+  /** The warehouse's latest decision (a rejection's note sends the plan back to planning). */
+  last_review?: {
+    decision: 'approved' | 'rejected';
+    decision_label: string;
+    note: string;
+    decided_by: string | null;
+    decided_at: string;
+  } | null;
   [key: string]: unknown;
 }
 

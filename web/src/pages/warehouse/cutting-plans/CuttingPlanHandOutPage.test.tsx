@@ -110,6 +110,19 @@ beforeEach(() => {
     const u = new URL(String(url));
     const method = init?.method ?? 'GET';
     if (method === 'GET' && u.pathname === '/linear_cutting/plans/hand-out/') {
+      if (u.searchParams.get('stage') === 'review') {
+        return json({
+          results: [
+            {
+              ...plan('LC-0020', 0),
+              confirmed_by: 'Planlama Ayşe',
+              warehouse_review: 'pending',
+              warehouse_review_label: 'Depo Onayı Bekliyor',
+              reviews: [],
+            },
+          ],
+        });
+      }
       return u.searchParams.get('done')
         ? json({
             results: [
@@ -121,6 +134,9 @@ beforeEach(() => {
             ],
           })
         : json({ results: [plan('LC-0010', 0), plan('LC-0011', 1)] });
+    }
+    if (method === 'POST' && u.pathname === '/linear_cutting/sessions/LC-0020/warehouse-review/') {
+      return json({ ...plan('LC-0020', 0), warehouse_review: 'rejected', reviews: [] });
     }
     if (method === 'POST' && u.pathname === '/linear_cutting/sessions/LC-0010/hand-out/') {
       return json({ ...plan('LC-0010', 0), handed_out_at: '2026-12-10T09:00:00Z' });
@@ -176,27 +192,67 @@ function renderPage() {
   );
 }
 
-it('lists confirmed plans; only a plan whose bars are all here can be handed out', async () => {
+/** Opens a plan's detail from its row. */
+async function openPlan(key: string) {
+  fireEvent.click(await screen.findByText(key));
+  return screen.findByRole('dialog', { name: new RegExp(key) });
+}
+
+it('opens on the plans waiting for the warehouse; a plan is rejected only with a note', async () => {
   renderPage();
-  const ready = (await screen.findByText('LC-0010 · Plan LC-0010')).closest('section, div[class]')!;
-  expect(screen.getByText('LC-0011 · Plan LC-0011')).toBeInTheDocument();
-  const buttons = screen.getAllByRole('button', { name: 'İmalata Ver' });
-  expect(buttons[0]).toBeEnabled();
-  expect(buttons[1]).toBeDisabled();
-  expect(ready).toBeTruthy();
-  // Stock vs bought bars, said plainly; the waiting plan says what it waits for.
-  expect(screen.getAllByText('Hazır: tüm boylar depoda')).toHaveLength(1);
-  expect(screen.getByText('Satın alınan 1 boy bekleniyor')).toBeInTheDocument();
-  expect(screen.getByText('0 geldi · 1 boy Mal Kabul bekleniyor')).toBeInTheDocument();
-  expect(screen.getByText('Sipariş Verildi')).toBeInTheDocument();
-  expect(screen.getAllByText('Depoda, bu plana ayrıldı')).toHaveLength(2);
-  expect(screen.getAllByText(/Hammadde · R-03 · döküm D-77/)).toHaveLength(2);
-  expect(screen.getByRole('link', { name: 'Planlama Talebi GR-0011' })).toHaveAttribute(
+  const row = (await screen.findByText('LC-0020')).closest('tr')!;
+  expect(within(row).getByText('Depo onayı bekliyor')).toBeInTheDocument();
+  expect(within(row).getByText('Planlama Ayşe')).toBeInTheDocument();
+
+  const dialog = await openPlan('LC-0020');
+  // The check list to count the bars by hand, exportable.
+  expect(within(dialog).getByText('Kontrol Listesi')).toBeInTheDocument();
+  expect(within(dialog).getAllByText('Stoktan').length).toBeGreaterThan(0);
+  expect(within(dialog).getByRole('button', { name: /Dışa Aktar/ })).toBeInTheDocument();
+  expect(within(dialog).queryByRole('button', { name: 'İmalata Ver' })).not.toBeInTheDocument();
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Reddet' }));
+  const form = await screen.findByRole('dialog', { name: /Kesim Planını Reddet/ });
+  const send = within(form).getByRole('button', { name: 'Reddet' });
+  expect(send).toBeDisabled();
+  fireEvent.change(within(form).getByRole('textbox', { name: /Neden/ }), {
+    target: { value: 'Dışarıdaki boru bulunamadı.' },
+  });
+  fireEvent.click(send);
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith('LC-0020 reddedildi; plan notla planlamaya döndü.'),
+  );
+  const [, init] = fetchMock.mock.calls.find(([u]) => String(u).includes('/warehouse-review/'))!;
+  const body = init?.body as FormData;
+  expect(body.get('decision')).toBe('rejected');
+  expect(body.get('note')).toBe('Dışarıdaki boru bulunamadı.');
+});
+
+it('lists approved plans; only a plan whose bars are all here can be handed out', async () => {
+  renderPage();
+  await screen.findByText('LC-0020');
+  fireEvent.click(screen.getByText('Çıkış Bekleyen'));
+  const ready = (await screen.findByText('LC-0010')).closest('tr')!;
+  const waiting = screen.getByText('LC-0011').closest('tr')!;
+  expect(within(ready).getByText('Hazır: tüm boylar depoda')).toBeInTheDocument();
+  expect(within(waiting).getByText('Satın alınan 1 boy bekleniyor')).toBeInTheDocument();
+  expect(within(waiting).getByRole('link', { name: 'GR-0011' })).toHaveAttribute(
     'href',
     '/planning/department-requests?tab=planning&pr_request_number=GR-0011&talep=GR-0011',
   );
 
-  fireEvent.click(buttons[0]!);
+  // The waiting plan says what it waits for; it cannot be handed out yet.
+  let dialog = await openPlan('LC-0011');
+  expect(within(dialog).getByText('0 geldi · 1 boy Mal Kabul bekleniyor')).toBeInTheDocument();
+  expect(within(dialog).getByText('Sipariş Verildi')).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'İmalata Ver' })).toBeDisabled();
+  fireEvent.click(within(dialog).getAllByRole('button', { name: 'Kapat' }).at(-1)!);
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  dialog = await openPlan('LC-0010');
+  expect(within(dialog).getByText('Depoda, bu plana ayrıldı')).toBeInTheDocument();
+  expect(within(dialog).getAllByText(/Hammadde · R-03 · döküm D-77/).length).toBeGreaterThan(0);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'İmalata Ver' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Evet, İmalata Ver' }));
   await waitFor(() => expect(notify.success).toHaveBeenCalledWith('LC-0010 imalata verildi.'));
   const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
@@ -207,7 +263,7 @@ it('lists confirmed plans; only a plan whose bars are all here can be handed out
 
 it('shows the plans already handed out', async () => {
   renderPage();
-  await screen.findByText('LC-0010 · Plan LC-0010');
+  await screen.findByText('LC-0020');
   fireEvent.click(screen.getByText('İmalata Verilen'));
   const row = (await screen.findByText('LC-0007')).closest('tr')!;
   expect(within(row).getByText('Depo Ali')).toBeInTheDocument();
@@ -216,7 +272,7 @@ it('shows the plans already handed out', async () => {
 
 it('puts the awaited remnants in their own tab with a bubble, one panel per plan', async () => {
   renderPage();
-  await screen.findByText('LC-0010 · Plan LC-0010');
+  await screen.findByText('LC-0020');
   expect(await screen.findByText('3')).toBeInTheDocument();
   fireEvent.click(screen.getByText('Kesim Artıkları'));
   expect(await screen.findByText('LC-0007 · Plan LC-0007')).toBeInTheDocument();

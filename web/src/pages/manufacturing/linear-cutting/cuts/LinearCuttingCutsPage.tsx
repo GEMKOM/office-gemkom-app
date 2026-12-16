@@ -42,6 +42,7 @@ import {
   MinRemnantSetting,
   PlanConfirmModal,
   PlanStatus,
+  WarehouseRejected,
   StockLotsPanel,
 } from './CuttingPlanControls';
 import { EmptyState, OptimizationResult } from './OptimizationResult';
@@ -84,8 +85,12 @@ function sessionLabel(s: LinearCuttingSession) {
       : s.confirmed_at
         ? s.planning_request_status === 'cancelled'
           ? 'Talep iptal'
-          : 'Onaylı'
-        : 'Taslak'
+          : s.warehouse_review === 'pending'
+            ? 'Depo onayında'
+            : 'Onaylı'
+        : s.warehouse_review === 'rejected'
+          ? 'Depo reddetti'
+          : 'Taslak'
     : s.stock_entry_complete
       ? 'Stok: Tamam'
       : 'Stok: Eksik';
@@ -504,6 +509,8 @@ export function LinearCuttingCutsPage() {
         </Grid>
         {planFlow && session?.confirmed_at ? (
           <PlanStatus session={session} onChanged={reloadSession} />
+        ) : planFlow && session?.warehouse_review === 'rejected' && session.last_review ? (
+          <WarehouseRejected review={session.last_review} />
         ) : confirmed ? (
           <Text c="dimmed" size="sm" mt="xs">
             <FaIcon icon="fas fa-info-circle" style={{ marginRight: 4 }} />
