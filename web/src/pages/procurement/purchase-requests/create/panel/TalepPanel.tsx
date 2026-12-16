@@ -35,6 +35,8 @@ export interface TalepPanelProps {
   onAddSuggested: (suggestion: SupplierSuggestion) => void;
   /** Teklif İste: the RFQ form, addressed to a supplier when one is given. */
   onRequestQuote?: (supplier?: PrSupplier) => void;
+  /** Teklif Yükle: read a supplier's filled RFQ Excel into Teklif Gir. */
+  onImportQuote?: (supplier?: PrSupplier) => void;
   /** Actions on the talep's planning lines (assign, attach to a PR, files). */
   lineActions?: ReactNode;
 }
@@ -229,6 +231,11 @@ export function TalepPanel(props: TalepPanelProps) {
                       Teklif İste
                     </Menu.Item>
                   ) : null}
+                  {props.onImportQuote ? (
+                    <Menu.Item leftSection={<i className="fas fa-file-import" />} onClick={() => props.onImportQuote?.(s)}>
+                      Teklif Yükle (Excel)
+                    </Menu.Item>
+                  ) : null}
                   <Menu.Item leftSection={<i className="fas fa-edit" />} onClick={() => props.onEditSupplier(s)}>
                     Düzenle
                   </Menu.Item>
@@ -239,6 +246,18 @@ export function TalepPanel(props: TalepPanelProps) {
               </Menu>
             </div>
           ))}
+          {state.suppliers.length && props.onImportQuote ? (
+            <Button
+              fullWidth
+              size="xs"
+              variant="subtle"
+              mt={6}
+              leftSection={<FaIcon icon="fas fa-file-import" />}
+              onClick={() => props.onImportQuote?.()}
+            >
+              Doldurulmuş Teklifi Yükle (Excel)
+            </Button>
+          ) : null}
           {state.suppliers.length ? (
             <Button
               fullWidth
