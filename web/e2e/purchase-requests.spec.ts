@@ -273,13 +273,27 @@ test('create: Teklif İste exports the picked lines as the company RFQ, Excel an
   await dialog.getByRole('button', { name: 'Excel İndir' }).click();
   const download = await downloading;
   expect(download.suggestedFilename()).toMatch(/^TI-.+ Acme\.xlsx$/);
-  const book = XLSX.read(await readFile(await download.path()));
-  const rows = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[book.SheetNames[0]!]!, { header: 1 });
-  expect(rows[0]).toEqual(['GEMKOM Makina Sanayi ve Ticaret A.Ş.']);
-  expect(rows).toContainEqual(['Firma', 'Acme']);
-  expect(rows.find((r) => r[1] === 'A1')!.slice(0, 7)).toEqual([1, 'A1', 'e2e Flanş', 'DN100', 6, 'adet', '20.11.2026']);
-  expect(JSON.stringify(rows)).not.toContain('e2e Conta');
-  expect(rows).toContainEqual(['6. Ödeme koşulu: 30 gün.']);
+  // The styled form: sheet RFQ, the item table's header on row 12, each line
+  // keyed by its talep line id in hidden column A, the supplier key in the
+  // very hidden gemkom sheet (what Teklif Yükle reads back).
+  const book = XLSX.read(await readFile(await download.path()), { cellNF: true });
+  const sheet = book.Sheets.RFQ!;
+  const cell = (address: string) => sheet[address]?.v;
+  expect(cell('C1')).toBe('TEKLİF İSTEME FORMU');
+  expect(cell('I1')).toBe('GEMKOM Makina Sanayi ve Ticaret A.Ş.');
+  expect([cell('J5'), cell('L5')]).toEqual(['Firma', 'Acme']);
+  const table = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1, range: 11, raw: false, defval: '' });
+  expect(table[0]!.slice(0, 3)).toEqual(['KEY', 'Sıra', 'Kod']);
+  expect(table[0]!.slice(9, 13)).toEqual(['Birim Fiyat', 'Para Birimi', 'Teslim Süresi (gün)', 'Firma Notu']);
+  expect(table[1]!.slice(0, 7)).toEqual(['i1', '1', 'A1', 'e2e Flanş', 'DN100', '6', 'adet']);
+  // The needed date is a real date cell (Excel shows it dd.mm.yyyy).
+  expect(XLSX.SSF.parse_date_code(cell('H13') as number)).toMatchObject({ y: 2026, m: 11, d: 20 });
+  expect(table[2]![0]).toBe('');
+  const all = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1 });
+  expect(JSON.stringify(all)).not.toContain('e2e Conta');
+  expect(all.flat()).toContain('6. Ödeme koşulu: 30 gün.');
+  const meta = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets.gemkom!, { header: 1 });
+  expect(meta).toContainEqual(['supplierKey', 's1']);
 
   // PDF / Yazdır prints only the form, landscape.
   await dialog.getByRole('button', { name: 'PDF / Yazdır' }).click();
