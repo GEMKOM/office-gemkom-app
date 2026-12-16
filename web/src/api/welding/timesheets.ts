@@ -21,6 +21,7 @@ export interface DailyRow {
 
 /** One rostered welder on GET /welding/timesheets/daily-status/?date=. */
 export interface DailyWelder {
+  employee_id?: number;
   full_name: string;
   team_names?: string[];
   state: DayState;
@@ -53,9 +54,12 @@ export interface ParsedRow {
   cells?: boolean[];
 }
 
-/** GET /welding/timesheets/submissions/{id}/. */
+/**
+ * GET /welding/timesheets/submissions/{id}/. `id` is null on the unsaved
+ * draft of a day nobody entered (GET .../submissions/draft/).
+ */
 export interface Submission {
-  id: number;
+  id: number | null;
   status?: string;
   employee_name?: string;
   date?: string;
@@ -104,6 +108,38 @@ export function submissionQueryOptions(id: number) {
     queryFn: ({ signal }) => apiFetch<Submission>(`${BASE}/submissions/${id}/`, { signal }),
     staleTime: 0,
   });
+}
+
+/** The welder and day an office entry is opened for. */
+export interface DraftTarget {
+  employee: number;
+  date: string;
+}
+
+/**
+ * The editor's rows for a day the welder did not enter. Nothing is stored
+ * until createOfficeSubmission; if the welder entered meanwhile, their
+ * submission comes back instead (with its id).
+ */
+export function officeDraftQueryOptions(target: DraftTarget) {
+  return queryOptions({
+    queryKey: [...timesheetKeys.all, 'draft', target.employee, target.date] as const,
+    queryFn: ({ signal }) =>
+      apiFetch<Submission>(`${BASE}/submissions/draft/`, {
+        params: { employee: target.employee, date: target.date },
+        signal,
+      }),
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+/** The office enters the day itself: worked hours per job, or a day off. */
+export function createOfficeSubmission(
+  target: DraftTarget,
+  entry: { jobs: { job_no: string; cells: boolean[] }[]; blank_day: boolean; note: string },
+): Promise<Submission> {
+  return apiFetch<Submission>(`${BASE}/submissions/draft/`, { method: 'POST', body: { ...target, ...entry } });
 }
 
 export function updateSubmission(id: number, edits: unknown): Promise<Submission> {

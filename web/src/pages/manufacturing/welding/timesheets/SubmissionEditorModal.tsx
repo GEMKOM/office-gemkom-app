@@ -4,10 +4,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useJobOrderOptions } from '@/api/reference/jobOrders';
 import {
   approveSubmission,
+  createOfficeSubmission,
+  officeDraftQueryOptions,
   reopenSubmission,
   sendBackSubmission,
   submissionQueryOptions,
   updateSubmission,
+  type DraftTarget,
   type Submission,
   type TimesheetFlag,
 } from '@/api/welding/timesheets';
@@ -83,14 +86,22 @@ function cellOwner(jobs: EditJob[], idx: number, exceptJob: string): string | nu
 }
 
 export interface SubmissionEditorModalProps {
-  submissionId: number;
+  /** An existing submission to review. */
+  submissionId?: number;
+  /** A day the welder did not enter: the office fills it in (nothing is stored before Kaydet). */
+  draft?: DraftTarget;
   /** Called when the modal closes, whatever happened in it (the page reloads the day). */
   onClose: () => void;
 }
 
 /** Puantaj editor: the day as the welder sees it on the phone (job cards with hour cells). */
-export function SubmissionEditorModal({ submissionId, onClose }: SubmissionEditorModalProps) {
-  const detail = useQuery(submissionQueryOptions(submissionId));
+export function SubmissionEditorModal({ submissionId, draft, onClose }: SubmissionEditorModalProps) {
+  const byId = useQuery({ ...submissionQueryOptions(submissionId ?? 0), enabled: submissionId != null });
+  const byDay = useQuery({
+    ...officeDraftQueryOptions(draft ?? { employee: 0, date: '' }),
+    enabled: submissionId == null && !!draft,
+  });
+  const detail = submissionId != null ? byId : byDay;
 
   useEffect(() => {
     if (detail.isError) {
@@ -109,7 +120,12 @@ export function SubmissionEditorModal({ submissionId, onClose }: SubmissionEdito
       closeOnClickOutside={false}
     >
       {detail.data ? (
-        <Editor key={submissionId} submission={detail.data} onClose={onClose} />
+        <Editor
+          key={submissionId ?? `${draft?.employee}-${draft?.date}`}
+          submission={detail.data}
+          draft={draft}
+          onClose={onClose}
+        />
       ) : (
         <Center py="xl">
           <Loader size="sm" />
@@ -119,8 +135,18 @@ export function SubmissionEditorModal({ submissionId, onClose }: SubmissionEdito
   );
 }
 
-function Editor({ submission, onClose }: { submission: Submission; onClose: () => void }) {
+function Editor({
+  submission,
+  draft,
+  onClose,
+}: {
+  submission: Submission;
+  draft?: DraftTarget;
+  onClose: () => void;
+}) {
   const [edit, setEdit] = useState<EditState>(() => hydrate(submission));
+  // null until the office's own entry of an empty day is first saved.
+  const [savedId, setSavedId] = useState<number | null>(submission.id ?? null);
   const [busy, setBusy] = useState(false);
   const [sendingBack, setSendingBack] = useState(false);
   const [lastAdded, setLastAdded] = useState<string | null>(null);
@@ -196,8 +222,30 @@ function Editor({ submission, onClose }: { submission: Submission; onClose: () =
   const total = edit.blankDay ? 0 : edit.jobs.reduce((sum, j) => sum + sumHours(hoursFor(j.cells, edit.kind)), 0);
   const canSend = edit.blankDay || total > 0;
 
-  /** Saves the draft; returns false when nothing was saved. */
-  const save = async (silent = false): Promise<boolean> => {
+  /** Saves the draft; returns the submission's id, or null when nothing was saved. */
+  const save = async (silent = false): Promise<number | null> => {
+    if (savedId === null) {
+      if (!draft || !canSend) {
+        notify.error('Saat işaretleyin veya günü boş işaretleyin');
+        return null;
+      }
+      try {
+        const created = await createOfficeSubmission(draft, {
+          blank_day: edit.blankDay,
+          note: edit.note,
+          jobs: edit.blankDay
+            ? []
+            : edit.jobs.filter((j) => j.cells.some(Boolean)).map((j) => ({ job_no: j.job_no, cells: j.cells })),
+        });
+        setSavedId(created.id);
+        setEdit((prev) => hydrate(created, prev));
+        if (!silent) notify.success('Kaydedildi');
+        return created.id;
+      } catch (error) {
+        notify.error(error, { fallback: 'Giriş kaydedilemedi' });
+        return null;
+      }
+    }
     const payload = buildSubmissionEdits({
       blankDay: edit.blankDay,
       note: edit.note,
@@ -207,16 +255,16 @@ function Editor({ submission, onClose }: { submission: Submission; onClose: () =
     });
     if (!payload.blank_day && !payload.rows.some((row) => row.cells.some(Boolean))) {
       notify.error('Saat işaretleyin veya günü boş işaretleyin');
-      return false;
+      return null;
     }
     try {
-      const saved = await updateSubmission(submission.id, payload);
+      const saved = await updateSubmission(savedId, payload);
       setEdit((prev) => hydrate(saved, prev));
       if (!silent) notify.success('Kaydedildi');
-      return true;
+      return savedId;
     } catch (error) {
       notify.error(error, { fallback: 'Düzenleme kaydedilemedi' });
-      return false;
+      return null;
     }
   };
 
@@ -231,9 +279,10 @@ function Editor({ submission, onClose }: { submission: Submission; onClose: () =
 
   const approve = () =>
     run(async () => {
-      if (edit.dirty && !(await save(true))) return;
+      const id = edit.dirty || savedId === null ? await save(true) : savedId;
+      if (id === null) return;
       try {
-        const res = await approveSubmission(submission.id);
+        const res = await approveSubmission(id);
         notify.success(res.created_count ? `${res.created_count} zaman kaydı oluşturuldu` : 'Boş gün olarak onaylandı');
         onClose();
       } catch (error) {
@@ -253,9 +302,9 @@ function Editor({ submission, onClose }: { submission: Submission; onClose: () =
           'Bu günün onayı geri alınacak ve oluşturulan zaman kayıtları silinecek. Düzelttikten sonra yeniden onaylamanız gerekir. Devam edilsin mi?',
         confirmLabel: 'Onayı geri al',
       });
-      if (!ok) return;
+      if (!ok || savedId === null) return;
       try {
-        const res = await reopenSubmission(submission.id);
+        const res = await reopenSubmission(savedId);
         setEdit(hydrate(res.submission));
         setApproved(false);
         notify.success('Onay geri alındı; düzeltip yeniden onaylayın');
@@ -433,7 +482,7 @@ function Editor({ submission, onClose }: { submission: Submission; onClose: () =
               {edit.blankDay ? 'Çalışılmadı' : `${fmtHours(total)} saat`}
             </Text>
           </div>
-          {edit.locked ? null : (
+          {edit.locked || savedId === null ? null : (
             <Button
               size="xs"
               variant="outline"
@@ -491,8 +540,9 @@ function Editor({ submission, onClose }: { submission: Submission; onClose: () =
         <SendBackModal
           onCancel={() => setSendingBack(false)}
           onSend={async (reason) => {
+            if (savedId === null) return;
             try {
-              await sendBackSubmission(submission.id, reason);
+              await sendBackSubmission(savedId, reason);
               notify.success('Giriş kaynakçıya geri gönderildi');
               setSendingBack(false);
               onClose();
