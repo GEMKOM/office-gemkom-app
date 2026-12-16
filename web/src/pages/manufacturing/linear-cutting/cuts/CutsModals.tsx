@@ -133,6 +133,11 @@ export function ConfirmResultModal({
     >
       <ModalHeader title="Onay Sonucu" icon="fas fa-check-circle" />
       <ModalBody>
+        <Text size="sm" c="dimmed" mb="sm">
+          <FaIcon icon="fas fa-hourglass-half" style={{ marginRight: 6 }} />
+          Depo, Kesim Planı Çıkışı&apos;nda planın boylarını kontrol edip onaylayınca planlama talebi
+          satın almaya geçer. Depo reddederse plan notuyla size döner.
+        </Text>
         <ModalSection title="Oluşturulan Kayıtlar">
           <Grid gap="md">
             <Grid.Col span={{ base: 12, md: 6 }}>

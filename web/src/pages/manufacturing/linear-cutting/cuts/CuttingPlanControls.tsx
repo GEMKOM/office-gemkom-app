@@ -352,6 +352,29 @@ function RemnantsTable({ remnants }: { remnants: PlanRemnant[] }) {
 }
 
 /** A confirmed plan: bars ready for the warehouse, hand-out, undo confirm. */
+/** The warehouse rejected the confirmed plan: its note, so planning can fix the plan. */
+export function WarehouseRejected({
+  review,
+}: {
+  review: NonNullable<LinearCuttingSession['last_review']>;
+}) {
+  return (
+    <Alert
+      mt="sm"
+      color="red"
+      title="Depo planı reddetti"
+      icon={<FaIcon icon="fas fa-times-circle" />}
+    >
+      <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
+        {review.note || '-'}
+      </Text>
+      <Text size="xs" c="dimmed" mt={4}>
+        {`${review.decided_by || 'Depo'} · ${formatDateTime(review.decided_at)}. Planın onayı geri alındı ve stoktan ayrılan boylar serbest kaldı. Planı düzeltip yeniden onaylayın; depo tekrar kontrol eder.`}
+      </Text>
+    </Alert>
+  );
+}
+
 export function PlanStatus({
   session,
   onChanged,
@@ -423,6 +446,16 @@ export function PlanStatus({
           {cancelled ? (
             <Badge color="red" variant="light" tt="none" leftSection={<FaIcon icon="fas fa-ban" />}>
               Planlama talebi iptal edildi
+            </Badge>
+          ) : session.warehouse_review === 'pending' ? (
+            <Badge
+              color="orange"
+              variant="light"
+              tt="none"
+              leftSection={<FaIcon icon="fas fa-hourglass-half" />}
+              title="Depo planın boylarını kontrol edip onaylayınca talep satın almaya geçer"
+            >
+              Onaylandı · Depo onayı bekliyor
             </Badge>
           ) : (
             <Badge

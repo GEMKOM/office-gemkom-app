@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query';
-import { apiFetch } from '../client';
+import { apiFetch, apiUpload } from '../client';
 
 // Lineer Kesim cutting plans (backend linear_cutting/plans.py): bar requests
 // come from a plan that cuts from real bar stock first; confirm holds the stock
@@ -107,6 +107,27 @@ export interface PlanRow {
   readiness?: PlanReadiness;
   /** A handed-out plan: each bar's remnant and what the warehouse did with it. */
   remnants?: PlanRemnant[];
+  /** Who confirmed the plan (planning). */
+  confirmed_by?: string | null;
+  /** Depo onayı: '' for a plan confirmed before the review existed. */
+  warehouse_review?: PlanReviewState;
+  warehouse_review_label?: string | null;
+  /** The warehouse's decisions on the plan, newest first. */
+  reviews?: PlanReview[];
+}
+
+/** Depo onayı of a confirmed plan (backend LinearCuttingSession.warehouse_review). */
+export type PlanReviewState = '' | 'pending' | 'approved' | 'rejected';
+export type PlanReviewDecision = 'approved' | 'rejected';
+
+export interface PlanReview {
+  id: number;
+  decision: PlanReviewDecision;
+  decision_label: string;
+  note: string;
+  decided_by: string | null;
+  decided_at: string;
+  files: { id: number; name: string; url: string | null }[];
 }
 
 /** Planning's choice for a stock lot: offered as usual, left out, or used first. */
@@ -197,7 +218,7 @@ export interface RemnantList {
 export const cuttingPlanKeys = {
   all: ['cuttingPlans'] as const,
   readiness: (key: string) => ['cuttingPlans', 'readiness', key] as const,
-  queue: (done: boolean) => ['cuttingPlans', 'queue', done] as const,
+  queue: (stage: PlanQueueStage) => ['cuttingPlans', 'queue', stage] as const,
   settings: () => ['cuttingPlans', 'settings'] as const,
   stockLots: (key: string) => ['cuttingPlans', 'stockLots', key] as const,
   remnants: (status: RemnantFilter) => ['cuttingPlans', 'remnants', status] as const,
@@ -265,15 +286,35 @@ export function cuttingPlanReadinessQueryOptions(key: string) {
 }
 
 /** Confirmed plans for the warehouse (done: the ones already handed out). */
-export function cuttingPlanQueueQueryOptions(done: boolean) {
+/** Kesim Planı Çıkışı's lists: waiting for the warehouse's approval, waiting to be handed out, handed out. */
+export type PlanQueueStage = 'review' | 'waiting' | 'done';
+
+export function cuttingPlanQueueQueryOptions(stage: PlanQueueStage) {
   return queryOptions({
-    queryKey: cuttingPlanKeys.queue(done),
+    queryKey: cuttingPlanKeys.queue(stage),
     queryFn: ({ signal }) =>
       apiFetch<{ results: PlanRow[] }>('/linear_cutting/plans/hand-out/', {
-        params: done ? { done: 'true' } : {},
+        params: stage === 'done' ? { done: 'true' } : stage === 'review' ? { stage: 'review' } : {},
         signal,
       }),
   });
+}
+
+/**
+ * Depo onayı: approve the plan (its request goes to procurement) or reject it
+ * (back to planning; the note is required). Files go with the decision.
+ */
+export function reviewCuttingPlan(
+  key: string,
+  decision: PlanReviewDecision,
+  note: string,
+  files: readonly File[] = [],
+) {
+  const form = new FormData();
+  form.append('decision', decision);
+  form.append('note', note);
+  for (const file of files) form.append('files', file);
+  return apiUpload<PlanRow>(`${sessionPath(key)}warehouse-review/`, form);
 }
 
 export function handOutCuttingPlan(key: string) {

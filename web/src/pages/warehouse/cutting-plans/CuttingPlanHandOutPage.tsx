@@ -19,311 +19,194 @@ import {
   cuttingPlanKeys,
   cuttingPlanQueueQueryOptions,
   cuttingRemnantsQueryOptions,
-  handOutCuttingPlan,
   planningRequestHref,
   receiveAllRemnants,
   receiveRemnant,
   REMNANT_STATUS,
   remnantNotComing,
-  type PlanReadinessItem,
   type PlanRemnant,
   type PlanRow,
 } from '@/api/manufacturing/cuttingPlans';
 import { locationOptionsQueryOptions, pickableLocations } from '@/api/warehouse/locations';
 import { formatDateTime } from '@/lib/format';
 import {
-  confirm,
   CountBadge,
+  DataTable,
   FaIcon,
   FormModal,
   ModalSection,
   notify,
   PageHeader,
   Panel,
+  type DataTableColumn,
 } from '@/ui';
+import { barsText, mmText } from './planCells';
+import { PlanDetailModal, planState, type PlanStage } from './PlanDetailModal';
 
-// Depo → Kesim Planı Çıkışı (backend linear_cutting/plans.py hand_out): the
-// warehouse hands a Lineer Kesim cutting plan's bars to the workshop. At that
+// Depo → Kesim Planı Çıkışı (backend linear_cutting/plans.py review,
+// hand_out): the warehouse first checks a plan planning confirmed (Depo onayı:
+// approve, and its request goes to procurement; reject, and it goes back to
+// planning with the note), then hands a Lineer Kesim cutting plan's bars to the workshop. At that
 // moment the plan counts as cut: the bars leave stock and each job is charged
 // its cut length and share of the loss. Each bar's usable remnant is awaited:
 // the warehouse receives it into Hammadde (Kesim Artıkları), or marks it not
 // coming, which makes it loss shared by the jobs on the bar.
 
-/** "1.250 mm". */
-function mmText(value: number | null | undefined) {
-  return value != null ? `${value.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} mm` : '-';
-}
-
-/** "2 boy". */
-function barsText(n: number) {
-  return `${n} boy`;
-}
-
-const PURCHASE_COLOR: Record<string, string> = {
-  to_buy: 'gray',
-  question: 'orange',
-  in_pr: 'blue',
-  ordered: 'indigo',
-  partially_received: 'yellow',
-  received: 'teal',
-  cancelled: 'red',
+const STAGE_EMPTY: Record<PlanStage, string> = {
+  review: 'Depo onayı bekleyen kesim planı yok.',
+  waiting: 'İmalata verilecek onaylı kesim planı yok.',
+  done: 'Henüz imalata verilen kesim planı yok.',
 };
 
-/** Bars cut from stock: held for the plan at confirm. */
-function StockCell({ item }: { item: PlanReadinessItem }) {
-  const total = item.from_stock ?? 0;
-  if (!total) return <Text c="dimmed">-</Text>;
-  const gone = total - (item.from_stock_ready ?? 0);
+function StateCell({ row, stage }: { row: PlanRow; stage: PlanStage }) {
+  const st = planState(row);
+  if (stage === 'done') {
+    return (
+      <Badge color="teal" variant="light" tt="none">
+        İmalata verildi
+      </Badge>
+    );
+  }
   return (
-    <Stack gap={2}>
-      <Text size="sm" fw={600}>
-        {barsText(total)}
-      </Text>
-      {gone > 0 ? (
-        <Text size="xs" c="red">
-          {gone} boy stokta bulunamadı
-        </Text>
-      ) : (
-        <Text size="xs" c="teal">
-          Depoda, bu plana ayrıldı
-        </Text>
-      )}
-    </Stack>
-  );
-}
-
-/** New bars bought through the plan's planning request. */
-function PurchaseCell({ item }: { item: PlanReadinessItem }) {
-  const total = item.to_buy ?? 0;
-  if (!total) return <Text c="dimmed">-</Text>;
-  const received = item.to_buy_received ?? 0;
-  const waiting = total - received;
-  return (
-    <Stack gap={4}>
-      <Text size="sm" fw={600}>
-        {barsText(total)}
-      </Text>
-      <Text size="xs" c={waiting ? 'orange' : 'teal'}>
-        {waiting
-          ? `${received} geldi · ${waiting} boy Mal Kabul bekleniyor`
-          : 'Hepsi geldi, bu plana ayrıldı'}
-      </Text>
-      {item.purchase?.length ? (
-        <Group gap={4}>
-          {item.purchase.map((p) => (
-            <Badge
-              key={p.status}
-              size="xs"
-              variant="light"
-              color={PURCHASE_COLOR[p.status] ?? 'gray'}
-              tt="none"
-            >
-              {p.label}
-              {item.purchase!.length > 1 ? ` · ${p.bars}` : ''}
-            </Badge>
-          ))}
-        </Group>
+    <Group gap={4}>
+      {stage === 'review' ? (
+        <Badge color="orange" variant="light" tt="none">
+          Depo onayı bekliyor
+        </Badge>
+      ) : st.ready ? (
+        <Badge color="teal" variant="light" tt="none">
+          Hazır: tüm boylar depoda
+        </Badge>
       ) : null}
-    </Stack>
+      {st.missingStock > 0 ? (
+        <Badge color="red" variant="light" tt="none">
+          {st.missingStock} stok boyu bulunamadı
+        </Badge>
+      ) : null}
+      {stage === 'waiting' && st.waitingBought > 0 ? (
+        <Badge color="orange" variant="light" tt="none">
+          Satın alınan {st.waitingBought} boy bekleniyor
+        </Badge>
+      ) : null}
+    </Group>
   );
 }
 
-/** Where the warehouse picks the bars it holds for the plan. */
-function LotsCell({ item }: { item: PlanReadinessItem }) {
-  const lots = item.lots ?? [];
-  if (!lots.length) return <Text c="dimmed">-</Text>;
-  return (
-    <Stack gap={2}>
-      {lots.map((l) => (
-        <Text key={`${l.piece_id}-${l.source}`} size="xs">
-          {l.count} × {mmText(l.length_mm)} · {l.warehouse}
-          {l.location ? ` · ${l.location}` : ' · konumsuz'}
-          {l.heat_number ? ` · döküm ${l.heat_number}` : ''}
-          <Text span size="xs" c="dimmed">
-            {l.source === 'bought' ? ' (satın alındı)' : ' (stoktan)'}
+function planColumns(stage: PlanStage): DataTableColumn<PlanRow>[] {
+  return [
+    {
+      key: 'key',
+      header: 'Plan',
+      sortable: true,
+      render: (r) => (
+        <div>
+          <Text size="sm" fw={600}>
+            {r.key}
           </Text>
-        </Text>
-      ))}
-    </Stack>
-  );
-}
-
-function PlanCard({ row, onDone }: { row: PlanRow; onDone: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const readiness = row.readiness;
-  const items = readiness?.items ?? [];
-  const waitingBought = items.reduce((n, i) => n + (i.to_buy ?? 0) - (i.to_buy_received ?? 0), 0);
-  const missingStock = items.reduce(
-    (n, i) => n + (i.from_stock ?? 0) - (i.from_stock_ready ?? 0),
-    0,
-  );
-  const anyBought = items.some((i) => (i.to_buy ?? 0) > 0);
-  const handOut = async () => {
-    const ok = await confirm({
-      title: 'Kesim Planını İmalata Ver',
-      message:
-        `${row.key} planının ${readiness?.bars ?? ''} boyu stoktan düşülecek; kullanılabilir artıklar ` +
-        'Kesim Artıkları sekmesinde teslim alınmayı bekleyecek. Bu işlem geri alınamaz.',
-      confirmLabel: 'Evet, İmalata Ver',
-    });
-    if (!ok) return;
-    setBusy(true);
-    try {
-      await handOutCuttingPlan(row.key);
-      notify.success(`${row.key} imalata verildi.`);
-      onDone();
-    } catch (e) {
-      notify.error(e, { fallback: 'Çıkış yapılamadı.' });
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Panel
-      title={`${row.key} · ${row.title}`}
-      icon="fas fa-ruler-horizontal"
-      actions={
-        <Button
-          size="xs"
-          color="green"
-          leftSection={<FaIcon icon="fas fa-dolly" />}
-          disabled={!readiness?.ready}
-          loading={busy}
-          onClick={() => void handOut()}
-        >
-          İmalata Ver
-        </Button>
-      }
-    >
-      <Group gap="xs" mb="xs">
-        {row.jobs.map((job) => (
-          <Badge key={job} variant="light" tt="none">
-            {job}
-          </Badge>
-        ))}
-        {row.planning_request_number ? (
+          <Text size="xs" c="dimmed">
+            {r.title}
+          </Text>
+        </div>
+      ),
+      exportValue: (r) => `${r.key} ${r.title}`,
+    },
+    { key: 'jobs', header: 'İşler', render: (r) => r.jobs.join(', ') || '-', exportValue: (r) => r.jobs.join(', ') },
+    {
+      key: 'planning_request_number',
+      header: 'Planlama Talebi',
+      sortable: true,
+      render: (r) =>
+        r.planning_request_number ? (
           <Anchor
-            href={planningRequestHref(row.planning_request_number)}
+            href={planningRequestHref(r.planning_request_number)}
             target="_blank"
             rel="noopener noreferrer"
             size="sm"
+            onClick={(e) => e.stopPropagation()}
           >
-            Planlama Talebi {row.planning_request_number}
+            {r.planning_request_number}
           </Anchor>
         ) : (
-          <Badge variant="outline" color="gray" tt="none">
-            Satın alma yok, hepsi stoktan
-          </Badge>
-        )}
-        {readiness?.ready ? (
-          <Badge color="teal" variant="light" tt="none">
-            Hazır: tüm boylar depoda
-          </Badge>
-        ) : null}
-        {missingStock > 0 ? (
-          <Badge color="red" variant="light" tt="none">
-            {missingStock} stok boyu bulunamadı
-          </Badge>
-        ) : null}
-        {waitingBought > 0 ? (
-          <Badge color="orange" variant="light" tt="none">
-            Satın alınan {waitingBought} boy bekleniyor
-          </Badge>
-        ) : null}
-      </Group>
-      {!readiness?.ready && waitingBought > 0 ? (
-        <Text size="xs" c="dimmed" mb="xs">
-          Satın alınan boylar Mal Kabul&apos;de teslim alınınca bu plana ayrılır; hepsi gelince
-          İmalata Ver açılır.
-        </Text>
-      ) : null}
-      {missingStock > 0 ? (
-        <Text size="xs" c="red" mb="xs">
-          Planın kullandığı stok boyu artık depoda değil. Planlama onayı geri alıp planı yeniden
-          optimize etmeli.
-        </Text>
-      ) : null}
-      {readiness ? (
-        <Table withTableBorder fz="sm">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Malzeme</Table.Th>
-              <Table.Th>Boy</Table.Th>
-              <Table.Th ta="right">Toplam</Table.Th>
-              <Table.Th>Stoktan</Table.Th>
-              {anyBought ? <Table.Th>Satın alınacak</Table.Th> : null}
-              <Table.Th>Depodan alınacak yer</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {items.map((i) => (
-              <Table.Tr key={`${i.item_id}-${i.length_mm}`}>
-                <Table.Td>
-                  <Text size="sm" fw={600}>
-                    {i.item_code}
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    {i.item_name}
-                  </Text>
-                </Table.Td>
-                <Table.Td>{i.length_label}</Table.Td>
-                <Table.Td ta="right" fw={600}>
-                  {barsText(i.needed)}
-                </Table.Td>
-                <Table.Td>
-                  <StockCell item={i} />
-                </Table.Td>
-                {anyBought ? (
-                  <Table.Td>
-                    <PurchaseCell item={i} />
-                  </Table.Td>
-                ) : null}
-                <Table.Td>
-                  <LotsCell item={i} />
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      ) : null}
-    </Panel>
-  );
+          <Text size="xs" c="dimmed">
+            Hepsi stoktan
+          </Text>
+        ),
+    },
+    {
+      key: 'from_stock',
+      header: 'Stoktan',
+      render: (r) => barsText(planState(r).fromStock),
+      exportValue: (r) => planState(r).fromStock,
+      hidden: stage === 'done',
+    },
+    {
+      key: 'to_buy',
+      header: 'Satın alınacak',
+      render: (r) => barsText(planState(r).toBuy),
+      exportValue: (r) => planState(r).toBuy,
+      hidden: stage === 'done',
+    },
+    {
+      key: 'state',
+      header: 'Durum',
+      render: (r) => <StateCell row={r} stage={stage} />,
+      exportable: false,
+    },
+    { key: 'confirmed_by', header: 'Planlayan', render: (r) => r.confirmed_by || '-', hidden: stage === 'done' },
+    {
+      key: 'confirmed_at',
+      header: 'Plan onayı',
+      sortable: true,
+      render: (r) => (r.confirmed_at ? formatDateTime(r.confirmed_at) : '-'),
+      hidden: stage === 'done',
+    },
+    {
+      key: 'handed_out_at',
+      header: 'Çıkış',
+      sortable: true,
+      render: (r) => (r.handed_out_at ? formatDateTime(r.handed_out_at) : '-'),
+      hidden: stage !== 'done',
+    },
+    { key: 'handed_out_by', header: 'Veren', render: (r) => r.handed_out_by || '-', hidden: stage !== 'done' },
+  ];
 }
 
-function DoneTable({ rows }: { rows: PlanRow[] }) {
-  if (!rows.length) return <Text c="dimmed">Henüz imalata verilen kesim planı yok.</Text>;
+function PlansTable({ stage, rows, loading }: { stage: PlanStage; rows: PlanRow[]; loading: boolean }) {
+  const queryClient = useQueryClient();
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const columns = useMemo(() => planColumns(stage), [stage]);
+  const open = rows.find((r) => r.key === openKey) ?? null;
   return (
-    <Panel title="İmalata Verilen Kesim Planları" icon="fas fa-check-double">
-      <Table striped withTableBorder fz="sm">
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Plan</Table.Th>
-            <Table.Th>İşler</Table.Th>
-            <Table.Th>Planlama Talebi</Table.Th>
-            <Table.Th>Çıkış</Table.Th>
-            <Table.Th>Veren</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {rows.map((r) => (
-            <Table.Tr key={r.key}>
-              <Table.Td>
-                <Text size="sm" fw={600}>
-                  {r.key}
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {r.title}
-                </Text>
-              </Table.Td>
-              <Table.Td>{r.jobs.join(', ') || '-'}</Table.Td>
-              <Table.Td>{r.planning_request_number || '-'}</Table.Td>
-              <Table.Td>{r.handed_out_at ? formatDateTime(r.handed_out_at) : '-'}</Table.Td>
-              <Table.Td>{r.handed_out_by || '-'}</Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
-    </Panel>
+    <>
+      <DataTable
+        columnsKey={`warehouse-cutting-plans-${stage}`}
+        title={
+          stage === 'review'
+            ? 'Depo Onayı Bekleyen Kesim Planları'
+            : stage === 'waiting'
+              ? 'Çıkış Bekleyen Kesim Planları'
+              : 'İmalata Verilen Kesim Planları'
+        }
+        icon="fas fa-ruler-horizontal"
+        data={rows}
+        columns={columns}
+        getRowId={(r) => r.key}
+        loading={loading}
+        onRowClick={(r) => setOpenKey(r.key)}
+        exportable={{ fileName: `kesim_planlari_${stage}` }}
+        striped
+        sortable
+        emptyMessage={STAGE_EMPTY[stage]}
+      />
+      {open ? (
+        <PlanDetailModal
+          row={open}
+          stage={stage}
+          onClose={() => setOpenKey(null)}
+          onChanged={() => void queryClient.invalidateQueries({ queryKey: cuttingPlanKeys.all })}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -756,24 +639,27 @@ function useAwaitedRemnants() {
   return useQuery(cuttingRemnantsQueryOptions('awaited'));
 }
 
-type Tab = 'waiting' | 'done' | 'remnants';
+type Tab = PlanStage | 'remnants';
 
 export function CuttingPlanHandOutPage() {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<Tab>('waiting');
-  const waiting = useQuery({ ...cuttingPlanQueueQueryOptions(false), enabled: tab === 'waiting' });
-  const done = useQuery({ ...cuttingPlanQueueQueryOptions(true), enabled: tab === 'done' });
+  const [tab, setTab] = useState<Tab>('review');
+  // The review list is always loaded: its count is the tab's bubble.
+  const review = useQuery(cuttingPlanQueueQueryOptions('review'));
+  const waiting = useQuery({ ...cuttingPlanQueueQueryOptions('waiting'), enabled: tab === 'waiting' });
+  const done = useQuery({ ...cuttingPlanQueueQueryOptions('done'), enabled: tab === 'done' });
   // Always loaded: its awaited_count is the tab's bubble.
   const remnants = useAwaitedRemnants();
   const refresh = () => void queryClient.invalidateQueries({ queryKey: cuttingPlanKeys.all });
-  const list = tab === 'waiting' ? waiting : tab === 'done' ? done : remnants;
-  const rows = tab === 'remnants' ? [] : ((tab === 'waiting' ? waiting : done).data?.results ?? []);
+  const plans = tab === 'review' ? review : tab === 'waiting' ? waiting : tab === 'done' ? done : null;
+  const list = plans ?? remnants;
+  const rows = plans?.data?.results ?? [];
 
   return (
     <>
       <PageHeader
         title="Kesim Planı Çıkışı"
-        subtitle="Lineer Kesim planlarının boylarını imalata verin. Verildiği anda plan kesilmiş sayılır: boylar stoktan düşer; kullanılabilir artıklar Kesim Artıkları sekmesinde teslim alınınca Hammadde'ye girer."
+        subtitle="Planlamanın onayladığı Lineer Kesim planlarının boylarını kontrol edip onaylayın; onaylanan planın talebi satın almaya geçer. Boylar gelince imalata verin: plan kesilmiş sayılır, kullanılabilir artıklar Kesim Artıkları sekmesinde teslim alınınca Hammadde'ye girer."
         icon="ruler-horizontal"
         backTo="/warehouse"
       />
@@ -783,6 +669,15 @@ export function CuttingPlanHandOutPage() {
             value={tab}
             onChange={(v) => setTab(v as Tab)}
             data={[
+              {
+                value: 'review',
+                label: (
+                  <Group gap={6} wrap="nowrap" justify="center">
+                    <span>Onay Bekleyen</span>
+                    <CountBadge count={review.data?.results.length} label="plan depo onayı bekliyor" />
+                  </Group>
+                ),
+              },
               { value: 'waiting', label: 'Çıkış Bekleyen' },
               { value: 'done', label: 'İmalata Verilen' },
               {
@@ -811,18 +706,10 @@ export function CuttingPlanHandOutPage() {
         </Group>
         {tab === 'remnants' ? (
           <RemnantsTab awaited={remnants} />
-        ) : list.isPending ? (
-          <Group justify="center" p="xl">
-            <Loader />
-          </Group>
         ) : list.isError ? (
           <Alert color="red">Kesim planları yüklenemedi.</Alert>
-        ) : tab === 'done' ? (
-          <DoneTable rows={rows} />
-        ) : rows.length ? (
-          rows.map((row) => <PlanCard key={row.key} row={row} onDone={refresh} />)
         ) : (
-          <Text c="dimmed">İmalata verilecek onaylı kesim planı yok.</Text>
+          <PlansTable stage={tab} rows={rows} loading={list.isPending || list.isFetching} />
         )}
       </Stack>
     </>
