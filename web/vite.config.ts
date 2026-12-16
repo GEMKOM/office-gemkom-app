@@ -62,6 +62,9 @@ export default defineConfig(({ command }) => ({
               test: (id: string) =>
                 /node_modules[\\/]@mantine[\\/]/.test(id) && !CHART_PACKAGES.test(id),
             },
+            // The styled Excel writer (the RFQ form) is big and only loaded
+            // on export: kept out of the vendor chunk every page loads.
+            { name: 'exceljs', test: /node_modules[\\/]exceljs[\\/]/ },
             {
               name: 'vendor',
               test: (id: string) => /node_modules[\\/]/.test(id) && !CHART_PACKAGES.test(id),

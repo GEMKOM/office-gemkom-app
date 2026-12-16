@@ -2,7 +2,7 @@ import type { PurchaseRequestDetail } from '@/api/procurement/purchaseRequests';
 import { sizePartsText } from '@/lib/sizeParts';
 import { isoDate } from '@/lib/workdays';
 import { pieceShareText, type PrItem, type PrState } from '../../create/model';
-import { RFQ_COMPANY, RFQ_TEXT, type RfqLang } from './rfqTemplate';
+import type { RfqLang } from './rfqTemplate';
 
 // A supplier RFQ (Teklif İsteme Formu) made from a talep or a purchase
 // request. Everything the buyer edits in the dialog lives here, apart from
@@ -58,6 +58,8 @@ export interface RfqDoc {
   requestNumber: string;
   buyer: { name: string; email: string; phone: string };
   supplier: RfqParty;
+  /** The supplier's key in the source (Talep Oluştur's supplier id), for reading answers back. */
+  supplierKey?: string;
   notes: string;
   terms: string;
   /** Only the lines that go out. */
@@ -206,116 +208,4 @@ export function rfqFileName(doc: Pick<RfqDoc, 'number' | 'supplier'>): string {
     .replace(/[\\/:*?"<>|]/g, '-')
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-type Cell = string | number;
-
-export interface RfqSheet {
-  rows: Cell[][];
-  /** Row index of the item table header. */
-  tableHeaderRow: number;
-  columns: number;
-}
-
-/** The form as sheet rows: company block, RFQ details, supplier, items, notes, terms. */
-export function rfqSheet(doc: RfqDoc): RfqSheet {
-  const t = RFQ_TEXT[doc.lang];
-  const upper = (text: string) => text.toLocaleUpperCase(doc.lang === 'en' ? 'en' : 'tr');
-  const rows: Cell[][] = [
-    [RFQ_COMPANY.legalName],
-    [RFQ_COMPANY.addressLines.join(' ')],
-    [`${RFQ_COMPANY.web} · ${RFQ_COMPANY.email}`],
-    [],
-    [upper(t.title)],
-    [t.intro],
-    [],
-    [t.number, doc.number],
-    [t.date, rfqDate(doc.date)],
-    [t.responseDue, rfqDate(doc.responseDue)],
-    [t.neededDate, rfqDate(doc.neededDate)],
-  ];
-  if (doc.requestNumber) rows.push([t.requestNumber, doc.requestNumber]);
-  rows.push(
-    [t.buyer, doc.buyer.name],
-    [t.email, doc.buyer.email],
-    [t.phone, doc.buyer.phone],
-    [],
-    [t.supplier, doc.supplier.name],
-    [t.contact, doc.supplier.contact],
-    [t.phone, doc.supplier.phone],
-    [t.email, doc.supplier.email],
-    [],
-  );
-  const header = [
-    t.no,
-    t.code,
-    t.name,
-    t.specs,
-    t.quantity,
-    t.unit,
-    t.lineNeeded,
-    t.note,
-    t.unitPrice,
-    t.currency,
-    t.deliveryDays,
-    t.supplierNote,
-  ];
-  // The empty columns are marked over their header: the community build of
-  // SheetJS cannot colour them.
-  rows.push(['', '', '', '', '', '', '', '', t.supplierFills]);
-  const tableHeaderRow = rows.length;
-  rows.push(header);
-  doc.lines.forEach((line, i) => {
-    rows.push([
-      i + 1,
-      line.code,
-      line.name,
-      line.specs,
-      line.quantity,
-      line.unit,
-      rfqDate(line.neededDate),
-      line.note,
-      '',
-      '',
-      '',
-      '',
-    ]);
-  });
-  rows.push([]);
-  if (doc.notes.trim()) rows.push([upper(t.notesSection)], [doc.notes.trim()], []);
-  const terms = rfqTermsList(doc.terms);
-  if (terms.length) {
-    rows.push([upper(t.termsSection)]);
-    terms.forEach((term, i) => rows.push([`${i + 1}. ${term}`]));
-    rows.push([]);
-  }
-  rows.push([t.stamp]);
-  return { rows, tableHeaderRow, columns: header.length };
-}
-
-const COLUMN_WIDTHS = [6, 16, 34, 40, 10, 8, 14, 24, 14, 12, 16, 28];
-
-export async function exportRfqExcel(doc: RfqDoc): Promise<void> {
-  const sheet = rfqSheet(doc);
-  // SheetJS stays out of the page bundle until the first export.
-  const XLSX = await import('xlsx');
-  const ws = XLSX.utils.aoa_to_sheet(sheet.rows);
-  ws['!cols'] = COLUMN_WIDTHS.map((wch) => ({ wch }));
-  const last = sheet.columns - 1;
-  const merges: { s: { r: number; c: number }; e: { r: number; c: number } }[] = [];
-  sheet.rows.forEach((row, r) => {
-    const single = row.length === 1;
-    const pair = row.length === 2 && r < sheet.tableHeaderRow - 1;
-    if (single) merges.push({ s: { r, c: 0 }, e: { r, c: last } });
-    else if (pair) merges.push({ s: { r, c: 1 }, e: { r, c: 4 } });
-  });
-  // "To be filled in by the supplier" spans the four empty columns.
-  merges.push({
-    s: { r: sheet.tableHeaderRow - 1, c: 8 },
-    e: { r: sheet.tableHeaderRow - 1, c: last },
-  });
-  ws['!merges'] = merges;
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, doc.lang === 'en' ? 'RFQ' : 'Teklif İsteme');
-  XLSX.writeFile(wb, `${rfqFileName(doc)}.xlsx`);
 }

@@ -6,13 +6,12 @@ import {
   rfqLinesFromTalep,
   rfqNumber,
   rfqProblems,
-  rfqSheet,
   rfqSourceFromRequest,
   rfqSourceFromTalep,
   type RfqDoc,
   type RfqLine,
 } from './rfq';
-import { defaultRfqTerms, RFQ_COMPANY } from './rfqTemplate';
+import { defaultRfqTerms } from './rfqTemplate';
 
 const item = (over: Partial<PrItem>): PrItem => ({
   id: 'i1',
@@ -200,89 +199,5 @@ describe('rfq terms', () => {
     expect(defaultRfqTerms('tr')).toContain('Ödeme koşulunuzu teklifinizde belirtiniz.');
     expect(defaultRfqTerms('en', 'Net 60')).toContain('Payment terms: Net 60.');
     expect(defaultRfqTerms('en').split('\n')).toHaveLength(6);
-  });
-});
-
-describe('rfq sheet', () => {
-  it('lays out company, details, supplier, items with empty supplier columns, then terms', () => {
-    const sheet = rfqSheet(
-      doc({
-        notes: 'Çizim ektedir.',
-        terms: 'Birinci şart\n\n  İkinci şart ',
-        lines: [
-          line(),
-          line({ key: 'l2', code: 'A2', name: 'Conta', quantity: 2.5, neededDate: '' }),
-        ],
-      }),
-    );
-    const { rows, tableHeaderRow } = sheet;
-    expect(rows[0]).toEqual([RFQ_COMPANY.legalName]);
-    expect(rows[4]).toEqual(['TEKLİF İSTEME FORMU']);
-    expect(rows).toContainEqual(['Teklif İsteme No', 'TI-PR-2026-0412-261210']);
-    expect(rows).toContainEqual(['Son Teklif Tarihi', '17.12.2026']);
-    expect(rows).toContainEqual(['Talep No', 'PR-2026-0412']);
-    expect(rows).toContainEqual(['Firma', 'Acme']);
-    expect(rows[tableHeaderRow - 1]![8]).toBe('Firma tarafından doldurulacaktır');
-    expect(rows[tableHeaderRow]).toEqual([
-      'Sıra',
-      'Kod',
-      'Malzeme',
-      'Teknik Özellik / Ölçü',
-      'Miktar',
-      'Birim',
-      'İstenen Teslim',
-      'Not',
-      'Birim Fiyat',
-      'Para Birimi',
-      'Teslim Süresi (gün)',
-      'Firma Notu',
-    ]);
-    expect(rows[tableHeaderRow + 1]).toEqual([
-      1,
-      'A1',
-      'Flanş',
-      'DN100 PN16',
-      4,
-      'adet',
-      '15.01.2027',
-      '',
-      '',
-      '',
-      '',
-      '',
-    ]);
-    expect(rows[tableHeaderRow + 2]).toEqual([
-      2,
-      'A2',
-      'Conta',
-      'DN100 PN16',
-      2.5,
-      'adet',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-    ]);
-    expect(rows).toContainEqual(['NOTLAR']);
-    expect(rows).toContainEqual(['Çizim ektedir.']);
-    expect(rows).toContainEqual(['1. Birinci şart']);
-    expect(rows).toContainEqual(['2. İkinci şart']);
-    expect(rows.at(-1)).toEqual(['Firma Kaşe / İmza']);
-  });
-
-  it('speaks English and drops the request row and empty notes when there are none', () => {
-    const { rows, tableHeaderRow } = rfqSheet(doc({ lang: 'en', requestNumber: '', terms: '' }));
-    expect(rows[4]).toEqual(['REQUEST FOR QUOTATION']);
-    expect(rows).toContainEqual(['RFQ No', 'TI-PR-2026-0412-261210']);
-    expect(rows.some((r) => r[0] === 'Request No')).toBe(false);
-    expect(rows.some((r) => r[0] === 'NOTES' || r[0] === 'TERMS')).toBe(false);
-    expect(rows[tableHeaderRow]!.slice(8)).toEqual([
-      'Unit Price',
-      'Currency',
-      'Lead Time (days)',
-      'Supplier Note',
-    ]);
   });
 });
