@@ -32,7 +32,6 @@ import {
   usePaperPrint,
 } from '@/ui';
 import {
-  exportRfqExcel,
   rfqFileName,
   rfqNumber,
   rfqProblems,
@@ -42,6 +41,7 @@ import {
   type RfqSource,
   type RfqSupplierOption,
 } from './rfq';
+import { exportRfqExcel } from './rfqExcel';
 import classes from './Rfq.module.css';
 import { RfqDocument, RfqPrintPage } from './RfqDocument';
 import { defaultRfqTerms, type RfqLang } from './rfqTemplate';
@@ -92,7 +92,9 @@ function fillFrom(
 ): RfqParty {
   return {
     name: touched.has('name') ? party.name : party.name || supplier.name || '',
-    contact: touched.has('contact') ? party.contact : party.contact || supplier.contact_person || '',
+    contact: touched.has('contact')
+      ? party.contact
+      : party.contact || supplier.contact_person || '',
     phone: touched.has('phone') ? party.phone : party.phone || supplier.phone || '',
     email: touched.has('email') ? party.email : party.email || supplier.email || '',
   };
@@ -168,6 +170,7 @@ export function RfqDialog({ source, initialSupplierKey, onClose }: RfqDialogProp
     requestNumber: source.requestNumber ?? '',
     buyer,
     supplier: party,
+    supplierKey: option?.key,
     notes,
     terms,
     lines: lines

@@ -3,7 +3,8 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
 import { json, page } from '../../testUtils';
-import { exportRfqExcel, type RfqDoc, type RfqSource } from './rfq';
+import type { RfqDoc, RfqSource } from './rfq';
+import { exportRfqExcel } from './rfqExcel';
 import { RfqDialog } from './RfqDialog';
 
 vi.mock('@/auth/authService', () => ({
@@ -12,8 +13,8 @@ vi.mock('@/auth/authService', () => ({
   isSuperuser: vi.fn(() => false),
 }));
 vi.mock('@/lib/backend', () => ({ backendBase: 'https://api.test' }));
-vi.mock('./rfq', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./rfq')>()),
+vi.mock('./rfqExcel', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./rfqExcel')>()),
   exportRfqExcel: vi.fn(async () => {}),
 }));
 
