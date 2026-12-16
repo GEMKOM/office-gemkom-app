@@ -510,6 +510,53 @@ export interface OfferRow {
   unitPrice: string | number;
   deliveryDays: string | number;
   notes: string;
+  /**
+   * A bar row's price for one piece (boy), as typed in Teklif Gir. Entry only: it sets
+   * unitPrice (per metre, what is saved) and is never stored itself.
+   */
+  piecePrice?: string;
+}
+
+// Bar lines are priced per metre (the stored unit price), but suppliers often quote per
+// boy (user, 2026-12-16). Teklif Gir takes either and converts with the row's own piece
+// length, so rows of different lengths each convert by theirs.
+
+/** One piece of a bar row in its card's unit ("6 m" = 6) and its size; null for other rows. */
+export interface BarPiece {
+  /** One piece in the row's unit (metres for a metre card). */
+  one: number;
+  /** "6 m" */
+  size: string;
+  unit: string;
+}
+
+/**
+ * A row priced per boy too: a sized bar row (its size is a length, not a plate's W×L)
+ * whose unit isn't pieces. Rows without a known piece length (typed by hand) get none:
+ * there is nothing to convert with.
+ */
+export function barPiece(item: Pick<PrItem, 'size_text' | 'piece_quantity' | 'unit'>): BarPiece | null {
+  const one = Number(item.piece_quantity);
+  if (!item.size_text || item.size_text.includes('×') || !(one > 0)) return null;
+  if (item.unit.trim().toLowerCase() === 'adet') return null;
+  return { one, size: item.size_text, unit: item.unit };
+}
+
+const round2 = (n: number) => Math.round(n * 100 * (1 + Number.EPSILON)) / 100;
+
+/** A per-boy price as the per-unit price that is saved: 1.200 for a 6 m boy → 200 (2 decimals, like the backend). */
+export function unitPriceFromPiece(piecePrice: number, one: number): number {
+  return round2(piecePrice / one);
+}
+
+/** What one boy costs at a per-unit price: 200 /m × 6 m → 1.200. */
+export function piecePriceFromUnit(unitPrice: number, one: number): number {
+  return round2(unitPrice * one);
+}
+
+/** A price input's value from a number ('' for none); no grouping, '.' decimals. */
+export function priceInput(n: number): string {
+  return n > 0 ? String(n) : '';
 }
 
 export type OfferResult =
