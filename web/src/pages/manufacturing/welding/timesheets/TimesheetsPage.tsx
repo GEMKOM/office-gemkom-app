@@ -8,6 +8,7 @@ import {
   dailyStatusQueryOptions,
   timesheetKeys,
   type DailyWelder,
+  type DraftTarget,
   type DayState,
 } from '@/api/welding/timesheets';
 import { formatTime } from '@/lib/format';
@@ -129,6 +130,8 @@ export function TimesheetsPage() {
   const filters = useUrlFilters({ q: '', state: '' });
   const daily = useQuery({ ...dailyStatusQueryOptions(date), placeholderData: keepPreviousData });
   const [editingId, setEditingId] = useState<number | null>(null);
+  // A welder who entered nothing that day: the office fills the day in.
+  const [entering, setEntering] = useState<DraftTarget | null>(null);
   const [approving, setApproving] = useState<number | null>(null);
   const [approvingClean, setApprovingClean] = useState(false);
 
@@ -319,6 +322,23 @@ export function TimesheetsPage() {
             </Button>
           );
         }
+        if (r.state === 'none' && r.employee_id) {
+          const employee = r.employee_id;
+          return (
+            <Button
+              size="compact-xs"
+              variant="outline"
+              leftSection={<FaIcon icon="fas fa-pen" />}
+              aria-label={`${r.full_name} düzenle`}
+              title="Kaynakçı giriş yapmadı; çalışılan saatleri veya izin gününü ofisten girin"
+              // Not while the previous day's rows are still shown after a date change.
+              disabled={daily.isPlaceholderData}
+              onClick={() => setEntering({ employee, date })}
+            >
+              Düzenle
+            </Button>
+          );
+        }
         return null;
       },
     },
@@ -446,6 +466,16 @@ export function TimesheetsPage() {
           emptyMessage="Bu filtreyle eşleşen kaynakçı yok."
         />
       </div>
+
+      {entering ? (
+        <SubmissionEditorModal
+          draft={entering}
+          onClose={() => {
+            setEntering(null);
+            void reload();
+          }}
+        />
+      ) : null}
 
       {editingId !== null ? (
         <SubmissionEditorModal

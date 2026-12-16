@@ -38,7 +38,7 @@ const DAILY = {
       flags: [{ level: 'error', text: 'Saat çakışması' }],
     },
     { full_name: 'Veli Demir', team_names: ['A Ekibi'], state: 'approved', scan_id: 53, approved_at: '2026-11-05T16:00:00Z', approved_by: 'ofis' },
-    { full_name: 'Can Yılmaz', team_names: ['B Ekibi'], state: 'none' },
+    { employee_id: 7, full_name: 'Can Yılmaz', team_names: ['B Ekibi'], state: 'none' },
   ],
 };
 
@@ -99,6 +99,10 @@ beforeEach(() => {
     if (path === '/welding/timesheets/submissions/51/' && method === 'PATCH') return json(SUBMISSION);
     if (path === '/welding/timesheets/submissions/53/' && method === 'GET')
       return json({ ...SUBMISSION, id: 53, status: 'approved' });
+    if (path === '/welding/timesheets/submissions/draft/' && method === 'GET')
+      return json({ ...SUBMISSION, id: null, status: 'draft', employee_name: 'Can Yılmaz', parsed: { ...SUBMISSION.parsed, rows: SUBMISSION.parsed.rows.map((r) => ({ ...r, cells: day([]) })) } });
+    if (path === '/welding/timesheets/submissions/draft/' && method === 'POST')
+      return json({ ...SUBMISSION, id: 77, status: 'clean', employee_name: 'Can Yılmaz' }, 201);
     if (path.endsWith('/reopen/')) return json({ submission: { ...SUBMISSION, id: 53, status: 'clean' } });
     if (path.endsWith('/approve/')) return json({ created_count: 2 });
     if (path.endsWith('/approve-clean/')) return json({ approved: [51], failed: [] });
@@ -233,4 +237,51 @@ it('an approved day is read-only until its approval is taken back', async () => 
   expect(screen.getByRole('button', { name: 'Onayla' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Kaynakçıya geri gönder' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Onayı geri al ve düzelt' })).not.toBeInTheDocument();
+});
+
+it('a day nobody entered is filled in by the office and approved', async () => {
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Can Yılmaz düzenle' }));
+  const editor = await screen.findByTestId('timesheet-editor');
+  expect(calls().find((c) => c.path.endsWith('/draft/'))).toMatchObject({
+    method: 'GET',
+    search: '?employee=7&date=2026-11-05',
+  });
+  // Nothing entered yet: no save, no approve, nothing to send back.
+  expect(screen.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Onayla' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Kaynakçıya geri gönder' })).not.toBeInTheDocument();
+
+  fireEvent.click(within(editor).getByRole('button', { name: /270-01/ }));
+  fireEvent.click(within(editor).getByRole('button', { name: 'Gündüz 07:30–17:00' }));
+  expect(screen.getByTestId('timesheet-total')).toHaveTextContent('9 saat');
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet ve onayla' }));
+  await waitFor(() => expect(notify.success).toHaveBeenCalledWith('2 zaman kaydı oluşturuldu'));
+  expect(writes()).toEqual([
+    {
+      path: '/welding/timesheets/submissions/draft/',
+      search: '',
+      method: 'POST',
+      body: {
+        employee: 7,
+        date: '2026-11-05',
+        blank_day: false,
+        note: '',
+        jobs: [{ job_no: '270-01', cells: day([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) }],
+      },
+    },
+    { path: '/welding/timesheets/submissions/77/approve/', search: '', method: 'POST', body: {} },
+  ]);
+});
+
+it('the office marks a day nobody entered as not worked', async () => {
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Can Yılmaz düzenle' }));
+  const editor = await screen.findByTestId('timesheet-editor');
+  fireEvent.click(within(editor).getByRole('button', { name: /Bugün çalışmadım/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Kaydedildi'));
+  expect(writes()[0]!.body).toEqual({ employee: 7, date: '2026-11-05', blank_day: true, note: '', jobs: [] });
+  // Saved: it is a submission like any other now.
+  expect(screen.getByRole('button', { name: 'Kaynakçıya geri gönder' })).toBeInTheDocument();
 });
