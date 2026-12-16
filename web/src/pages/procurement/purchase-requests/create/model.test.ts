@@ -1,6 +1,7 @@
 import type { PurchaseRequestDraft } from '@/api/procurement/purchaseRequests';
 import {
   applyMerges,
+  barPiece,
   buildDraftPayload,
   buildOffer,
   buildSubmitPayload,
@@ -13,6 +14,7 @@ import {
   mergeSelection,
   comparisonData,
   pieceShareParts,
+  piecePriceFromUnit,
   pieceSizeText,
   removeItems,
   removeSupplier,
@@ -20,6 +22,7 @@ import {
   today,
   toStorage,
   transformSuppliers,
+  unitPriceFromPiece,
   unplannedItemsMessage,
   validateAll,
   validateHeader,
@@ -201,6 +204,30 @@ describe('row keys (port of reindexByItemIndex.test.mjs)', () => {
     const s = removeSupplier(readyState(), 's2');
     expect(s.offers).not.toHaveProperty('s2');
     expect(s.recommendations.i3).toBeNull();
+  });
+});
+
+describe('bar rows priced per boy', () => {
+  const bar = (over: Partial<PrItem> = {}) =>
+    item('b', { unit: 'metre', quantity: 18, size_text: '6 m', piece_quantity: 6, ...over });
+
+  it('takes sized bar rows, not plates, piece-unit rows or rows without a length', () => {
+    expect(barPiece(bar())).toEqual({ one: 6, size: '6 m', unit: 'metre' });
+    expect(barPiece(bar({ size_text: '4,5 m', piece_quantity: 4.5 }))).toMatchObject({ one: 4.5 });
+    expect(barPiece(bar({ unit: 'kg', piece_quantity: 14.8 }))).toEqual({ one: 14.8, size: '6 m', unit: 'kg' });
+    expect(barPiece(bar({ size_text: '1500×6000 mm', unit: 'kg', piece_quantity: 706.5 }))).toBeNull();
+    expect(barPiece(bar({ unit: 'adet', piece_quantity: 1 }))).toBeNull();
+    expect(barPiece(bar({ size_text: null, piece_quantity: null }))).toBeNull();
+    expect(barPiece(item('x'))).toBeNull();
+  });
+
+  it('converts a boy price to the saved per-metre price by the row\'s own length', () => {
+    expect(unitPriceFromPiece(1200, 6)).toBe(200);
+    expect(unitPriceFromPiece(900, 4.5)).toBe(200);
+    // Saved with 2 decimals like the backend: 1.000 TL / 6 m.
+    expect(unitPriceFromPiece(1000, 6)).toBe(166.67);
+    expect(piecePriceFromUnit(166.67, 6)).toBe(1000.02);
+    expect(piecePriceFromUnit(200, 6)).toBe(1200);
   });
 });
 
