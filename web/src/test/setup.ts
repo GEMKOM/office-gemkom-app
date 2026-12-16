@@ -23,4 +23,12 @@ if (typeof window !== 'undefined') {
     disconnect() {}
   }
   window.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver;
+
+  // jsdom never loads images, so an <img> would stay incomplete for ever;
+  // printing waits for its images. Tests that need a loading image override
+  // `complete` on that element.
+  Object.defineProperty(HTMLImageElement.prototype, 'complete', {
+    configurable: true,
+    get: () => true,
+  });
 }

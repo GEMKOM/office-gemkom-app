@@ -1,5 +1,8 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+// The G mark trimmed to its edges: the 192 px app icon is mostly transparent
+// margin, which left a small G in the corner of the header.
+import logo from './gemkom-logo.png';
 import classes from './PaperForm.module.css';
 
 // A record drawn as a printed GEMKOM form: logo header with a meta table,
@@ -42,7 +45,7 @@ export function PaperForm({
     <div className={classes.form}>
       <header className={classes.head}>
         <div className={classes.brand}>
-          <img src="/images/gemkom.png" alt="GEMKOM" className={classes.logo} />
+          <img src={logo} alt="GEMKOM" className={classes.logo} />
           <div>
             <div className={classes.org}>{org}</div>
             <h2 className={classes.title}>{title}</h2>
@@ -294,6 +297,7 @@ export function usePaperPrint(documentTitle?: string) {
   const [printing, setPrinting] = useState(false);
   useEffect(() => {
     if (!printing) return;
+    let cancelled = false;
     const previousTitle = document.title;
     const done = () => {
       document.body.classList.remove('paper-printing');
@@ -302,15 +306,43 @@ export function usePaperPrint(documentTitle?: string) {
     };
     document.body.classList.add('paper-printing');
     if (documentTitle) document.title = documentTitle;
-    window.addEventListener('afterprint', done, { once: true });
-    window.print();
+    // The print copy has only just mounted: its logo is still loading, and a
+    // form printed now comes out without it (the RFQ is never on screen first).
+    const images = document.querySelectorAll<HTMLImageElement>(`.${classes.printRoot} img`);
+    void imagesLoaded(images).then(() => {
+      if (cancelled) return;
+      window.addEventListener('afterprint', done, { once: true });
+      window.print();
+    });
     return () => {
+      cancelled = true;
       window.removeEventListener('afterprint', done);
       document.body.classList.remove('paper-printing');
       document.title = previousTitle;
     };
   }, [printing, documentTitle]);
   return { printing, print: () => setPrinting(true) };
+}
+
+/** How long printing waits for an image before going ahead without it. */
+const PRINT_IMAGE_WAIT_MS = 3000;
+
+/** Resolves once every image has loaded (or failed), or after the wait. */
+function imagesLoaded(images: Iterable<HTMLImageElement>): Promise<void> {
+  const pending = [...images]
+    .filter((img) => !img.complete)
+    .map(
+      (img) =>
+        new Promise<void>((resolve) => {
+          img.addEventListener('load', () => resolve(), { once: true });
+          img.addEventListener('error', () => resolve(), { once: true });
+        }),
+    );
+  if (!pending.length) return Promise.resolve();
+  return Promise.race([
+    Promise.all(pending).then(() => undefined),
+    new Promise<void>((resolve) => setTimeout(resolve, PRINT_IMAGE_WAIT_MS)),
+  ]);
 }
 
 /** The print copy: a top-level copy of the form, shown only on paper. */
