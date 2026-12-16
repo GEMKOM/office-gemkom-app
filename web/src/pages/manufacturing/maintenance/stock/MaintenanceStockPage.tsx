@@ -109,6 +109,20 @@ const itemColumns: DataTableColumn<MaintenanceItem>[] = [
   },
   { key: 'group', header: 'Grup', sortable: true, render: (row) => row.group || '–' },
   {
+    key: 'stock_item_code',
+    header: 'Stok kodu',
+    exportValue: (row) => row.stock_item_code ?? '',
+    cellTitle: (row) => row.stock_item_name,
+    render: (row) =>
+      row.stock_item_code ? (
+        <Text size="sm" style={{ fontFamily: 'var(--gk-font-mono)', whiteSpace: 'nowrap' }}>
+          {row.stock_item_code}
+        </Text>
+      ) : (
+        '–'
+      ),
+  },
+  {
     key: 'quantity',
     header: 'Miktar',
     sortable: true,
@@ -261,7 +275,7 @@ function ItemsTab({
 
   const filters: FilterConfig<'search' | 'group' | 'state'>[] = useMemo(
     () => [
-      { type: 'text', key: 'search', label: 'Arama', placeholder: 'Ad, grup, yer…' },
+      { type: 'text', key: 'search', label: 'Arama', placeholder: 'Ad, grup, yer, stok kodu…' },
       {
         type: 'select',
         key: 'group',

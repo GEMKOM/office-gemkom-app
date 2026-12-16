@@ -55,6 +55,8 @@ export interface MaintenanceItem {
 
 export interface MaintenanceItemInput {
   name?: string;
+  /** A main stock card, for reference only (null unlinks). */
+  stock_item?: number | null;
   group?: string;
   unit?: string;
   place?: string;
@@ -125,6 +127,22 @@ export interface SlipInput {
   job_no?: string;
   supplier?: string;
   note?: string;
+}
+
+/** A main stock card from the Bakım Deposu stock-code search. */
+export interface StockCardHit {
+  id: number;
+  code: string;
+  name: string;
+  /** In maintenance's spelling (m, lt, adet…). */
+  unit: string;
+  category_code: string | null;
+  category_name: string | null;
+  /** The family's name, as the item's group starts. */
+  group: string;
+  is_active: boolean;
+  /** The maintenance item already linked to this card (one item per card). */
+  maintenance_item: { id: number; name: string } | null;
 }
 
 export interface Destinations {
@@ -219,6 +237,26 @@ export function destinationsQueryOptions() {
     queryFn: ({ signal }) => apiFetch<Destinations>(`${BASE}/destinations/`, { signal }),
     staleTime: 5 * 60_000,
   });
+}
+
+/**
+ * Main stock cards for linking an item (reference only). The search forgives
+ * Turkish letters, case, spacing ("m10x40" finds "M10 X 40") and word order,
+ * and also matches the code family's name.
+ */
+export function searchStockCards(term: string, signal?: AbortSignal) {
+  return apiFetch<unknown>(`${BASE}/stock-cards/`, { params: { search: term }, signal }).then(
+    (data) => (Array.isArray(data) ? (data as StockCardHit[]) : []),
+  );
+}
+
+/** "0018 0010 0040 — CİVATA M10x40 • adet", plus who already uses it. */
+export function stockCardLabel(card: StockCardHit, ownItemId?: number): string {
+  const linked =
+    card.maintenance_item && card.maintenance_item.id !== ownItemId
+      ? ` (zaten: ${card.maintenance_item.name})`
+      : '';
+  return `${card.code} — ${card.name} • ${card.unit}${card.is_active ? '' : ' (Pasif)'}${linked}`;
 }
 
 export function createItem(data: MaintenanceItemInput) {

@@ -79,6 +79,31 @@ const MOVE = {
   cancelled_at: null,
 };
 
+const STOCK_CARDS = [
+  {
+    id: 501,
+    code: '0025 0000 0006 204 001',
+    name: 'RULMAN 6204 ZZ C3',
+    unit: 'adet',
+    category_code: '0025',
+    category_name: 'RULMAN',
+    group: 'Rulman',
+    is_active: true,
+    maintenance_item: null,
+  },
+  {
+    id: 502,
+    code: '0025 0000 0006 204 002',
+    name: 'RULMAN 6204 ZZE',
+    unit: 'adet',
+    category_code: '0025',
+    category_name: 'RULMAN',
+    group: 'Rulman',
+    is_active: true,
+    maintenance_item: { id: 1, name: 'M10x40 cıvata' },
+  },
+];
+
 function json(body: unknown, status = 200) {
   return Promise.resolve(new Response(JSON.stringify(body), { status }));
 }
@@ -123,6 +148,15 @@ beforeEach(() => {
         change: body.kind === 'count' ? '0' : l.quantity,
       }));
       return json({ id: 11, ...body, lines, went_negative: negative }, 201);
+    }
+    if (method === 'GET' && u.pathname === '/maintenance-stock/stock-cards/') {
+      return json(STOCK_CARDS);
+    }
+    if (method === 'POST' && u.pathname === '/maintenance-stock/items/') {
+      return json(
+        { ...ITEM, id: 12, ...body, quantity: '0', stock_item_code: '0025 0000 0006 204 001' },
+        201,
+      );
     }
     if (method === 'POST' && u.pathname === '/maintenance-stock/slips/3/cancel/') {
       return json({ id: 3, lines: [MOVE], went_negative: [] });
@@ -220,4 +254,42 @@ it('Hareketler lists entries and cancels one', async () => {
     expect(notify.success).toHaveBeenCalledWith('Kayıt iptal edildi (1 kalem geri alındı)'),
   );
   expect(calls().some((c) => c.url.pathname === '/maintenance-stock/slips/3/cancel/')).toBe(true);
+});
+
+it('Malzeme Ekle fills the item from a picked stock code and links it', async () => {
+  renderPage();
+  await screen.findByText('M10x40 cıvata');
+  fireEvent.click(screen.getByRole('button', { name: 'Diğer' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Malzeme Ekle' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Malzeme Ekle' });
+  const code = within(dialog).getByLabelText(/Stok kodu/);
+  code.focus();
+  fireEvent.change(code, { target: { value: 'rulman 6204' } });
+  // A card another item already uses is refused.
+  fireEvent.click(
+    await screen.findByRole('option', { name: /204 002 .*zaten: M10x40 cıvata/, hidden: true }),
+  );
+  expect(notify.warning).toHaveBeenCalledWith(
+    '0025 0000 0006 204 002 zaten "M10x40 cıvata" malzemesine bağlı',
+  );
+  code.focus();
+  fireEvent.click(await screen.findByRole('option', { name: /204 001/, hidden: true }));
+  expect(within(dialog).getByLabelText(/Malzeme adı/)).toHaveValue('RULMAN 6204 ZZ C3');
+  expect(within(dialog).getByLabelText(/^Grup/)).toHaveValue('Rulman');
+  fireEvent.change(within(dialog).getByLabelText(/Malzeme adı/), {
+    target: { value: 'Rulman 6204' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Rulman 6204 kaydedildi'));
+  const search = calls().find((c) => c.url.pathname === '/maintenance-stock/stock-cards/')!;
+  expect(search.url.searchParams.get('search')).toBe('rulman 6204');
+  const post = calls().find(
+    (c) => c.method === 'POST' && c.url.pathname === '/maintenance-stock/items/',
+  )!;
+  expect(post.body).toMatchObject({
+    name: 'Rulman 6204',
+    stock_item: 501,
+    unit: 'adet',
+    group: 'Rulman',
+  });
 });
