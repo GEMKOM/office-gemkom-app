@@ -8,16 +8,19 @@ import {
   Textarea,
 } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   createItem,
   groupsQueryOptions,
   maintenanceStockKeys,
+  searchStockCards,
+  stockCardLabel,
   updateItem,
   type MaintenanceItem,
   type MaintenanceItemInput,
+  type StockCardHit,
 } from '@/api/maintenance/stock';
-import { errorMessage, FormModal, notify } from '@/ui';
+import { errorMessage, FormModal, notify, SelectRemote, type RemoteOption } from '@/ui';
 
 const UNITS = ['adet', 'm', 'kg', 'lt', 'paket', 'kutu', 'takım', 'rulo'];
 
@@ -26,7 +29,12 @@ function numberText(value: string | number): string | null {
   return String(value);
 }
 
-/** Malzeme Ekle / Düzenle. A new item can start with what is on the shelf now. */
+/**
+ * Malzeme Ekle / Düzenle. A new item can start with what is on the shelf now.
+ * Stok kodu (optional) links the item to a main stock card for reference:
+ * picking one fills the name, unit and group, which stay editable. The item
+ * is still Bakım Deposu's own; nothing moves in the main warehouse.
+ */
 export function ItemFormModal({
   item,
   onClose,
@@ -47,6 +55,35 @@ export function ItemFormModal({
   const [initial, setInitial] = useState<string | number>('');
   const [note, setNote] = useState(item?.note ?? '');
   const [active, setActive] = useState(item?.is_active ?? true);
+  const [stockItem, setStockItem] = useState<string | null>(
+    item?.stock_item ? String(item.stock_item) : null,
+  );
+  // The cards the search has shown, by id: a picked option carries only its label.
+  const seen = useRef(new Map<string, StockCardHit>());
+  const search = async (term: string, signal: AbortSignal): Promise<RemoteOption[]> => {
+    const cards = await searchStockCards(term, signal);
+    return cards.map((card) => {
+      seen.current.set(String(card.id), card);
+      return { value: String(card.id), label: stockCardLabel(card, item?.id) };
+    });
+  };
+  const pickCard = (value: string | null) => {
+    if (!value) {
+      setStockItem(null);
+      return;
+    }
+    const card = seen.current.get(value);
+    if (card?.maintenance_item && card.maintenance_item.id !== item?.id) {
+      notify.warning(`${card.code} zaten "${card.maintenance_item.name}" malzemesine bağlı`);
+      return;
+    }
+    setStockItem(value);
+    if (card) {
+      setName(card.name);
+      setUnit(card.unit || 'adet');
+      if (card.group) setGroup(card.group);
+    }
+  };
   const run = useMutation({
     mutationFn: (data: MaintenanceItemInput) =>
       item ? updateItem(item.id, data) : createItem(data),
@@ -57,6 +94,7 @@ export function ItemFormModal({
     try {
       const saved = await run.mutateAsync({
         name: name.trim(),
+        stock_item: stockItem ? Number(stockItem) : null,
         group: group.trim(),
         unit: unit.trim() || 'adet',
         place: place.trim(),
@@ -87,6 +125,27 @@ export function ItemFormModal({
       }}
     >
       <Stack gap="sm">
+        <SelectRemote
+          label="Stok kodu"
+          description="İsteğe bağlı. Seçilirse ad, birim ve grup gelir; yalnız referanstır, ana depoda bir şey değişmez."
+          placeholder="Kod, ad veya aile: civata m10x40, nyaf kablo…"
+          clearable
+          minSearchLength={2}
+          queryKey={['maintenance-stock', 'stock-card-search']}
+          search={search}
+          initialOptions={
+            item?.stock_item && item.stock_item_code
+              ? [
+                  {
+                    value: String(item.stock_item),
+                    label: `${item.stock_item_code} — ${item.stock_item_name ?? ''}`,
+                  },
+                ]
+              : undefined
+          }
+          value={stockItem}
+          onChange={(value) => pickCard(value)}
+        />
         <TextInput
           label="Malzeme adı"
           description="Örn. M10x40 cıvata, 3x2,5 NYAF kablo"
