@@ -25,6 +25,7 @@ import classes from './CreatePurchaseRequest.module.css';
 import { DraftsModal, SaveDraftModal } from './dialogs/DraftDialogs';
 import { MergeModal } from './dialogs/MergeModal';
 import { OfferModal } from './dialogs/OfferModal';
+import { QuoteImportModal, type QuoteImportApply } from './dialogs/QuoteImportModal';
 import { SupplierModal } from './dialogs/SupplierModal';
 import { startQty } from './lines/lineQuantities';
 import { TalepLineActions } from './lines/TalepLineActions';
@@ -67,6 +68,7 @@ import panelClasses from './panel/TalepPanel.module.css';
 import type { Touched } from './panel/TalepFields';
 import { TalepFullView } from './panel/TalepFullView';
 import { TalepDock, TalepPanel } from './panel/TalepPanel';
+import { applyQuoteImport, planQuoteImport } from './quoteImport';
 import { useAutosave } from './useAutosave';
 
 // Satın Alma → Talep Oluştur: the planning lines waiting for procurement as
@@ -79,7 +81,8 @@ type Dialog =
   | { kind: 'offer'; supplier: PrSupplier }
   | { kind: 'drafts' }
   | { kind: 'save-draft'; payload: DraftPayload }
-  | { kind: 'rfq'; supplierKey: string | null };
+  | { kind: 'rfq'; supplierKey: string | null }
+  | { kind: 'quote-import'; supplierId: string | null };
 
 /** docked: beside the table; min: a bar at the bottom right; full: the whole screen. */
 type PanelMode = 'docked' | 'min' | 'full';
@@ -552,6 +555,26 @@ export function CreatePurchaseRequestPage() {
       }
       setDialog({ kind: 'rfq', supplierKey: supplier?.id ?? null });
     },
+    onImportQuote: (supplier?: PrSupplier) => {
+      if (!state.items.length || !state.suppliers.length) {
+        notify.warning('Teklif yüklemek için talepte kalem ve tedarikçi olmalı.');
+        return;
+      }
+      setDialog({ kind: 'quote-import', supplierId: supplier?.id ?? null });
+    },
+  };
+
+  // Teklif Yükle: the plan is made again on the latest talep, then applied.
+  const importQuote = ({ rfq, supplierId, withQuote }: QuoteImportApply) => {
+    const supplier = latest.current.suppliers.find((s) => s.id === supplierId);
+    if (!supplier) return;
+    const plan = planQuoteImport(rfq, latest.current, supplier);
+    if (plan.blockers.length) {
+      notify.error(plan.blockers.join(' '));
+      return;
+    }
+    update((s) => applyQuoteImport(s, planQuoteImport(rfq, s, supplier), { withQuote, quote: rfq.quote }));
+    notify.success(`${supplier.name}: ${plan.fillCount} kalemin teklifi aktarıldı.`);
   };
 
   // Lines that went onto an existing purchase request leave the talep.
@@ -677,6 +700,14 @@ export function CreatePurchaseRequestPage() {
           source={rfqSourceFromTalep(state)}
           initialSupplierKey={dialog.supplierKey}
           onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {dialog?.kind === 'quote-import' ? (
+        <QuoteImportModal
+          state={state}
+          supplierId={dialog.supplierId}
+          onClose={() => setDialog(null)}
+          onApply={importQuote}
         />
       ) : null}
       {dialog?.kind === 'drafts' ? (

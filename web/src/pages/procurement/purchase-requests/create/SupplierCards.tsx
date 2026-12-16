@@ -16,6 +16,7 @@ export function SupplierCards({
   onEdit,
   onDelete,
   onRequestQuote,
+  onImportQuote,
 }: {
   suppliers: readonly PrSupplier[];
   offers: Record<string, Record<string, PrOffer>>;
@@ -23,6 +24,7 @@ export function SupplierCards({
   onEdit: (s: PrSupplier) => void;
   onDelete: (s: PrSupplier) => void;
   onRequestQuote?: (s: PrSupplier) => void;
+  onImportQuote?: (s: PrSupplier) => void;
 }) {
   const terms = useQuery({ ...activePaymentTermsQueryOptions(), enabled: suppliers.length > 0 }).data ?? [];
   if (!suppliers.length) {
@@ -68,6 +70,11 @@ export function SupplierCards({
               {onRequestQuote ? (
                 <Button size="xs" variant="outline" leftSection={<FaIcon icon="fas fa-envelope-open-text" />} onClick={() => onRequestQuote(s)}>
                   Teklif İste
+                </Button>
+              ) : null}
+              {onImportQuote ? (
+                <Button size="xs" variant="outline" leftSection={<FaIcon icon="fas fa-file-import" />} onClick={() => onImportQuote(s)}>
+                  Teklif Yükle
                 </Button>
               ) : null}
               <Button size="xs" variant="outline" leftSection={<FaIcon icon="fas fa-edit" />} onClick={() => onEdit(s)}>

@@ -51,6 +51,8 @@ export interface TalepFullViewProps {
   onAddSuggested: (suggestion: SupplierSuggestion) => void;
   /** Teklif İste: the RFQ form, addressed to a supplier when one is given. */
   onRequestQuote?: (supplier?: PrSupplier) => void;
+  /** Teklif Yükle: read a supplier's filled RFQ Excel into Teklif Gir. */
+  onImportQuote?: (supplier?: PrSupplier) => void;
   /** Actions on the talep's planning lines (assign, attach to a PR, files). */
   lineActions?: ReactNode;
 }
@@ -144,6 +146,16 @@ export function TalepFullView({ comparisonRef, titleRef, ...props }: TalepFullVi
                     Teklif İste
                   </Button>
                 ) : null}
+                {props.onImportQuote && state.suppliers.length ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    leftSection={<FaIcon icon="fas fa-file-import" />}
+                    onClick={() => props.onImportQuote?.()}
+                  >
+                    Teklif Yükle
+                  </Button>
+                ) : null}
                 <Button size="xs" leftSection={<FaIcon icon="fas fa-plus" />} onClick={props.onAddSupplier}>
                   Tedarikçi Ekle
                 </Button>
@@ -161,6 +173,7 @@ export function TalepFullView({ comparisonRef, titleRef, ...props }: TalepFullVi
                 onEdit={props.onEditSupplier}
                 onDelete={props.onDeleteSupplier}
                 onRequestQuote={props.onRequestQuote}
+                onImportQuote={props.onImportQuote}
               />
               <div style={{ maxWidth: 720 }}>
                 <SupplierSuggestions
