@@ -57,7 +57,7 @@ export function PiecesCell({ item }: { item: PlanReadinessItem }) {
           ) : null}
         </Text>
       ))}
-      {pieces.length > 1 || pieces[0].count > 1 ? (
+      {pieces.length > 1 || (pieces[0]?.count ?? 0) > 1 ? (
         <Text size="xs" c="dimmed">
           Toplam {mText(total)}
         </Text>

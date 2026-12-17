@@ -215,7 +215,7 @@ it('opens on the plans waiting for the warehouse; a plan is rejected only with a
   expect(within(dialog).queryByRole('button', { name: 'İmalata Ver' })).not.toBeInTheDocument();
   // The parts asked for, not only the bar length; each row is ticked on screen.
   expect(within(dialog).getAllByText('14 × 180 mm').length).toBeGreaterThan(0);
-  const [tick] = within(dialog).getAllByRole('checkbox', { name: /kontrol edildi/ });
+  const tick = within(dialog).getAllByRole('checkbox', { name: /kontrol edildi/ })[0]!;
   expect(tick).not.toBeChecked();
   fireEvent.click(tick);
   expect(tick).toBeChecked();
