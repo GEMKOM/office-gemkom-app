@@ -102,6 +102,7 @@ describe('planning a Teklif Yükle', () => {
     expect(plan.blockers).toEqual([]);
     expect(plan.currency).toBe('TRY');
     expect(plan.missing).toEqual([]);
+    expect(plan.dropped).toEqual([]);
   });
 
   it('matches by code when the key is gone, flags changed quantities, missing lead times and new lines', () => {
@@ -165,7 +166,7 @@ describe('planning a Teklif Yükle', () => {
 });
 
 describe('applying a Teklif Yükle', () => {
-  it('writes the priced lines, keeps the rest, and moves the supplier to the quote’s currency', () => {
+  it('writes the priced lines, keeps same-currency leftovers, and drops leftovers when the currency switches', () => {
     const state = talep({
       offers: {
         s1: {
@@ -174,6 +175,7 @@ describe('applying a Teklif Yükle', () => {
         },
         s2: { i1: { unitPrice: 7, totalPrice: 70, deliveryDays: 1, notes: '' } },
       },
+      recommendations: { i3: 's1', i1: 's2' },
     });
     const parsed = rfq(
       [
@@ -183,7 +185,10 @@ describe('applying a Teklif Yükle', () => {
       ],
       { quote: { number: 'Q-118', validUntil: '31.01.2027', paymentTerms: '60 gün', note: '' } },
     );
-    const next = applyQuoteImport(state, planQuoteImport(parsed, state, ACME), {
+    const plan = planQuoteImport(parsed, state, ACME);
+    expect(plan.dropped.map((d) => d.item.id)).toEqual(['i3']);
+    expect(plan.dropped[0]!.existing.unitPrice).toBe(30);
+    const next = applyQuoteImport(state, plan, {
       quote: parsed.quote,
     });
     expect(next.offers.s1).toEqual({
@@ -199,11 +204,33 @@ describe('applying a Teklif Yükle', () => {
         deliveryDays: 0,
         notes: 'Teklif No: Q-118 · Geçerlilik: 31.01.2027 · Ödeme: 60 gün',
       },
-      i3: { unitPrice: 30, totalPrice: 300, deliveryDays: 2, notes: 'eski' },
     });
+    expect(next.offers.s1).not.toHaveProperty('i3');
+    expect(next.recommendations.i3).toBeNull();
+    expect(next.recommendations.i1).toBe('s2');
     expect(next.offers.s2).toBe(state.offers.s2);
     expect(next.suppliers.find((s) => s.id === 's1')!.default_currency).toBe('EUR');
     expect(next.suppliers.find((s) => s.id === 's2')).toBe(BETA);
+
+    const sameCurrency = applyQuoteImport(
+      state,
+      planQuoteImport(
+        rfq([
+          answer('i1', 'A1', { unitPrice: 12.5, currency: 'TRY', deliveryDays: 21, note: 'Stoktan' }),
+          answer('i2', 'A2', { unitPrice: 9, currency: 'TRY' }),
+          answer('i3', 'A3'),
+        ]),
+        state,
+        ACME,
+      ),
+    );
+    expect(sameCurrency.offers.s1!.i3).toEqual({
+      unitPrice: 30,
+      totalPrice: 300,
+      deliveryDays: 2,
+      notes: 'eski',
+    });
+    expect(sameCurrency.recommendations.i3).toBe('s1');
 
     const plain = applyQuoteImport(state, planQuoteImport(parsed, state, ACME), {
       quote: parsed.quote,
