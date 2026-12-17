@@ -50,6 +50,7 @@ const item = (missing: number) => ({
           },
         ]),
   ],
+  pieces: [{ label: 'H16', length_mm: 180, count: 14 }],
   purchase: [
     missing
       ? { status: 'ordered', label: 'Sipariş Verildi', bars: 1 }
@@ -212,6 +213,13 @@ it('opens on the plans waiting for the warehouse; a plan is rejected only with a
   expect(within(dialog).getAllByText('Stoktan').length).toBeGreaterThan(0);
   expect(within(dialog).getByRole('button', { name: /Dışa Aktar/ })).toBeInTheDocument();
   expect(within(dialog).queryByRole('button', { name: 'İmalata Ver' })).not.toBeInTheDocument();
+  // The parts asked for, not only the bar length; each row is ticked on screen.
+  expect(within(dialog).getAllByText('14 × 180 mm').length).toBeGreaterThan(0);
+  const [tick] = within(dialog).getAllByRole('checkbox', { name: /kontrol edildi/ });
+  expect(tick).not.toBeChecked();
+  fireEvent.click(tick);
+  expect(tick).toBeChecked();
+  expect(within(dialog).getByText(/\(1\/\d+\)/)).toBeInTheDocument();
 
   fireEvent.click(within(dialog).getByRole('button', { name: 'Reddet' }));
   const form = await screen.findByRole('dialog', { name: /Kesim Planını Reddet/ });

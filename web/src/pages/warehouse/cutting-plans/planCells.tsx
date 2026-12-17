@@ -1,5 +1,5 @@
 import { Badge, Group, Stack, Text } from '@mantine/core';
-import type { PlanReadinessItem } from '@/api/manufacturing/cuttingPlans';
+import type { PlanReadinessItem, PlanReadinessPiece } from '@/api/manufacturing/cuttingPlans';
 
 // The bar rows of a cutting plan on Kesim Planı Çıkışı: what it takes from
 // stock (held at confirm), what it buys, and where the warehouse picks them.
@@ -25,6 +25,45 @@ export function cutText(cutMm: number | undefined, remnantsMm: readonly number[]
   return `Kesilecek ${mText(cutMm)} · ${
     remnants.length ? `${remnants.map(mText).join(' + ')} artık depoya döner` : 'artık yok'
   }`;
+}
+
+/**
+ * "14 × 180 mm": the parts a length's bars give, which is what planning asked
+ * for; the bar length alone does not say it (user request, 2026-12-17). The part's
+ * name follows when the bars carry more than one.
+ */
+export function piecesText(pieces: readonly PlanReadinessPiece[] | undefined) {
+  const list = pieces ?? [];
+  const named = new Set(list.map((p) => p.label)).size > 1;
+  return list
+    .map((p) => `${p.count} × ${mmText(p.length_mm)}${named && p.label ? ` (${p.label})` : ''}`)
+    .join(', ');
+}
+
+/** The parts cut from a length's bars, with their total length. */
+export function PiecesCell({ item }: { item: PlanReadinessItem }) {
+  const pieces = item.pieces ?? [];
+  if (!pieces.length) return <Text c="dimmed">-</Text>;
+  const total = pieces.reduce((n, p) => n + p.count * p.length_mm, 0);
+  return (
+    <Stack gap={2}>
+      {pieces.map((p) => (
+        <Text key={`${p.label}-${p.length_mm}`} size="sm">
+          {p.count} × {mmText(p.length_mm)}
+          {new Set(pieces.map((x) => x.label)).size > 1 && p.label ? (
+            <Text span size="xs" c="dimmed">
+              {` · ${p.label}`}
+            </Text>
+          ) : null}
+        </Text>
+      ))}
+      {pieces.length > 1 || pieces[0].count > 1 ? (
+        <Text size="xs" c="dimmed">
+          Toplam {mText(total)}
+        </Text>
+      ) : null}
+    </Stack>
+  );
 }
 
 /** "2 boy". */

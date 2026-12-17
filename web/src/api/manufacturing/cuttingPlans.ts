@@ -67,6 +67,13 @@ export interface PlanPurchaseState {
   bars: number;
 }
 
+/** Parts the bars of one length give, by length: what planning asked for. */
+export interface PlanReadinessPiece {
+  label: string;
+  length_mm: number;
+  count: number;
+}
+
 export interface PlanReadinessItem {
   item_id: number;
   item_code: string;
@@ -91,6 +98,8 @@ export interface PlanReadinessItem {
   cut_mm?: number;
   remnant_mm?: number;
   loss_mm?: number;
+  /** The parts cut from these bars ("14 × 180 mm"); missing on older backends. */
+  pieces?: PlanReadinessPiece[];
 }
 
 export interface PlanReadiness {
