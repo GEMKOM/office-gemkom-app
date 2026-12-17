@@ -9,6 +9,24 @@ export function mmText(value: number | null | undefined) {
   return value != null ? `${value.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} mm` : '-';
 }
 
+/** "1,4 m": a length in metres, as the bars are ordered. */
+export function mText(mm: number) {
+  return `${(mm / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 3 })} m`;
+}
+
+/**
+ * What the hand-out cuts from a lot's bars and what comes back: "Kesilecek 1,4 m ·
+ * 4,195 m artık depoya döner". The plan holds a stock bar whole, so its length alone
+ * (5,6 m) does not say how much the plan uses (user request, 2026-12-17).
+ */
+export function cutText(cutMm: number | undefined, remnantsMm: readonly number[] | undefined) {
+  if (cutMm == null) return '';
+  const remnants = remnantsMm ?? [];
+  return `Kesilecek ${mText(cutMm)} · ${
+    remnants.length ? `${remnants.map(mText).join(' + ')} artık depoya döner` : 'artık yok'
+  }`;
+}
+
 /** "2 boy". */
 export function barsText(n: number) {
   return `${n} boy`;
@@ -97,6 +115,11 @@ export function LotsCell({ item }: { item: PlanReadinessItem }) {
           <Text span size="xs" c="dimmed">
             {l.source === 'bought' ? ' (satın alındı)' : ' (stoktan)'}
           </Text>
+          {l.cut_mm != null ? (
+            <Text component="span" display="block" size="xs" c="blue">
+              {cutText(l.cut_mm, l.remnants_mm)}
+            </Text>
+          ) : null}
         </Text>
       ))}
     </Stack>

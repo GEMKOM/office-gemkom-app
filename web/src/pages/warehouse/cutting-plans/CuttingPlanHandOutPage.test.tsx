@@ -33,6 +33,8 @@ const item = (missing: number) => ({
       heat_number: 'D-77',
       source: 'stock',
       count: 1,
+      cut_mm: 1400,
+      remnants_mm: [4595],
     },
     ...(missing
       ? []
@@ -252,6 +254,10 @@ it('lists approved plans; only a plan whose bars are all here can be handed out'
   dialog = await openPlan('LC-0010');
   expect(within(dialog).getByText('Depoda, bu plana ayrıldı')).toBeInTheDocument();
   expect(within(dialog).getAllByText(/Hammadde · R-03 · döküm D-77/).length).toBeGreaterThan(0);
+  // The stock bar is held whole; the page says what is cut from it and what comes back.
+  expect(
+    within(dialog).getAllByText('Kesilecek 1,4 m · 4,595 m artık depoya döner').length,
+  ).toBeGreaterThan(0);
   fireEvent.click(within(dialog).getByRole('button', { name: 'İmalata Ver' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Evet, İmalata Ver' }));
   await waitFor(() => expect(notify.success).toHaveBeenCalledWith('LC-0010 imalata verildi.'));

@@ -20,7 +20,7 @@ import {
   type DataTableColumn,
   type DetailSection,
 } from '@/ui';
-import { barsText, LotsCell, PurchaseCell, StockCell } from './planCells';
+import { barsText, cutText, LotsCell, PurchaseCell, StockCell } from './planCells';
 
 // One cutting plan on Kesim Planı Çıkışı: its bars (from stock / bought, and
 // where to pick them), a check list to export for counting the bars by hand
@@ -39,6 +39,8 @@ export interface CheckRow {
   location: string;
   heat_number: string;
   piece_id: number | null;
+  /** "Kesilecek 1,4 m · 4,195 m artık depoya döner" ('' for bars not in hand). */
+  use: string;
 }
 
 export function checkRows(items: readonly PlanReadinessItem[]): CheckRow[] {
@@ -55,6 +57,7 @@ export function checkRows(items: readonly PlanReadinessItem[]): CheckRow[] {
         location: l.location || 'konumsuz',
         heat_number: l.heat_number || '',
         piece_id: l.piece_id,
+        use: cutText(l.cut_mm, l.remnants_mm),
       });
     }
     // Bars not in hand yet: stock bars no longer found, bought bars not received.
@@ -69,6 +72,7 @@ export function checkRows(items: readonly PlanReadinessItem[]): CheckRow[] {
         location: '',
         heat_number: '',
         piece_id: null,
+        use: '',
       });
     }
     const toCome = (i.to_buy ?? 0) - (i.to_buy_received ?? 0);
@@ -82,6 +86,7 @@ export function checkRows(items: readonly PlanReadinessItem[]): CheckRow[] {
         location: '',
         heat_number: '',
         piece_id: null,
+        use: '',
       });
     }
   }
@@ -98,6 +103,7 @@ const CHECK_COLUMNS: DataTableColumn<CheckRow>[] = [
   { key: 'location', header: 'Yer', render: (r) => r.location || '-' },
   { key: 'heat_number', header: 'Döküm No', render: (r) => r.heat_number || '-' },
   { key: 'piece_id', header: 'Parça No', render: (r) => (r.piece_id ? `#${r.piece_id}` : '-') },
+  { key: 'use', header: 'Kesim / Artık', render: (r) => r.use || '-' },
   // An empty column to tick on the printed list.
   { key: 'checked', header: 'Kontrol', render: () => '', exportValue: () => '' },
 ];
