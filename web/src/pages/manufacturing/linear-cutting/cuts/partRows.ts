@@ -3,7 +3,11 @@ import {
   MAX_ANGLE_DEG,
   setbackFromAngle,
 } from '@/pages/manufacturing/linear-cutting/shared/lcGeometry';
-import type { LinearPart, LinearPartPayload } from '@/api/manufacturing/linearCuttingSessions';
+import type {
+  LinearOptimizationResult,
+  LinearPart,
+  LinearPartPayload,
+} from '@/api/manufacturing/linearCuttingSessions';
 
 /**
  * One row of the parts table. The typed fields hold the input text, as the
@@ -30,6 +34,8 @@ export interface PartRow {
    */
   /** The part's own bar length in metres (empty: the plan's). Sent in whole mm. */
   stock_m: string;
+  /** Tam boy: no whole bar; bought as long as the parts need (stock_m unused). */
+  exact_length: boolean;
   /** The cut length in metres. Sent in mm to 0.01 mm. */
   length_m: string;
   quantity: string;
@@ -102,6 +108,34 @@ export function metresLabel(mm: unknown): string {
   return mmToMetresText(mm).replace('.', ',');
 }
 
+/**
+ * What a Tam boy row needs before optimizing: its parts plus the saw cuts between them
+ * (0,7 m × 5 with 5 mm → "3,52 m"); '' while length or count is missing.
+ */
+export function exactRowText(row: Pick<PartRow, 'length_m' | 'quantity'>, kerfMm: number): string {
+  const length = metresTextToMm(row.length_m, 2);
+  const count = castNumber(row.quantity, 0);
+  if (!length || !(count > 0)) return '';
+  return `${metresLabel(length * count + Math.max(count - 1, 0) * (kerfMm || 0))} m`;
+}
+
+/**
+ * After optimizing: what each card's Tam boy rows buy, by item pk: "6 m + 1,2 m", or
+ * "Stoktan" when the stock bars cover them all.
+ */
+export function exactBuys(result: LinearOptimizationResult | null | undefined): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const g of result?.groups ?? []) {
+    if (!g.exact_length || g.item_id == null) continue;
+    const bars = (g.bars ?? []).filter((b) => !b.is_remnant);
+    const lengths = bars
+      .map((b) => Number(b.stock_length_mm ?? g.stock_length_mm ?? 0))
+      .sort((a, b) => b - a);
+    out.set(Number(g.item_id), lengths.length ? lengths.map((mm) => `${metresLabel(mm)} m`).join(' + ') : 'Stoktan');
+  }
+  return out;
+}
+
 /** "Malzeme" text: title first, then code — the title is what people recognize. */
 export function itemText(part: Pick<LinearPart, 'item_name' | 'item_code' | 'item_unit'>) {
   const base = [part.item_name, part.item_code].filter(Boolean).join(' — ');
@@ -121,6 +155,7 @@ export function partToRow(p: LinearPart): PartRow {
     label: p.label ?? '',
     image_no: p.image_no ?? '',
     stock_m: mmToMetresText(p.stock_length_mm),
+    exact_length: Boolean(p.exact_length),
     length_m: mmToMetresText(p.nominal_length_mm),
     quantity: text(p.quantity),
     angle_left_deg: text(p.angle_left_deg ?? 0),
@@ -166,6 +201,7 @@ export function emptyRow(rows: readonly PartRow[]): PartRow {
     label: '',
     image_no: '',
     stock_m: '',
+    exact_length: false,
     length_m: '',
     quantity: '1',
     angle_left_deg: '0',
@@ -276,7 +312,8 @@ export function toPayload(row: PartRow, session: string): LinearPartPayload {
   return {
     session,
     item: row.item ? Number(row.item) : null,
-    stock_length_mm: metresTextToMm(row.stock_m, 0),
+    stock_length_mm: row.exact_length ? null : metresTextToMm(row.stock_m, 0),
+    exact_length: row.exact_length,
     label: row.label || '',
     image_no: row.image_no.trim(),
     job_no: row.jobNo || '',

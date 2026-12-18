@@ -32,6 +32,8 @@ export interface LinearPart {
   item_name?: string | null;
   item_unit?: string | null;
   stock_length_mm?: number | null;
+  /** Tam boy: bars bought only as long as the parts need (last one short). */
+  exact_length?: boolean | null;
   label?: string | null;
   image_no?: string | null;
   nominal_length_mm?: number | string | null;
@@ -70,6 +72,9 @@ export interface LinearOptimizedBar {
 
 /** The bars of one material (profile). */
 export interface LinearOptimizationGroup {
+  item_id?: number | null;
+  /** Tam boy rows' group: its last new bar is only as long as it needs. */
+  exact_length?: boolean | null;
   item_name?: string | null;
   item_code?: string | null;
   stock_length_mm?: number | null;
@@ -143,6 +148,7 @@ export interface LinearPartPayload {
   session: string;
   item: number | null;
   stock_length_mm: number | null;
+  exact_length: boolean;
   label: string;
   image_no: string;
   job_no: string;
