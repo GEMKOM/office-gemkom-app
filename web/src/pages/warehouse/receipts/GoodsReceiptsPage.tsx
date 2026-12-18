@@ -26,6 +26,7 @@ import {
   receiptKeys,
   reopenOrderLine,
   searchReceivableOrders,
+  sheetsQuantity,
   type GoodsReceipt,
   type OrderLineState,
   type PendingLine,
@@ -161,12 +162,17 @@ function OrderLinesTable({
   onChange,
   pieces,
   onPiecesChange,
+  detailed,
+  onDetailed,
 }: {
   lines: OrderLineState[];
   quantities: Record<number, string | number>;
   onChange: (poLine: number, value: string | number) => void;
   pieces: Record<number, PieceDraft[]>;
   onPiecesChange: (poLine: number, rows: PieceDraft[]) => void;
+  /** Sheet-count plate lines switched to size + kg entry ("Farklı ölçü geldi"). */
+  detailed: ReadonlySet<number>;
+  onDetailed: (poLine: number) => void;
 }) {
   return (
     <Table withTableBorder verticalSpacing={4}>
@@ -183,6 +189,17 @@ function OrderLinesTable({
       <Table.Tbody>
         {lines.map((line) => {
           const max = num(line.receivable);
+          if (bySheets(line, detailed)) {
+            return (
+              <SheetCountRow
+                key={line.po_line}
+                line={line}
+                value={quantities[line.po_line] ?? line.receivable_sheets ?? 0}
+                onChange={(v) => onChange(line.po_line, v)}
+                onDetailed={() => onDetailed(line.po_line)}
+              />
+            );
+          }
           const value = quantities[line.po_line] ?? line.receivable;
           const takesPieces = !!line.piece_kind && max > 0 && num(value) > 0;
           return (
@@ -261,6 +278,93 @@ function OrderLinesTable({
   );
 }
 
+/** A plate line ordered in whole sheets: received by sheet count only (the
+ * ordered size and kg come from the planning line), unless switched to size + kg. */
+const bySheets = (line: OrderLineState, detailed: ReadonlySet<number>) =>
+  line.piece_kind === 'plate' &&
+  line.sheet_quantity != null &&
+  line.receivable_sheets != null &&
+  !detailed.has(line.po_line);
+
+function SheetCountRow({
+  line,
+  value,
+  onChange,
+  onDetailed,
+}: {
+  line: OrderLineState;
+  value: string | number;
+  onChange: (value: string | number) => void;
+  onDetailed: () => void;
+}) {
+  const sheets = line.receivable_sheets ?? 0;
+  const count = num(value);
+  const size = line.outstanding_pieces;
+  const sizeText = size ? `${size.width_mm ? `${formatNumber(Number(size.width_mm))}×` : ''}${formatNumber(Number(size.length_mm))} mm` : '';
+  return (
+    <Table.Tr>
+      <Table.Td>
+        <Text size="sm" fw={500}>
+          {line.item_code}
+        </Text>
+        <Text size="xs" c="dimmed">
+          {line.item_name}
+        </Text>
+        <LineDescription text={line.item_description} />
+        {line.size_parts ? null : <SizeNote text={line.size_summary} />}
+      </Table.Td>
+      <Table.Td>
+        <Text size="sm">{line.destination || '-'}</Text>
+      </Table.Td>
+      <Table.Td ta="right">
+        <SizedQuantity sizeParts={line.size_parts} quantity={line.ordered} />
+      </Table.Td>
+      <Table.Td ta="right">{formatQuantity(line.received)}</Table.Td>
+      <Table.Td ta="right">
+        {formatQuantity(line.outstanding)} {line.item_unit}
+      </Table.Td>
+      <Table.Td>
+        {sheets > 0 ? (
+          <>
+            <NumberInput
+              size="xs"
+              min={0}
+              max={sheets}
+              decimalScale={0}
+              allowDecimal={false}
+              hideControls
+              rightSection={<Text size="xs">adet</Text>}
+              aria-label={`Bu teslimat ${line.item_code} adet`}
+              error={count > sheets ? `En fazla ${sheets} adet` : undefined}
+              value={value}
+              onChange={onChange}
+            />
+            <Text size="xs" c="dimmed" mt={2}>
+              {count > 0 && count <= sheets
+                ? `${sizeText} · ${formatQuantity(sheetsQuantity(line, count))} ${line.item_unit}`
+                : sizeText}
+            </Text>
+          </>
+        ) : num(line.receivable) > 0 ? (
+          <Text size="xs" c="orange.8">
+            Kalan {formatQuantity(line.receivable)} {line.item_unit} tam sac etmiyor; satırı Bekleyen
+            Siparişler&apos;de kapatın.
+          </Text>
+        ) : (
+          <Text size="xs" c={line.reason ? 'red.8' : 'dimmed'}>
+            {line.reason || 'Tamamı alındı'}
+          </Text>
+        )}
+        {num(line.receivable) > 0 ? (
+          <Button variant="subtle" size="compact-xs" mt={2} onClick={onDetailed}>
+            Farklı ölçü geldi
+          </Button>
+        ) : null}
+      </Table.Td>
+    </Table.Tr>
+  );
+}
+
 /** The order "Kabul Et" opened the form for: all its lines, to receive at once. */
 export interface ReceiveTarget {
   order: number;
@@ -274,6 +378,8 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
   const [quantities, setQuantities] = useState<Record<number, string | number>>({});
   // Plate / boy lines: the pieces that came, per PO line.
   const [pieces, setPieces] = useState<Record<number, PieceDraft[]>>({});
+  // Sheet-count plate lines the warehouse switched to size + kg entry.
+  const [detailed, setDetailed] = useState<ReadonlySet<number>>(new Set());
   const [irsaliyeNo, setIrsaliyeNo] = useState('');
   const [irsaliyeDate, setIrsaliyeDate] = useState(today);
   // Material that came without an irsaliye (handed over, the irsaliye to
@@ -309,9 +415,20 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
       notify.warning('İrsaliye numarasını girin (irsaliye yoksa "İrsaliye yok" işaretleyin)');
       return;
     }
+    // Sheet-count plate lines: the count, and the ordered size; the kg follows.
+    const sheetLines = lines.data.filter((l) => bySheets(l, detailed));
+    const sheetCount = (l: OrderLineState) => num(quantities[l.po_line] ?? l.receivable_sheets ?? 0);
+    const tooMany = sheetLines.find((l) => sheetCount(l) > (l.receivable_sheets ?? 0));
+    if (tooMany) {
+      notify.warning(`${tooMany.item_code}: en fazla ${tooMany.receivable_sheets ?? 0} adet`);
+      return;
+    }
     const picked = lines.data
       .filter((l) => num(l.receivable) > 0)
-      .map((l) => ({ line: l, qty: num(quantities[l.po_line] ?? l.receivable) }))
+      .map((l) => ({
+        line: l,
+        qty: bySheets(l, detailed) ? sheetsQuantity(l, sheetCount(l)) : num(quantities[l.po_line] ?? l.receivable),
+      }))
       .filter((r) => r.qty > 0);
     if (picked.length === 0) {
       notify.warning('Teslim alınan en az bir satır girin');
@@ -325,6 +442,14 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
     // Plate / boy lines need the pieces that came.
     const pieceRows: Record<number, ReceiptPieceInput[]> = {};
     for (const { line, qty } of picked) {
+      if (bySheets(line, detailed)) {
+        const size = line.outstanding_pieces;
+        if (!size) continue;
+        pieceRows[line.po_line] = [
+          { width_mm: size.width_mm, length_mm: size.length_mm, quantity: sheetCount(line) },
+        ];
+        continue;
+      }
       if (!line.piece_kind) continue;
       const kind = line.piece_kind;
       const rows = (pieces[line.po_line] ?? startPieces(line, qty))
@@ -405,6 +530,7 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
             setOrder(value);
             setQuantities({});
             setPieces({});
+            setDetailed(new Set());
           }}
         />
         <Group grow align="flex-start">
@@ -442,6 +568,16 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
               onChange={(poLine, value) => setQuantities((prev) => ({ ...prev, [poLine]: value }))}
               pieces={pieces}
               onPiecesChange={(poLine, rows) => setPieces((prev) => ({ ...prev, [poLine]: rows }))}
+              detailed={detailed}
+              onDetailed={(poLine) => {
+                setDetailed((prev) => new Set(prev).add(poLine));
+                // The count typed so far was sheets; size + kg entry starts afresh.
+                setQuantities((prev) => {
+                  const next = { ...prev };
+                  delete next[poLine];
+                  return next;
+                });
+              }}
             />
           </>
         ) : orderId ? (
