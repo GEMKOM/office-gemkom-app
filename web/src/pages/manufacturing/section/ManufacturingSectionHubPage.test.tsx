@@ -18,7 +18,7 @@ const accessMock = vi.mocked(hasRouteAccess);
 const COUNTS: Record<string, number> = {
   '/machines/faults/?unresolved=true&page_size=1': 1284,
   '/machines/faults/?unresolved=true&is_breaking=true&page_size=1': 3,
-  '/warehouse/pull-requests/?status=pending&page_size=1': 4,
+  '/warehouse/pull-requests/?status=pending%2Cpartial&page_size=1': 4,
   '/subcontracting/statements/?status=submitted&page_size=1': 2,
 };
 

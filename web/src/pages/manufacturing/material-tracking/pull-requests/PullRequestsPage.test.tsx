@@ -52,6 +52,7 @@ const DETAIL = {
   items: [
     {
       id: 1,
+      item: 501,
       item_code: 'STK-001',
       item_name: 'Sac 10mm',
       job_no: '254-01',
@@ -107,6 +108,19 @@ beforeEach(() => {
       return json({ count: 2, next: null, previous: null, results: REQUESTS });
     }
     if (method === 'GET' && path === '/warehouse/pull-requests/55/') return json(DETAIL);
+    if (method === 'GET' && path === '/warehouse/pull-requests/job-stock/')
+      return json([
+        {
+          item: 501,
+          item_code: 'STK-001',
+          item_name: 'Sac 10mm',
+          item_unit: 'kg',
+          material_class: 'normal',
+          on_hand: '750.000',
+          held: '600.000',
+          available: '150.000',
+        },
+      ]);
     if (method === 'POST' && path.endsWith('/mark_transferred/'))
       return json({ ...DETAIL, status: 'transferred' });
     if (method === 'POST' && path.endsWith('/cancel/'))
@@ -224,26 +238,208 @@ it('Detay shows the lines with the warehouse ledger', async () => {
   expect(within(dialog).getByRole('button', { name: 'Talebi İptal Et' })).toBeInTheDocument();
 });
 
-it('the warehouse hands a pending request out after the confirm (Teslim Et)', async () => {
-  const first = renderPage();
-  await screen.findByText('MPR-2026-0055');
-  fireEvent.click(screen.getAllByRole('button', { name: 'Detay' })[0]!);
-  let dialog = await screen.findByRole('dialog', { name: 'İmalata Çıkış Talebi — MPR-2026-0055' });
-  // Not for the requester without the warehouse grant.
-  expect(within(dialog).queryByRole('button', { name: 'Teslim Et' })).not.toBeInTheDocument();
-  first.unmount();
+const postBody = (suffix: string) => {
+  const call = fetchMock.mock.calls.find(
+    ([url, init]) => init?.method === 'POST' && new URL(String(url)).pathname.endsWith(suffix),
+  );
+  const body = call?.[1]?.body;
+  return typeof body === 'string' ? (JSON.parse(body) as unknown) : body;
+};
 
+async function openHandOut() {
   warehouseGrant = true;
   renderPage();
   await screen.findByText('MPR-2026-0055');
   fireEvent.click(screen.getAllByRole('button', { name: 'Detay' })[0]!);
-  dialog = await screen.findByRole('dialog', { name: 'İmalata Çıkış Talebi — MPR-2026-0055' });
+  const detail = await screen.findByRole('dialog', {
+    name: 'İmalata Çıkış Talebi — MPR-2026-0055',
+  });
+  fireEvent.click(within(detail).getByRole('button', { name: /Teslim Et$/ }));
+  return screen.findByRole('dialog', { name: /İmalata Teslim Et — MPR-2026-0055/ });
+}
+
+it('Teslim Et is for the warehouse only', async () => {
+  renderPage();
+  await screen.findByText('MPR-2026-0055');
+  fireEvent.click(screen.getAllByRole('button', { name: 'Detay' })[0]!);
+  const dialog = await screen.findByRole('dialog', {
+    name: 'İmalata Çıkış Talebi — MPR-2026-0055',
+  });
+  expect(within(dialog).queryByRole('button', { name: 'Teslim Et' })).not.toBeInTheDocument();
+});
+
+it('the warehouse hands out everything left: no lines go to the backend', async () => {
+  const dialog = await openHandOut();
+  // Each line starts at what is left, with the İş Emri stock beside it.
+  expect(within(dialog).getByRole('textbox', { name: 'Verilecek: STK-001' })).toHaveValue('600');
+  expect(await within(dialog).findByText(/İş Emri stoğunda 750 kg/)).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Teslim Et' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Evet, Teslim Edildi' }));
   await waitFor(() => expect(notify.success).toHaveBeenCalledWith('MPR-2026-0055 teslim edildi'));
   expect(calls().find((c) => c.method === 'POST')!.url.pathname).toBe(
     '/warehouse/pull-requests/55/mark_transferred/',
   );
+  expect(postBody('/mark_transferred/')).toBeUndefined();
+});
+
+it('the warehouse hands out part of a line: the rest stays on the request', async () => {
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) => {
+    if (init?.method === 'POST' && new URL(String(url)).pathname.endsWith('/mark_transferred/'))
+      return json({ ...DETAIL, status: 'partial', status_label: 'Kısmi Verildi' });
+    return base(url, init);
+  });
+  const dialog = await openHandOut();
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Verilecek: STK-001' }), {
+    target: { value: '200' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Teslim Et' }));
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith(
+      'MPR-2026-0055: bir kısmı teslim edildi, kalanı talepte bekliyor',
+    ),
+  );
+  expect(postBody('/mark_transferred/')).toEqual({ lines: [{ item: 1, quantity: '200' }] });
+});
+
+it('more than is left or nothing at all is caught before sending', async () => {
+  const dialog = await openHandOut();
+  const input = within(dialog).getByRole('textbox', { name: 'Verilecek: STK-001' });
+  fireEvent.change(input, { target: { value: '601' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Teslim Et' }));
+  expect(
+    await within(dialog).findByText(/STK-001: 0 ile 600 kg arası girilmeli/),
+  ).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Sıfırla' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Teslim Et' }));
+  expect(await within(dialog).findByText('Verilecek bir miktar girin.')).toBeInTheDocument();
+  expect(calls().some((c) => c.method === 'POST')).toBe(false);
+});
+
+const PARTIAL = {
+  ...DETAIL,
+  status: 'partial',
+  status_label: 'Kısmi Verildi',
+  confirmed_by: 3,
+  confirmed_by_name: 'Depo Ali',
+  confirmed_at: '2026-10-21T09:00:00Z',
+  items: [
+    {
+      ...DETAIL.items[0],
+      issued_quantity: '200.000',
+      given_quantity: '200.000',
+      open_quantity: '400.000',
+    },
+    {
+      id: 2,
+      item: 77,
+      item_code: 'BORU-114',
+      item_name: '114,3*15 BORU',
+      job_no: '254-01',
+      quantity: '48.000',
+      issued_quantity: '24.000',
+      given_quantity: '24.000',
+      open_quantity: '24.000',
+      item_unit: 'metre',
+      pieces: [
+        { id: 31, piece: 41, quantity: 3, issued: 1, length_mm: '12000.0', heat_number: '' },
+        { id: 32, piece: 42, quantity: 2, issued: 2, length_mm: '6000.0', heat_number: '' },
+      ],
+    },
+  ],
+  handouts: [
+    {
+      id: 9,
+      given_by: 3,
+      given_by_name: 'Depo Ali',
+      given_at: '2026-10-21T09:00:00Z',
+      lines: [
+        { id: 1, item: 1, item_code: 'STK-001', item_unit: 'kg', quantity: '200.000', bars: [] },
+        {
+          id: 2,
+          item: 2,
+          item_code: 'BORU-114',
+          item_unit: 'metre',
+          quantity: '24.000',
+          bars: [
+            { piece: 41, length_mm: '12000.0', quantity: 1 },
+            { piece: 42, length_mm: '6000.0', quantity: 2 },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+function withPartial() {
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) => {
+    const path = new URL(String(url)).pathname;
+    if ((init?.method ?? 'GET') === 'GET' && path === '/warehouse/pull-requests/55/')
+      return json(PARTIAL);
+    if (init?.method === 'POST' && path.endsWith('/close-remainder/'))
+      return json({ ...PARTIAL, status: 'transferred' });
+    return base(url, init);
+  });
+}
+
+it('a partly given request shows given and left per line and each hand-out', async () => {
+  withPartial();
+  renderPage();
+  await screen.findByText('MPR-2026-0055');
+  fireEvent.click(screen.getAllByRole('button', { name: 'Detay' })[0]!);
+  const dialog = await screen.findByRole('dialog', {
+    name: 'İmalata Çıkış Talebi — MPR-2026-0055',
+  });
+  expect(within(dialog).getAllByText('Kısmi Verildi').length).toBeGreaterThan(0);
+  expect(
+    within(dialog)
+      .getAllByTestId('given-cell')
+      .map((c) => c.textContent),
+  ).toEqual(['200 kg', '24 metre']);
+  expect(
+    within(dialog)
+      .getAllByTestId('left-cell')
+      .map((c) => c.textContent),
+  ).toEqual(['400 kg', '24 metre']);
+  expect(within(dialog).getAllByTestId('pulled-bars')[0]).toHaveTextContent(
+    '12 m × 3 boy (1 verildi) · 6 m × 2 boy (2 verildi)',
+  );
+  expect(within(dialog).getByTestId('handouts')).toHaveTextContent(
+    'STK-001: 200 kg · BORU-114: 24 metre (12 m × 1, 6 m × 2 boy)',
+  );
+  // Once something is given it is not cancelled: the requester closes the rest instead.
+  expect(within(dialog).queryByRole('button', { name: 'Talebi İptal Et' })).not.toBeInTheDocument();
+  expect(
+    within(dialog).queryByRole('button', { name: 'Kalanı Teslim Et' }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kalanı Kapat' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Evet, Kalanı Kapat' }));
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith('MPR-2026-0055: kalan kapatıldı'),
+  );
+  expect(calls().find((c) => c.method === 'POST')!.url.pathname).toBe(
+    '/warehouse/pull-requests/55/close-remainder/',
+  );
+});
+
+it('the rest of a partly given request: bars by count per lot', async () => {
+  withPartial();
+  const dialog = await openHandOut();
+  // Only what is left: the 6 m lot is all given.
+  const longBars = within(dialog).getByRole('textbox', { name: 'Boy: BORU-114 12 m' });
+  expect(longBars).toHaveValue('2');
+  expect(
+    within(dialog).queryByRole('textbox', { name: 'Boy: BORU-114 6 m' }),
+  ).not.toBeInTheDocument();
+  fireEvent.change(longBars, { target: { value: '1' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Teslim Et' }));
+  await waitFor(() => expect(notify.success).toHaveBeenCalled());
+  expect(postBody('/mark_transferred/')).toEqual({
+    lines: [
+      { item: 1, quantity: '400' },
+      { item: 2, pieces: [{ hold: 31, quantity: 1 }] },
+    ],
+  });
 });
 
 it('the detail lists the bars a bar line took from İş Emri', async () => {

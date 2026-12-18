@@ -3,7 +3,7 @@ import { hasRouteAccess } from '@/auth/accessControl';
 import dayjs from 'dayjs';
 import { listCountQueryOptions, listPageQueryOptions } from '@/api/counts';
 import type { MachineFault } from '@/api/maintenance/faults';
-import type { MaterialPullRequest } from '@/api/materialTracking/pullRequests';
+import { OPEN_PULL_STATUSES, type MaterialPullRequest } from '@/api/materialTracking/pullRequests';
 import {
   incompletePartCountQueryOptions,
   openFaultCountQueryOptions,
@@ -90,9 +90,7 @@ const LINKS = {
     { label: 'Hakedişler', link: STATEMENTS },
     { label: 'Düzeltmeler', link: '/manufacturing/subcontracting/adjustments' },
   ],
-  materials: [
-    { label: 'Malzeme Takibi', link: MATERIALS },
-  ],
+  materials: [{ label: 'Malzeme Takibi', link: MATERIALS }],
   projects: [{ label: 'İmalat Görevleri', link: PROJECTS }],
 } satisfies Record<string, LaneLink[]>;
 
@@ -479,7 +477,7 @@ function SubcontractingLane() {
 function pullRequestRow(request: MaterialPullRequest) {
   return {
     key: request.id,
-    link: `${PULL_REQUESTS}?status=pending`,
+    link: `${PULL_REQUESTS}?status=${OPEN_PULL_STATUSES}`,
     lead: request.number,
     main: request.destination_name || '-',
     sub: request.job_nos?.join(', ') || undefined,
@@ -503,7 +501,7 @@ function MaterialsLane() {
       ['materialTracking', 'pullRequests'],
       '/warehouse/pull-requests/',
       {
-        status: 'pending',
+        status: OPEN_PULL_STATUSES,
         page_size: PULL_ROWS,
       },
     ),
@@ -523,7 +521,7 @@ function MaterialsLane() {
           {
             id: 'pending',
             label: 'Depoda bekleyen talep',
-            link: `${PULL_REQUESTS}?status=pending`,
+            link: `${PULL_REQUESTS}?status=${OPEN_PULL_STATUSES}`,
           },
           pending,
         ),
@@ -547,7 +545,7 @@ function MaterialsLane() {
                 { label: 'Talep eden', width: '136px' },
                 { label: 'Tarih', width: '64px', align: 'end' },
               ],
-              more: `${PULL_REQUESTS}?status=pending`,
+              more: `${PULL_REQUESTS}?status=${OPEN_PULL_STATUSES}`,
               moreLabel: 'Bekleyen talepler',
               rows: latest.data,
               isError: latest.isError,

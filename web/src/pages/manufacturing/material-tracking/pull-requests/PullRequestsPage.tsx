@@ -5,6 +5,7 @@ import { DEFAULT_STALE_TIME } from '@/api/queryClient';
 import { materialTrackingErrorMessage } from '@/api/materialTracking/errors';
 import {
   materialPullRequestsQueryOptions,
+  OPEN_PULL_STATUSES,
   pullRequestKeys,
   type MaterialPullRequest,
   type MaterialPullRequestsParams,
@@ -30,8 +31,8 @@ import { pullRequestColumns } from './columns';
 import { exportPullRequest } from './exportPullRequest';
 
 // İmalata Çıkış Talepleri — the office-side list of every request to issue material to production
-// (pending, handed over, cancelled), with detail, cancel and a per-request
-// Excel. The warehouse works the same requests on saha /warehouse/transfer-requests/.
+// (pending, partly handed out, handed over, cancelled), with detail, Teslim Et (all or part),
+// Kalanı Kapat, cancel and a per-request Excel.
 
 const DEFAULT_ORDERING = '-requested_at';
 
@@ -79,7 +80,10 @@ const filterConfig: FilterConfig<FilterKeys>[] = [
     label: 'Durum',
     placeholder: 'Tümü',
     options: [
+      // Everything the warehouse still has to hand out (the hubs link here).
+      { value: OPEN_PULL_STATUSES, label: 'Depoda bekleyen (kısmi dahil)' },
       { value: 'pending', label: 'Beklemede' },
+      { value: 'partial', label: 'Kısmi Verildi' },
       { value: 'transferred', label: 'Teslim Edildi' },
       { value: 'cancelled', label: 'İptal Edildi' },
     ],
@@ -146,7 +150,7 @@ export function PullRequestsPage() {
     <>
       <PageHeader
         title="İmalata Çıkış Talepleri"
-        subtitle="Atölyenin istediği, deponun taşeron ve kaynak ekiplerine teslim ettiği malzemeler: bekleyen, teslim edilen ve iptal edilen talepler"
+        subtitle="Atölyenin istediği, deponun taşeron ve kaynak ekiplerine teslim ettiği malzemeler: bekleyen, kısmi verilen, teslim edilen ve iptal edilen talepler"
         icon="dolly"
         // Under Depo the menu leads back to Depo; under İmalat, to Malzeme Takibi.
         backTo={underWarehouse ? '/warehouse/' : '/manufacturing/material-tracking/'}

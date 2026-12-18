@@ -1,11 +1,13 @@
 import { Button, Group, Table, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { materialTrackingErrorMessage } from '@/api/materialTracking/errors';
 import {
   materialPullRequestQueryOptions,
   useCancelMaterialPullRequest,
+  useClosePullRequestRemainder,
   useMarkPullRequestTransferred,
+  type MaterialPullHandout,
   type MaterialPullRequest,
   type MaterialPullRequestItem,
 } from '@/api/materialTracking/pullRequests';
@@ -24,18 +26,21 @@ import {
 } from '@/ui';
 import uiClasses from '@/ui/ui.module.css';
 import { DeliveryState, fmtQty, qty } from './deliveryState';
+import { HandOutModal } from './HandOutModal';
 
 // İmalata Çıkış Talebi pieces shared by Malzeme takibi and İmalata Çıkış Talepleri:
 // the status pill, the destination cell, who may cancel, the cancel confirm, the
-// warehouse hand-out (Teslim Et) and the detail modal.
+// warehouse hand-out (Teslim Et, all or part: HandOutModal), Kalanı Kapat and the detail modal.
 
 const STATUS_LABELS: Record<string, string> = {
   pending: 'Beklemede',
+  partial: 'Kısmi Verildi',
   transferred: 'Teslim Edildi',
   cancelled: 'İptal Edildi',
 };
 const STATUS_FAMILIES: Record<string, StatusFamily> = {
   pending: 'orange',
+  partial: 'blue',
   transferred: 'green',
   cancelled: 'grey',
 };
@@ -72,17 +77,23 @@ export function canCancelPullRequest(
   return isAdmin || (Boolean(user) && user?.id === request.requested_by);
 }
 
-/** The warehouse hands a pending request out (the backend checks the same grant). */
+/** Still waiting for the warehouse: nothing given yet, or given in part. */
+export function isOpenPullRequest(request: Pick<MaterialPullRequest, 'status'> | null | undefined) {
+  return request?.status === 'pending' || request?.status === 'partial';
+}
+
+/** The warehouse hands an open request out, all or part (the backend checks the same grant). */
 export function canHandOutPullRequest(
   request: Pick<MaterialPullRequest, 'status'> | null | undefined,
   isAdmin: boolean,
 ): boolean {
-  return Boolean(
-    request && request.status === 'pending' && (isAdmin || hasPerm('access_warehouse')),
-  );
+  return isOpenPullRequest(request) && (isAdmin || hasPerm('access_warehouse'));
 }
 
-/** Confirm, then hand out; resolves true when the material left the warehouse. */
+/**
+ * Confirm, then hand out everything still left (Fason Sevkiyatı's one-click Teslim Et; the
+ * detail modal lets the warehouse give part). Resolves true when the material left the warehouse.
+ */
 export function useHandOutPullRequestFlow() {
   const handOut = useMarkPullRequestTransferred();
   return async (request: Pick<MaterialPullRequest, 'id' | 'number' | 'destination_name'>) => {
@@ -90,14 +101,14 @@ export function useHandOutPullRequestFlow() {
       title: 'İmalata Teslim Et',
       icon: 'fas fa-dolly',
       message:
-        `${request.number} numaralı imalata çıkış talebindeki malzemeler ` +
+        `${request.number} numaralı imalata çıkış talebinde kalan malzemelerin tümü ` +
         `${request.destination_name || 'hedefe'} teslim edildi mi? Stoktan imalata çıkış yapılacak.`,
       confirmLabel: 'Evet, Teslim Edildi',
       cancelLabel: 'Vazgeç',
     });
     if (!ok) return false;
     try {
-      await handOut.mutateAsync(request.id);
+      await handOut.mutateAsync({ id: request.id });
       notify.success(`${request.number} teslim edildi`);
       return true;
     } catch (error) {
@@ -106,6 +117,50 @@ export function useHandOutPullRequestFlow() {
           error,
           'İmalata çıkış talebi teslim edilirken hata oluştu',
           'Talep teslim edilemedi',
+        ),
+      );
+      return false;
+    }
+  };
+}
+
+/** Kalanı Kapat: a partly given request, by whoever asked for it or the warehouse. */
+export function canClosePullRequestRemainder(
+  request: Pick<MaterialPullRequest, 'status' | 'requested_by'> | null | undefined,
+  user: AuthUser | null | undefined,
+  isAdmin: boolean,
+): boolean {
+  if (!request || request.status !== 'partial') return false;
+  return (
+    isAdmin || hasPerm('access_warehouse') || (Boolean(user) && user?.id === request.requested_by)
+  );
+}
+
+/** Confirm, then close the rest; resolves true when the request ended with what was given. */
+export function useClosePullRequestRemainderFlow() {
+  const close = useClosePullRequestRemainder();
+  return async (request: Pick<MaterialPullRequest, 'id' | 'number'>): Promise<boolean> => {
+    const ok = await confirm({
+      title: 'Kalanı Kapat',
+      icon: 'fas fa-flag-checkered',
+      message:
+        `${request.number} numaralı talep verilen miktarlarla kapanacak; ` +
+        'verilmeyen kalan iptal edilir ve ayrılan stok serbest kalır. Emin misiniz?',
+      confirmLabel: 'Evet, Kalanı Kapat',
+      cancelLabel: 'Vazgeç',
+      danger: true,
+    });
+    if (!ok) return false;
+    try {
+      await close.mutateAsync(request.id);
+      notify.success(`${request.number}: kalan kapatıldı`);
+      return true;
+    } catch (error) {
+      notify.error(
+        materialTrackingErrorMessage(
+          error,
+          'Talebin kalanı kapatılırken hata oluştu',
+          'Kalan kapatılamadı',
         ),
       );
       return false;
@@ -143,8 +198,11 @@ export function useCancelPullRequestFlow() {
   };
 }
 
-/** A bar line's bars from the job's İş Emri stock: "6 m × 2 boy · 4 m × 1 boy". */
-function PulledBars({ item }: { item: MaterialPullRequestItem }) {
+/**
+ * A bar line's bars from the job's İş Emri stock: "6 m × 2 boy · 4 m × 1 boy"; handed out in
+ * part, with the bars given so far: "6 m × 2 boy (1 verildi)".
+ */
+function PulledBars({ item, partial }: { item: MaterialPullRequestItem; partial: boolean }) {
   if (!item.pieces?.length) return null;
   return (
     <Text size="xs" c="dimmed" data-testid="pulled-bars">
@@ -152,10 +210,84 @@ function PulledBars({ item }: { item: MaterialPullRequestItem }) {
         .map(
           (p) =>
             `${barMetres(p.length_mm)} × ${p.quantity} boy` +
-            (p.heat_number ? ` (döküm ${p.heat_number})` : ''),
+            (p.heat_number ? ` (döküm ${p.heat_number})` : '') +
+            (partial ? ` (${p.issued ?? 0} verildi)` : ''),
         )
         .join(' · ')}
     </Text>
+  );
+}
+
+/** Kısmi Verildi or a closed rest: per line what was asked, given and is left. */
+function showsGiven(request: MaterialPullRequest): boolean {
+  return (
+    request.status === 'partial' ||
+    (request.items ?? []).some((item) => item.requested_quantity != null)
+  );
+}
+
+function askedOf(item: MaterialPullRequestItem) {
+  return item.requested_quantity != null ? item.requested_quantity : item.quantity;
+}
+
+function givenOf(item: MaterialPullRequestItem) {
+  return item.given_quantity != null ? item.given_quantity : item.issued_quantity;
+}
+
+function GivenCells({
+  request,
+  item,
+}: {
+  request: MaterialPullRequest;
+  item: MaterialPullRequestItem;
+}) {
+  const unit = item.item_unit || '';
+  const open = qty(item.open_quantity);
+  const closed = item.requested_quantity != null;
+  return (
+    <>
+      <Table.Td ta="right" data-testid="given-cell">
+        {`${fmtQty(givenOf(item))} ${unit}`.trim()}
+      </Table.Td>
+      <Table.Td ta="right" c={open > 0 ? 'orange.8' : 'dimmed'} data-testid="left-cell">
+        {request.status === 'partial'
+          ? `${fmtQty(open)} ${unit}`.trim()
+          : closed
+            ? 'kapatıldı'
+            : '-'}
+      </Table.Td>
+    </>
+  );
+}
+
+/** Each Teslim Et: when, who, what. */
+function HandoutsList({ handouts }: { handouts: MaterialPullHandout[] }) {
+  return (
+    <Table verticalSpacing={4} fz="sm" data-testid="handouts">
+      <Table.Tbody>
+        {handouts.map((h, index) => (
+          <Table.Tr key={h.id}>
+            <Table.Td w={36} c="dimmed">
+              {index + 1}.
+            </Table.Td>
+            <Table.Td w={200}>{personAt(h.given_by_name ?? undefined, h.given_at)}</Table.Td>
+            <Table.Td>
+              {h.lines
+                .map((line) => {
+                  const bars = (line.bars ?? [])
+                    .map((b) => `${barMetres(b.length_mm)} × ${b.quantity}`)
+                    .join(', ');
+                  return (
+                    `${line.item_code || '-'}: ${fmtQty(line.quantity)} ${line.item_unit || ''}`.trim() +
+                    (bars ? ` (${bars} boy)` : '')
+                  );
+                })
+                .join(' · ')}
+            </Table.Td>
+          </Table.Tr>
+        ))}
+      </Table.Tbody>
+    </Table>
   );
 }
 
@@ -175,12 +307,21 @@ function personAt(name: string | undefined, at: string | null | undefined) {
 
 function ItemsTable({ request, ledger }: { request: MaterialPullRequest; ledger: boolean }) {
   const items = request.items ?? [];
+  const given = showsGiven(request);
+  const partial = request.status === 'partial';
+  const givenHead = given ? (
+    <>
+      <Table.Th ta="right">Verilen</Table.Th>
+      <Table.Th ta="right">Kalan</Table.Th>
+    </>
+  ) : null;
   const head = ledger ? (
     <Table.Tr>
       <Table.Th>Ürün Kodu</Table.Th>
       <Table.Th>Ürün Adı</Table.Th>
       <Table.Th>İş No</Table.Th>
       <Table.Th ta="right">Bu Talep</Table.Th>
+      {givenHead}
       <Table.Th>Teslim</Table.Th>
       <Table.Th ta="right" title="Planlama kalemi için depoya giren toplam">
         Teslim Alınan
@@ -199,6 +340,7 @@ function ItemsTable({ request, ledger }: { request: MaterialPullRequest; ledger:
       <Table.Th>İş No</Table.Th>
       <Table.Th>Miktar</Table.Th>
       <Table.Th>Birim</Table.Th>
+      {givenHead}
       <Table.Th>Teslim Alındı mı</Table.Th>
     </Table.Tr>
   );
@@ -206,13 +348,13 @@ function ItemsTable({ request, ledger }: { request: MaterialPullRequest; ledger:
     value != null ? fmtQty(value) : '-';
 
   return (
-    <Table.ScrollContainer minWidth={ledger ? 760 : 560}>
+    <Table.ScrollContainer minWidth={(ledger ? 760 : 560) + (given ? 160 : 0)}>
       <Table verticalSpacing="xs" fz="sm">
         <Table.Thead>{head}</Table.Thead>
         <Table.Tbody>
           {items.length === 0 ? (
             <Table.Tr>
-              <Table.Td colSpan={ledger ? 8 : 6} ta="center" c="dimmed">
+              <Table.Td colSpan={(ledger ? 8 : 6) + (given ? 2 : 0)} ta="center" c="dimmed">
                 Kalem yok
               </Table.Td>
             </Table.Tr>
@@ -234,17 +376,18 @@ function ItemsTable({ request, ledger }: { request: MaterialPullRequest; ledger:
                   <Table.Td>
                     {item.item_name || '-'}
                     {item.size_parts ? null : <SizeNote text={item.size_summary} />}
-                    <PulledBars item={item} />
+                    <PulledBars item={item} partial={partial} />
                     <ReturnedNote item={item} />
                   </Table.Td>
                   <Table.Td>{item.job_no || '-'}</Table.Td>
                   <Table.Td ta="right" fw={600}>
-                    {item.size_parts ? (
+                    {item.size_parts && !given ? (
                       <SizedQuantity sizeParts={item.size_parts} />
                     ) : (
-                      `${fmtQty(item.quantity)} ${item.item_unit || ''}`.trim()
+                      `${fmtQty(askedOf(item))} ${item.item_unit || ''}`.trim()
                     )}
                   </Table.Td>
+                  {given ? <GivenCells request={request} item={item} /> : null}
                   <Table.Td>{delivery}</Table.Td>
                   <Table.Td ta="right">{optionalQty(item.delivered_quantity)}</Table.Td>
                   <Table.Td ta="right">{optionalQty(item.pulled_quantity)}</Table.Td>
@@ -261,18 +404,19 @@ function ItemsTable({ request, ledger }: { request: MaterialPullRequest; ledger:
                   <Table.Td>
                     {item.item_name || '-'}
                     {item.size_parts ? null : <SizeNote text={item.size_summary} />}
-                    <PulledBars item={item} />
+                    <PulledBars item={item} partial={partial} />
                     <ReturnedNote item={item} />
                   </Table.Td>
                   <Table.Td>{item.job_no || '-'}</Table.Td>
                   <Table.Td>
-                    {item.size_parts ? (
+                    {item.size_parts && !given ? (
                       <SizedQuantity sizeParts={item.size_parts} />
                     ) : (
-                      fmtQty(item.quantity)
+                      fmtQty(askedOf(item))
                     )}
                   </Table.Td>
                   <Table.Td>{item.item_unit || '-'}</Table.Td>
+                  {given ? <GivenCells request={request} item={item} /> : null}
                   <Table.Td>{delivery}</Table.Td>
                 </Table.Tr>
               );
@@ -313,7 +457,8 @@ export function PullRequestDetailModal({
     enabled: requestId !== null,
   });
   const cancelFlow = useCancelPullRequestFlow();
-  const handOutFlow = useHandOutPullRequestFlow();
+  const closeFlow = useClosePullRequestRemainderFlow();
+  const [handingOut, setHandingOut] = useState(false);
   const request = requestId !== null ? detail.data : undefined;
 
   useEffect(() => {
@@ -356,7 +501,7 @@ export function PullRequestDetailModal({
               ),
             },
             {
-              label: 'Teslim Eden',
+              label: request.status === 'partial' ? 'Son Teslim Eden' : 'Teslim Eden',
               span: 6,
               hidden: !request.confirmed_by,
               value: personAt(
@@ -370,6 +515,12 @@ export function PullRequestDetailModal({
               hidden: !request.cancelled_by,
               value: personAt(request.cancelled_by_name, request.cancelled_at),
             },
+            {
+              label: 'Kalanı Kapatan',
+              span: 6,
+              hidden: !request.closed_by,
+              value: personAt(request.closed_by_name ?? undefined, request.closed_at),
+            },
             { label: 'Not', span: 12, value: request.note || '-' },
           ],
         },
@@ -377,6 +528,14 @@ export function PullRequestDetailModal({
           title: ledger ? `Kalemler (${request.items?.length ?? 0})` : 'Kalemler',
           icon: 'fas fa-list',
           content: <ItemsTable request={request} ledger={ledger} />,
+        },
+        {
+          title: `Teslimatlar (${request.handouts?.length ?? 0})`,
+          icon: 'fas fa-truck-loading',
+          // One Teslim Et for the whole request needs no list.
+          hidden:
+            !request.handouts?.length || (!showsGiven(request) && request.handouts.length < 2),
+          content: <HandoutsList handouts={request.handouts ?? []} />,
         },
       ]
     : [];
@@ -398,9 +557,19 @@ export function PullRequestDetailModal({
           <Button
             color="green"
             leftSection={<FaIcon icon="fas fa-dolly" />}
-            onClick={() => void handOutFlow(request)}
+            onClick={() => setHandingOut(true)}
           >
-            Teslim Et
+            {request.status === 'partial' ? 'Kalanı Teslim Et' : 'Teslim Et'}
+          </Button>
+        ) : null}
+        {canClosePullRequestRemainder(request, user, isAdmin) ? (
+          <Button
+            color="orange"
+            variant="light"
+            leftSection={<FaIcon icon="fas fa-flag-checkered" />}
+            onClick={() => void closeFlow(request)}
+          >
+            Kalanı Kapat
           </Button>
         ) : null}
         {canCancelPullRequest(request, user, isAdmin) ? (
@@ -422,15 +591,21 @@ export function PullRequestDetailModal({
   }
 
   return (
-    <DetailModal
-      opened={requestId !== null && !detail.isError}
-      onClose={onClose}
-      title={request ? `İmalata Çıkış Talebi — ${request.number}` : 'İmalata Çıkış Talebi'}
-      icon="fas fa-dolly"
-      size="lg"
-      loading={requestId !== null && detail.isPending}
-      sections={sections}
-      footerActions={footerActions}
-    />
+    <>
+      <DetailModal
+        opened={requestId !== null && !detail.isError && !handingOut}
+        onClose={onClose}
+        title={request ? `İmalata Çıkış Talebi — ${request.number}` : 'İmalata Çıkış Talebi'}
+        icon="fas fa-dolly"
+        size="lg"
+        loading={requestId !== null && detail.isPending}
+        sections={sections}
+        footerActions={footerActions}
+      />
+      <HandOutModal
+        request={handingOut && request ? request : null}
+        onClose={() => setHandingOut(false)}
+      />
+    </>
   );
 }
