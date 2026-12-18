@@ -1,5 +1,6 @@
-import { Anchor, Badge, Button, FileInput, Group, Stack, Table, Text, Textarea } from '@mantine/core';
-import { useState } from 'react';
+import { Anchor, Badge, Button, Checkbox, FileInput, Group, Stack, Table, Text, Textarea } from '@mantine/core';
+import { useLocalStorage } from '@mantine/hooks';
+import { useMemo, useState } from 'react';
 import {
   handOutCuttingPlan,
   planningRequestHref,
@@ -20,7 +21,7 @@ import {
   type DataTableColumn,
   type DetailSection,
 } from '@/ui';
-import { barsText, LotsCell, PurchaseCell, StockCell } from './planCells';
+import { barsText, cutText, LotsCell, PiecesCell, piecesText, PurchaseCell, StockCell } from './planCells';
 
 // One cutting plan on Kesim Planı Çıkışı: its bars (from stock / bought, and
 // where to pick them), a check list to export for counting the bars by hand
@@ -39,12 +40,21 @@ export interface CheckRow {
   location: string;
   heat_number: string;
   piece_id: number | null;
+  /** "14 × 180 mm": the parts cut from this length's bars. */
+  pieces: string;
+  /** "Kesilecek 1,4 m · 4,195 m artık depoya döner" ('' for bars not in hand). */
+  use: string;
 }
 
 export function checkRows(items: readonly PlanReadinessItem[]): CheckRow[] {
   const rows: CheckRow[] = [];
   for (const i of items) {
-    const base = { item_code: i.item_code, item_name: i.item_name, length: i.length_label };
+    const base = {
+      item_code: i.item_code,
+      item_name: i.item_name,
+      length: i.length_label,
+      pieces: piecesText(i.pieces),
+    };
     for (const l of i.lots ?? []) {
       rows.push({
         ...base,
@@ -55,6 +65,7 @@ export function checkRows(items: readonly PlanReadinessItem[]): CheckRow[] {
         location: l.location || 'konumsuz',
         heat_number: l.heat_number || '',
         piece_id: l.piece_id,
+        use: cutText(l.cut_mm, l.remnants_mm),
       });
     }
     // Bars not in hand yet: stock bars no longer found, bought bars not received.
@@ -69,6 +80,7 @@ export function checkRows(items: readonly PlanReadinessItem[]): CheckRow[] {
         location: '',
         heat_number: '',
         piece_id: null,
+        use: '',
       });
     }
     const toCome = (i.to_buy ?? 0) - (i.to_buy_received ?? 0);
@@ -82,6 +94,7 @@ export function checkRows(items: readonly PlanReadinessItem[]): CheckRow[] {
         location: '',
         heat_number: '',
         piece_id: null,
+        use: '',
       });
     }
   }
@@ -92,15 +105,42 @@ const CHECK_COLUMNS: DataTableColumn<CheckRow>[] = [
   { key: 'item_code', header: 'Malzeme Kodu' },
   { key: 'item_name', header: 'Malzeme' },
   { key: 'length', header: 'Boy' },
+  { key: 'pieces', header: 'Parçalar', render: (r) => r.pieces || '-' },
   { key: 'count', header: 'Adet', exportValue: (r) => r.count },
   { key: 'source', header: 'Kaynak' },
   { key: 'warehouse', header: 'Depo', render: (r) => r.warehouse || '-' },
   { key: 'location', header: 'Yer', render: (r) => r.location || '-' },
   { key: 'heat_number', header: 'Döküm No', render: (r) => r.heat_number || '-' },
   { key: 'piece_id', header: 'Parça No', render: (r) => (r.piece_id ? `#${r.piece_id}` : '-') },
-  // An empty column to tick on the printed list.
-  { key: 'checked', header: 'Kontrol', render: () => '', exportValue: () => '' },
+  { key: 'use', header: 'Kesim / Artık', render: (r) => r.use || '-' },
 ];
+
+/**
+ * The check list's columns. Kontrol is ticked on screen as the bars are found
+ * (kept in this browser per plan) and exported as ✓ (user request, 2026-12-17:
+ * there was only an empty column to tick on the printed list).
+ */
+function checkColumns(
+  checked: ReadonlySet<string>,
+  toggle: (id: string) => void,
+): DataTableColumn<CheckRow>[] {
+  return [
+    {
+      key: 'checked',
+      header: 'Kontrol',
+      render: (r) => (
+        <Checkbox
+          aria-label={`${r.item_code} ${r.length} ${r.source} kontrol edildi`}
+          checked={checked.has(r.id)}
+          onChange={() => toggle(r.id)}
+          onClick={(e) => e.stopPropagation()}
+        />
+      ),
+      exportValue: (r) => (checked.has(r.id) ? '✓' : ''),
+    },
+    ...CHECK_COLUMNS,
+  ];
+}
 
 function ItemsTable({ items }: { items: readonly PlanReadinessItem[] }) {
   const anyBought = items.some((i) => (i.to_buy ?? 0) > 0);
@@ -110,6 +150,7 @@ function ItemsTable({ items }: { items: readonly PlanReadinessItem[] }) {
         <Table.Tr>
           <Table.Th>Malzeme</Table.Th>
           <Table.Th>Boy</Table.Th>
+          <Table.Th>Kesilecek parçalar</Table.Th>
           <Table.Th ta="right">Toplam</Table.Th>
           <Table.Th>Stoktan</Table.Th>
           {anyBought ? <Table.Th>Satın alınacak</Table.Th> : null}
@@ -128,6 +169,9 @@ function ItemsTable({ items }: { items: readonly PlanReadinessItem[] }) {
               </Text>
             </Table.Td>
             <Table.Td>{i.length_label}</Table.Td>
+            <Table.Td>
+              <PiecesCell item={i} />
+            </Table.Td>
             <Table.Td ta="right" fw={600}>
               {barsText(i.needed)}
             </Table.Td>
@@ -286,6 +330,17 @@ export function PlanDetailModal({
   const items = readiness?.items ?? [];
   const checks = checkRows(items);
   const reviews = row.reviews ?? [];
+  const [checkedIds, setCheckedIds] = useLocalStorage<string[]>({
+    key: `cutting-plan-check:${row.key}`,
+    defaultValue: [],
+  });
+  const columns = useMemo(() => {
+    const checked = new Set(checkedIds);
+    return checkColumns(checked, (id) =>
+      setCheckedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id])),
+    );
+  }, [checkedIds, setCheckedIds]);
+  const checkedCount = checks.filter((c) => checkedIds.includes(c.id)).length;
 
   const handOut = async () => {
     const ok = await confirm({
@@ -358,12 +413,12 @@ export function PlanDetailModal({
       content: (
         <Stack gap={6}>
           <Text size="xs" c="dimmed">
-            Boyları yerinde saymak için Excel&apos;e aktarın (dışarıdaki borular dahil); Kontrol
-            sütununu işaretleyin.
+            Bulduğunuz boyları Kontrol sütununda işaretleyin ({checkedCount}/{checks.length}). Yerinde
+            saymak için Excel&apos;e de aktarabilirsiniz (dışarıdaki borular dahil).
           </Text>
           <DataTable
             data={checks}
-            columns={CHECK_COLUMNS}
+            columns={columns}
             getRowId={(r) => r.id}
             exportable={{ fileName: `${row.key}_kontrol_listesi`, sheetName: row.key }}
             striped

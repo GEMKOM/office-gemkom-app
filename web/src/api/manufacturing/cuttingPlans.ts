@@ -54,6 +54,10 @@ export interface PlanReadinessLot {
   /** stock: a lot that was in stock at confirm; bought: a bar bought for the plan, received. */
   source: 'stock' | 'bought';
   count: number;
+  /** Parts cut from these bars at the hand-out, in mm (missing on older backends). */
+  cut_mm?: number;
+  /** Remnants that come back to stock (Kesim Artıkları), one per bar, in mm. */
+  remnants_mm?: number[];
 }
 
 /** Where the plan's bought bars of a length stand (Planlama Talebi line status). */
@@ -61,6 +65,13 @@ export interface PlanPurchaseState {
   status: string;
   label: string;
   bars: number;
+}
+
+/** Parts the bars of one length give, by length: what planning asked for. */
+export interface PlanReadinessPiece {
+  label: string;
+  length_mm: number;
+  count: number;
 }
 
 export interface PlanReadinessItem {
@@ -83,6 +94,12 @@ export interface PlanReadinessItem {
   to_buy_received?: number;
   lots?: PlanReadinessLot[];
   purchase?: PlanPurchaseState[];
+  /** All bars of this length: parts cut, remnants back to stock, loss (mm). */
+  cut_mm?: number;
+  remnant_mm?: number;
+  loss_mm?: number;
+  /** The parts cut from these bars ("14 × 180 mm"); missing on older backends. */
+  pieces?: PlanReadinessPiece[];
 }
 
 export interface PlanReadiness {
@@ -91,6 +108,8 @@ export interface PlanReadiness {
   bars: number;
   items: PlanReadinessItem[];
   request_cancelled?: boolean;
+  /** Shorter ends are loss, not remnants. */
+  min_remnant_mm?: number;
 }
 
 export interface PlanRow {

@@ -33,6 +33,8 @@ const item = (missing: number) => ({
       heat_number: 'D-77',
       source: 'stock',
       count: 1,
+      cut_mm: 1400,
+      remnants_mm: [4595],
     },
     ...(missing
       ? []
@@ -48,6 +50,7 @@ const item = (missing: number) => ({
           },
         ]),
   ],
+  pieces: [{ label: 'H16', length_mm: 180, count: 14 }],
   purchase: [
     missing
       ? { status: 'ordered', label: 'Sipariş Verildi', bars: 1 }
@@ -210,6 +213,13 @@ it('opens on the plans waiting for the warehouse; a plan is rejected only with a
   expect(within(dialog).getAllByText('Stoktan').length).toBeGreaterThan(0);
   expect(within(dialog).getByRole('button', { name: /Dışa Aktar/ })).toBeInTheDocument();
   expect(within(dialog).queryByRole('button', { name: 'İmalata Ver' })).not.toBeInTheDocument();
+  // The parts asked for, not only the bar length; each row is ticked on screen.
+  expect(within(dialog).getAllByText('14 × 180 mm').length).toBeGreaterThan(0);
+  const tick = within(dialog).getAllByRole('checkbox', { name: /kontrol edildi/ })[0]!;
+  expect(tick).not.toBeChecked();
+  fireEvent.click(tick);
+  expect(tick).toBeChecked();
+  expect(within(dialog).getByText(/\(1\/\d+\)/)).toBeInTheDocument();
 
   fireEvent.click(within(dialog).getByRole('button', { name: 'Reddet' }));
   const form = await screen.findByRole('dialog', { name: /Kesim Planını Reddet/ });
@@ -252,6 +262,10 @@ it('lists approved plans; only a plan whose bars are all here can be handed out'
   dialog = await openPlan('LC-0010');
   expect(within(dialog).getByText('Depoda, bu plana ayrıldı')).toBeInTheDocument();
   expect(within(dialog).getAllByText(/Hammadde · R-03 · döküm D-77/).length).toBeGreaterThan(0);
+  // The stock bar is held whole; the page says what is cut from it and what comes back.
+  expect(
+    within(dialog).getAllByText('Kesilecek 1,4 m · 4,595 m artık depoya döner').length,
+  ).toBeGreaterThan(0);
   fireEvent.click(within(dialog).getByRole('button', { name: 'İmalata Ver' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Evet, İmalata Ver' }));
   await waitFor(() => expect(notify.success).toHaveBeenCalledWith('LC-0010 imalata verildi.'));
