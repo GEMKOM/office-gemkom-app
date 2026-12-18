@@ -1,10 +1,11 @@
-import { Button, Group } from '@mantine/core';
+import { Anchor, Button, Group } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { hasPerm, isSuperuser } from '@/auth/authService';
 import { useCallback, useMemo, useState } from 'react';
 import { useAuth } from '@/auth/AuthProvider';
 import {
   cancelPurchaseRequest,
+  draftUrl,
   invalidatePurchaseRequests,
   purchaseRequestListQueryOptions,
   purchaseRequestSuppliersQueryOptions,
@@ -169,15 +170,35 @@ export function RegistryPage() {
         title: 'Revize Et',
         message:
           row.status === 'cancelled'
-            ? `"${label}" numaralı talep iptal edilmiş. Revize etmek istediğinize emin misiniz? Talep iptal olarak kalacaktır ve talebin bir kopyası taslaklara kaydedilecektir.`
-            : `"${label}" numaralı talebi revize etmek istediğinize emin misiniz? Talep iptal edilecektir ve talebin bir kopyası taslaklara kaydedilecektir.`,
+            ? `"${label}" numaralı talep iptal edilmiş. Revize etmek istediğinize emin misiniz? Talep iptal olarak kalacaktır ve talebin bir kopyası taslak olarak yeni sekmede açılacaktır.`
+            : row.status === 'approved'
+              ? `"${label}" numaralı talebi revize etmek istediğinize emin misiniz? Ödenmemiş ve teslim alınmamış siparişlerin kalemleri iptal edilip taslak olarak yeni sekmede açılacaktır. Ödenmiş ya da teslim alınmış siparişler talepte olduğu gibi kalır.`
+              : `"${label}" numaralı talebi revize etmek istediğinize emin misiniz? Talep iptal edilecektir ve talebin bir kopyası taslak olarak yeni sekmede açılacaktır.`,
         confirmLabel: 'Revize Et',
         cancelLabel: 'İptal',
       });
       if (!ok) return;
       try {
-        await revisePurchaseRequest(row.id);
-        notify.success('Talep başarıyla revize edildi');
+        const res = await revisePurchaseRequest(row.id);
+        const draftId = res?.draft?.id;
+        // Still inside the click's user activation, so the browser lets the tab open.
+        const tab = draftId ? window.open(draftUrl(draftId), '_blank') : null;
+        const kept = res?.partial
+          ? ` Ödenmiş / teslim alınmış siparişler ${label} üzerinde kaldı; taşınan kalemler ${res.split_request_number ?? ''} olarak iptal edildi.`
+          : '';
+        if (draftId && !tab) {
+          notify.success(
+            <>
+              Talep revize edildi.{kept}{' '}
+              <Anchor href={draftUrl(draftId)} target="_blank">
+                Taslağı aç
+              </Anchor>
+            </>,
+            { autoClose: false },
+          );
+        } else {
+          notify.success(`Talep revize edildi; taslak yeni sekmede açıldı.${kept}`, kept ? { autoClose: 10000 } : undefined);
+        }
         await invalidatePurchaseRequests(queryClient);
       } catch (error) {
         notify.error(`Talep revize edilirken hata oluştu: ${(error as Error).message}`);

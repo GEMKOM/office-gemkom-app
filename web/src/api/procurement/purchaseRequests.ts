@@ -437,12 +437,26 @@ export function cancelPurchaseRequest(id: number) {
   );
 }
 
+/** Revize Et's reply: the new draft; `partial` when paid / received orders
+ * stayed on the request and only the rest went to the draft (their lines sit
+ * on the cancelled `split_request_number`). */
+export interface ReviseResult {
+  draft: PurchaseRequestDraft;
+  partial?: boolean;
+  split_request_number?: string | null;
+}
+
 export function revisePurchaseRequest(id: number) {
   return legacy(
-    post(`/procurement/purchase-requests/${id}/revise/`),
+    apiFetch<ReviseResult>(`/procurement/purchase-requests/${id}/revise/`, { method: 'POST' }),
     'Talep revize edilirken hata oluştu',
+    // The backend says why it cannot (e.g. every order paid) in `detail`.
+    true,
   );
 }
+
+/** Talep Oluştur with a saved draft opened on it (``?draft=<id>``). */
+export const draftUrl = (id: number) => `/procurement/purchase-requests/create?draft=${id}`;
 
 export interface AdjustOffersResponse {
   detail?: string;
