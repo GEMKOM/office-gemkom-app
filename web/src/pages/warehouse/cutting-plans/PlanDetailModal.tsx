@@ -1,4 +1,4 @@
-import { Anchor, Badge, Button, Checkbox, FileInput, Group, Stack, Table, Text, Textarea } from '@mantine/core';
+import { Anchor, Badge, Button, Checkbox, FileInput, Group, Stack, Text, Textarea } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { useMemo, useState } from 'react';
 import {
@@ -21,12 +21,14 @@ import {
   type DataTableColumn,
   type DetailSection,
 } from '@/ui';
-import { barsText, cutText, LotsCell, PiecesCell, piecesText, PurchaseCell, StockCell } from './planCells';
+import { barsText, cutText, piecesText } from './planCells';
 
-// One cutting plan on Kesim Planı Çıkışı: its bars (from stock / bought, and
-// where to pick them), a check list to export for counting the bars by hand
-// (the ones outside too), the warehouse's decisions, and the step the plan
-// is at: Depo onayı (approve / reject) or İmalata Ver.
+// One cutting plan on Kesim Planı Çıkışı: the bars per length in one line
+// each, the check list of every bar (from stock / bought, where to pick it,
+// where a bought one stands in purchasing), to tick on screen or export for
+// counting by hand (the ones outside too), the warehouse's decisions, and the
+// step the plan is at: Depo onayı (approve / reject) or İmalata Ver. (The
+// separate Boylar table went, 2026-12-18: the check list says it all.)
 
 /** One row of the check list: a held lot, or bars still to buy. */
 export interface CheckRow {
@@ -42,8 +44,35 @@ export interface CheckRow {
   piece_id: number | null;
   /** "14 × 180 mm": the parts cut from this length's bars. */
   pieces: string;
-  /** "Kesilecek 1,4 m · 4,195 m artık depoya döner" ('' for bars not in hand). */
+  /** "Kesilecek 1,4 m · 4,195 m fire depoya döner" ('' for bars not in hand). */
   use: string;
+}
+
+/** "Satın alınacak · Sipariş Verildi": where the bars still to come stand in
+ * purchasing (with their counts when they stand in more than one place). */
+export function purchaseSource(item: PlanReadinessItem): string {
+  const open = (item.purchase ?? []).filter((p) => p.status !== 'received' && p.bars > 0);
+  if (!open.length) return 'Satın alınacak';
+  const states = open.map((p) => (open.length > 1 ? `${p.label} ${p.bars}` : p.label)).join(', ');
+  return `Satın alınacak · ${states}`;
+}
+
+/** "0080 0060 … · 6 m: 12 boy — 8 stoktan, 4 satın alınacak (1 geldi)". */
+export function lengthTotals(items: readonly PlanReadinessItem[]): string[] {
+  return items.map((i) => {
+    const parts: string[] = [];
+    const stock = i.from_stock ?? 0;
+    if (stock) {
+      const gone = stock - (i.from_stock_ready ?? 0);
+      parts.push(`${stock} stoktan${gone > 0 ? ` (${gone} bulunamadı)` : ''}`);
+    }
+    const buy = i.to_buy ?? 0;
+    if (buy) {
+      const came = i.to_buy_received ?? 0;
+      parts.push(`${buy} satın alınacak${came ? ` (${came} geldi)` : ''}`);
+    }
+    return `${i.item_code} · ${i.length_label}: ${barsText(i.needed)}${parts.length ? ` — ${parts.join(', ')}` : ''}`;
+  });
 }
 
 export function checkRows(items: readonly PlanReadinessItem[]): CheckRow[] {
@@ -89,7 +118,7 @@ export function checkRows(items: readonly PlanReadinessItem[]): CheckRow[] {
         ...base,
         id: `${i.item_id}-${i.length_mm}-buy`,
         count: toCome,
-        source: 'Satın alınacak',
+        source: purchaseSource(i),
         warehouse: '',
         location: '',
         heat_number: '',
@@ -112,7 +141,7 @@ const CHECK_COLUMNS: DataTableColumn<CheckRow>[] = [
   { key: 'location', header: 'Yer', render: (r) => r.location || '-' },
   { key: 'heat_number', header: 'Döküm No', render: (r) => r.heat_number || '-' },
   { key: 'piece_id', header: 'Parça No', render: (r) => (r.piece_id ? `#${r.piece_id}` : '-') },
-  { key: 'use', header: 'Kesim / Artık', render: (r) => r.use || '-' },
+  { key: 'use', header: 'Kesim / Fire', render: (r) => r.use || '-' },
 ];
 
 /**
@@ -140,57 +169,6 @@ function checkColumns(
     },
     ...CHECK_COLUMNS,
   ];
-}
-
-function ItemsTable({ items }: { items: readonly PlanReadinessItem[] }) {
-  const anyBought = items.some((i) => (i.to_buy ?? 0) > 0);
-  return (
-    <Table withTableBorder fz="sm">
-      <Table.Thead>
-        <Table.Tr>
-          <Table.Th>Malzeme</Table.Th>
-          <Table.Th>Boy</Table.Th>
-          <Table.Th>Kesilecek parçalar</Table.Th>
-          <Table.Th ta="right">Toplam</Table.Th>
-          <Table.Th>Stoktan</Table.Th>
-          {anyBought ? <Table.Th>Satın alınacak</Table.Th> : null}
-          <Table.Th>Depodan alınacak yer</Table.Th>
-        </Table.Tr>
-      </Table.Thead>
-      <Table.Tbody>
-        {items.map((i) => (
-          <Table.Tr key={`${i.item_id}-${i.length_mm}`}>
-            <Table.Td>
-              <Text size="sm" fw={600}>
-                {i.item_code}
-              </Text>
-              <Text size="xs" c="dimmed">
-                {i.item_name}
-              </Text>
-            </Table.Td>
-            <Table.Td>{i.length_label}</Table.Td>
-            <Table.Td>
-              <PiecesCell item={i} />
-            </Table.Td>
-            <Table.Td ta="right" fw={600}>
-              {barsText(i.needed)}
-            </Table.Td>
-            <Table.Td>
-              <StockCell item={i} />
-            </Table.Td>
-            {anyBought ? (
-              <Table.Td>
-                <PurchaseCell item={i} />
-              </Table.Td>
-            ) : null}
-            <Table.Td>
-              <LotsCell item={i} />
-            </Table.Td>
-          </Table.Tr>
-        ))}
-      </Table.Tbody>
-    </Table>
-  );
 }
 
 function Reviews({ reviews }: { reviews: readonly PlanReview[] }) {
@@ -346,8 +324,8 @@ export function PlanDetailModal({
     const ok = await confirm({
       title: 'Kesim Planını İmalata Ver',
       message:
-        `${row.key} planının ${readiness?.bars ?? ''} boyu stoktan düşülecek; kullanılabilir artıklar ` +
-        'Kesim Artıkları sekmesinde teslim alınmayı bekleyecek. Bu işlem geri alınamaz.',
+        `${row.key} planının ${readiness?.bars ?? ''} boyu stoktan düşülecek; kullanılabilir fireler ` +
+        'Kesim Fireleri sekmesinde teslim alınmayı bekleyecek. Bu işlem geri alınamaz.',
       confirmLabel: 'Evet, İmalata Ver',
     });
     if (!ok) return;
@@ -401,17 +379,18 @@ export function PlanDetailModal({
       ],
     },
     {
-      title: 'Boylar',
-      icon: 'fas fa-ruler-horizontal',
-      hidden: items.length === 0,
-      content: <ItemsTable items={items} />,
-    },
-    {
       title: 'Kontrol Listesi',
       icon: 'fas fa-clipboard-check',
       hidden: checks.length === 0,
       content: (
         <Stack gap={6}>
+          <Stack gap={0}>
+            {lengthTotals(items).map((line) => (
+              <Text key={line} size="sm" fw={500}>
+                {line}
+              </Text>
+            ))}
+          </Stack>
           <Text size="xs" c="dimmed">
             Bulduğunuz boyları Kontrol sütununda işaretleyin ({checkedCount}/{checks.length}). Yerinde
             saymak için Excel&apos;e de aktarabilirsiniz (dışarıdaki borular dahil).

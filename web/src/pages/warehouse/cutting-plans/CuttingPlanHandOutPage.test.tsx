@@ -210,6 +210,8 @@ it('opens on the plans waiting for the warehouse; a plan is rejected only with a
   const dialog = await openPlan('LC-0020');
   // The check list to count the bars by hand, exportable.
   expect(within(dialog).getByText('Kontrol Listesi')).toBeInTheDocument();
+  // No separate Boylar table (2026-12-18): one line per length, then the check list.
+  expect(within(dialog).queryByText('Boylar')).not.toBeInTheDocument();
   expect(within(dialog).getAllByText('Stoktan').length).toBeGreaterThan(0);
   expect(within(dialog).getByRole('button', { name: /Dışa Aktar/ })).toBeInTheDocument();
   expect(within(dialog).queryByRole('button', { name: 'İmalata Ver' })).not.toBeInTheDocument();
@@ -253,18 +255,23 @@ it('lists approved plans; only a plan whose bars are all here can be handed out'
 
   // The waiting plan says what it waits for; it cannot be handed out yet.
   let dialog = await openPlan('LC-0011');
-  expect(within(dialog).getByText('0 geldi · 1 boy Mal Kabul bekleniyor')).toBeInTheDocument();
-  expect(within(dialog).getByText('Sipariş Verildi')).toBeInTheDocument();
+  expect(within(dialog).getByText('BR-40 · 6 m: 2 boy — 1 stoktan, 1 satın alınacak')).toBeInTheDocument();
+  // The bar still to come says where it stands in purchasing.
+  expect(within(dialog).getByText('Satın alınacak · Sipariş Verildi')).toBeInTheDocument();
   expect(within(dialog).getByRole('button', { name: 'İmalata Ver' })).toBeDisabled();
   fireEvent.click(within(dialog).getAllByRole('button', { name: 'Kapat' }).at(-1)!);
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
   dialog = await openPlan('LC-0010');
-  expect(within(dialog).getByText('Depoda, bu plana ayrıldı')).toBeInTheDocument();
-  expect(within(dialog).getAllByText(/Hammadde · R-03 · döküm D-77/).length).toBeGreaterThan(0);
+  expect(within(dialog).getByText('BR-40 · 6 m: 2 boy — 1 stoktan, 1 satın alınacak (1 geldi)')).toBeInTheDocument();
+  expect(within(dialog).getByText('Satın alındı')).toBeInTheDocument();
+  // Where to pick the stock bar: the check list's Depo / Yer / Döküm No columns.
+  const stockRow = within(dialog).getByText('D-77').closest('tr')!;
+  expect(within(stockRow).getByText('Hammadde')).toBeInTheDocument();
+  expect(within(stockRow).getByText('R-03')).toBeInTheDocument();
   // The stock bar is held whole; the page says what is cut from it and what comes back.
   expect(
-    within(dialog).getAllByText('Kesilecek 1,4 m · 4,595 m artık depoya döner').length,
+    within(dialog).getAllByText('Kesilecek 1,4 m · 4,595 m fire depoya döner').length,
   ).toBeGreaterThan(0);
   fireEvent.click(within(dialog).getByRole('button', { name: 'İmalata Ver' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Evet, İmalata Ver' }));
@@ -288,7 +295,7 @@ it('puts the awaited remnants in their own tab with a bubble, one panel per plan
   renderPage();
   await screen.findByText('LC-0020');
   expect(await screen.findByText('3')).toBeInTheDocument();
-  fireEvent.click(screen.getByText('Kesim Artıkları'));
+  fireEvent.click(screen.getByText('Kesim Fireleri'));
   expect(await screen.findByText('LC-0007 · Plan LC-0007')).toBeInTheDocument();
   expect(screen.getByText('LC-0008 · Plan LC-0008')).toBeInTheDocument();
   expect(screen.getAllByText('994 mm')).toHaveLength(3);
@@ -298,7 +305,7 @@ it('puts the awaited remnants in their own tab with a bubble, one panel per plan
 
 it('receives a remnant at its measured length on a shelf', async () => {
   renderPage();
-  fireEvent.click(await screen.findByText('Kesim Artıkları'));
+  fireEvent.click(await screen.findByText('Kesim Fireleri'));
   await screen.findByText('LC-0007 · Plan LC-0007');
   fireEvent.click(screen.getAllByRole('button', { name: 'Teslim Al' })[0]!);
   const dialog = await screen.findByRole('dialog');
@@ -312,7 +319,7 @@ it('receives a remnant at its measured length on a shelf', async () => {
   expect(screen.queryByRole('option', { name: /S-01/, hidden: true })).not.toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Teslim Al' }));
   await waitFor(() =>
-    expect(notify.success).toHaveBeenCalledWith("LC-0007 boy 1 artığı Hammadde'ye alındı."),
+    expect(notify.success).toHaveBeenCalledWith("LC-0007 boy 1 firesi Hammadde'ye alındı."),
   );
   expect(posts()).toEqual([
     { path: '/linear_cutting/remnants/1/receive/', body: { length_mm: 950, location: 4 } },
@@ -321,7 +328,7 @@ it('receives a remnant at its measured length on a shelf', async () => {
 
 it('marks a remnant as not coming only with a reason', async () => {
   renderPage();
-  fireEvent.click(await screen.findByText('Kesim Artıkları'));
+  fireEvent.click(await screen.findByText('Kesim Fireleri'));
   await screen.findByText('LC-0007 · Plan LC-0007');
   fireEvent.click(screen.getAllByRole('button', { name: 'Gelmeyecek' })[1]!);
   const dialog = await screen.findByRole('dialog');
@@ -338,14 +345,14 @@ it('marks a remnant as not coming only with a reason', async () => {
 
 it("receives all of a plan's remnants at once", async () => {
   renderPage();
-  fireEvent.click(await screen.findByText('Kesim Artıkları'));
+  fireEvent.click(await screen.findByText('Kesim Fireleri'));
   await screen.findByText('LC-0007 · Plan LC-0007');
   fireEvent.click(screen.getAllByRole('button', { name: 'Tümünü Teslim Al' })[0]!);
   const dialog = await screen.findByRole('dialog');
-  expect(within(dialog).getByText(/2 artık plana göre beklenen boylarıyla/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/2 fire plana göre beklenen boylarıyla/)).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Tümünü Teslim Al' }));
   await waitFor(() =>
-    expect(notify.success).toHaveBeenCalledWith("LC-0007: 2 artık Hammadde'ye alındı."),
+    expect(notify.success).toHaveBeenCalledWith("LC-0007: 2 fire Hammadde'ye alındı."),
   );
   expect(posts()).toEqual([
     { path: '/linear_cutting/sessions/LC-0007/remnants/receive-all/', body: { location: null } },
@@ -354,7 +361,7 @@ it("receives all of a plan's remnants at once", async () => {
 
 it('shows the remnants already settled', async () => {
   renderPage();
-  fireEvent.click(await screen.findByText('Kesim Artıkları'));
+  fireEvent.click(await screen.findByText('Kesim Fireleri'));
   await screen.findByText('LC-0007 · Plan LC-0007');
   fireEvent.click(screen.getByText('Sonuçlanan'));
   const row = (await screen.findByText('Gelmeyecek / hurda')).closest('tr')!;

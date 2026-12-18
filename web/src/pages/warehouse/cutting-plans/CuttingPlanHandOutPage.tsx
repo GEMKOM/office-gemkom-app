@@ -49,7 +49,7 @@ import { PlanDetailModal, planState, type PlanStage } from './PlanDetailModal';
 // planning with the note), then hands a Lineer Kesim cutting plan's bars to the workshop. At that
 // moment the plan counts as cut: the bars leave stock and each job is charged
 // its cut length and share of the loss. Each bar's usable remnant is awaited:
-// the warehouse receives it into Hammadde (Kesim Artıkları), or marks it not
+// the warehouse receives it into Hammadde (Kesim Fireleri), or marks it not
 // coming, which makes it loss shared by the jobs on the bar.
 
 const STAGE_EMPTY: Record<PlanStage, string> = {
@@ -271,10 +271,10 @@ function ReceiveModal({
         length_mm: measured,
         location: location ? Number(location) : null,
       });
-      notify.success(`${remnant.session} boy ${remnant.bar_index} artığı Hammadde'ye alındı.`);
+      notify.success(`${remnant.session} boy ${remnant.bar_index} firesi Hammadde'ye alındı.`);
       onDone();
     } catch (e) {
-      notify.error(e, { fallback: 'Artık teslim alınamadı.' });
+      notify.error(e, { fallback: 'Fire teslim alınamadı.' });
     } finally {
       setBusy(false);
     }
@@ -284,7 +284,7 @@ function ReceiveModal({
     <FormModal
       opened
       onClose={onClose}
-      title="Artığı Teslim Al"
+      title="Fireyi Teslim Al"
       subtitle={`${remnant.session} · boy ${remnant.bar_index} · ${remnant.item_code}`}
       icon="fas fa-box-open"
       size="md"
@@ -294,7 +294,7 @@ function ReceiveModal({
       submitDisabled={!valid}
       onSubmit={(e) => void submit(e)}
     >
-      <ModalSection title="Artık" icon="fas fa-ruler-horizontal">
+      <ModalSection title="Fire" icon="fas fa-ruler-horizontal">
         <Stack gap="sm">
           <NumberInput
             label="Ölçülen boy (mm)"
@@ -339,7 +339,7 @@ function NotComingModal({
     setBusy(true);
     try {
       await remnantNotComing(remnant.id, reason.trim());
-      notify.success(`${remnant.session} boy ${remnant.bar_index} artığı fire olarak işlendi.`);
+      notify.success(`${remnant.session} boy ${remnant.bar_index} firesi hurda olarak işlendi.`);
       onDone();
     } catch (e) {
       notify.error(e, { fallback: 'Kaydedilemedi.' });
@@ -351,7 +351,7 @@ function NotComingModal({
     <FormModal
       opened
       onClose={onClose}
-      title="Artık Gelmeyecek / Hurda"
+      title="Fire Gelmeyecek / Hurda"
       subtitle={`${remnant.session} · boy ${remnant.bar_index} · ${remnant.item_code}`}
       icon="fas fa-ban"
       size="md"
@@ -399,10 +399,10 @@ function ReceiveAllModal({
     setBusy(true);
     try {
       const res = await receiveAllRemnants(plan, { location: location ? Number(location) : null });
-      notify.success(`${plan}: ${res.received} artık Hammadde'ye alındı.`);
+      notify.success(`${plan}: ${res.received} fire Hammadde'ye alındı.`);
       onDone();
     } catch (e) {
-      notify.error(e, { fallback: 'Artıklar teslim alınamadı.' });
+      notify.error(e, { fallback: 'Fireler teslim alınamadı.' });
     } finally {
       setBusy(false);
     }
@@ -420,10 +420,10 @@ function ReceiveAllModal({
       submitting={busy}
       onSubmit={(e) => void submit(e)}
     >
-      <ModalSection title="Artıklar" icon="fas fa-ruler-horizontal">
+      <ModalSection title="Fireler" icon="fas fa-ruler-horizontal">
         <Stack gap="sm">
           <Text size="sm">
-            {remnants.length} artık plana göre beklenen boylarıyla Hammadde&apos;ye girer. Ölçüsü
+            {remnants.length} fire plana göre beklenen boylarıyla Hammadde&apos;ye girer. Ölçüsü
             farklı olanı tek tek teslim alın.
           </Text>
           <LocationSelect value={location} onChange={setLocation} />
@@ -449,7 +449,7 @@ function AwaitedRemnants({
     for (const r of rows) out.set(r.session, [...(out.get(r.session) ?? []), r]);
     return [...out.entries()];
   }, [rows]);
-  if (!rows.length) return <Text c="dimmed">Teslim alınmayı bekleyen kesim artığı yok.</Text>;
+  if (!rows.length) return <Text c="dimmed">Teslim alınmayı bekleyen kesim firesi yok.</Text>;
   return (
     <>
       {plans.map(([plan, list]) => (
@@ -477,7 +477,7 @@ function AwaitedRemnants({
               <Table.Tr>
                 <Table.Th>Boy</Table.Th>
                 <Table.Th>Malzeme</Table.Th>
-                <Table.Th ta="right">Beklenen Artık</Table.Th>
+                <Table.Th ta="right">Beklenen Fire</Table.Th>
                 <Table.Th>Döküm No</Table.Th>
                 <Table.Th>Kaynak Boy</Table.Th>
                 <Table.Th>İşler</Table.Th>
@@ -537,9 +537,9 @@ function AwaitedRemnants({
 }
 
 function DoneRemnants({ rows }: { rows: PlanRemnant[] }) {
-  if (!rows.length) return <Text c="dimmed">Henüz sonuçlanan kesim artığı yok.</Text>;
+  if (!rows.length) return <Text c="dimmed">Henüz sonuçlanan kesim firesi yok.</Text>;
   return (
-    <Panel title="Sonuçlanan Kesim Artıkları" icon="fas fa-check-double">
+    <Panel title="Sonuçlanan Kesim Fireleri" icon="fas fa-check-double">
       <Table striped withTableBorder fz="sm">
         <Table.Thead>
           <Table.Tr>
@@ -604,7 +604,7 @@ function RemnantsTab({ awaited }: { awaited: ReturnType<typeof useAwaitedRemnant
           ]}
         />
         <Text size="xs" c="dimmed" maw={560}>
-          İmalata verilen boyların kullanılabilir artıkları. Teslim alınan Hammadde&apos;ye girer;
+          İmalata verilen boyların kullanılabilir fireleri. Teslim alınan Hammadde&apos;ye girer;
           gelmeyecek olan fire sayılır ve boydaki işlere dağıtılır.
         </Text>
       </Group>
@@ -613,7 +613,7 @@ function RemnantsTab({ awaited }: { awaited: ReturnType<typeof useAwaitedRemnant
           <Loader />
         </Group>
       ) : list.isError ? (
-        <Alert color="red">Kesim artıkları yüklenemedi.</Alert>
+        <Alert color="red">Kesim fireleri yüklenemedi.</Alert>
       ) : filter === 'awaited' ? (
         <AwaitedRemnants rows={rows} onAction={setAction} />
       ) : (
@@ -659,7 +659,7 @@ export function CuttingPlanHandOutPage() {
     <>
       <PageHeader
         title="Kesim Planı Çıkışı"
-        subtitle="Planlamanın onayladığı Lineer Kesim planlarının boylarını kontrol edip onaylayın; onaylanan planın talebi satın almaya geçer. Boylar gelince imalata verin: plan kesilmiş sayılır, kullanılabilir artıklar Kesim Artıkları sekmesinde teslim alınınca Hammadde'ye girer."
+        subtitle="Planlamanın onayladığı Lineer Kesim planlarının boylarını kontrol edip onaylayın; onaylanan planın talebi satın almaya geçer. Boylar gelince imalata verin: plan kesilmiş sayılır, kullanılabilir fireler Kesim Fireleri sekmesinde teslim alınınca Hammadde'ye girer."
         icon="ruler-horizontal"
         backTo="/warehouse"
       />
@@ -684,10 +684,10 @@ export function CuttingPlanHandOutPage() {
                 value: 'remnants',
                 label: (
                   <Group gap={6} wrap="nowrap" justify="center">
-                    <span>Kesim Artıkları</span>
+                    <span>Kesim Fireleri</span>
                     <CountBadge
                       count={remnants.data?.awaited_count}
-                      label="artık teslim alınmayı bekliyor"
+                      label="fire teslim alınmayı bekliyor"
                     />
                   </Group>
                 ),
