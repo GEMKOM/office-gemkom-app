@@ -446,9 +446,42 @@ export interface ReviseResult {
   split_request_number?: string | null;
 }
 
-export function revisePurchaseRequest(id: number) {
+/** One line of Revize Et's line picker: can it go back to a draft, and why not. */
+export interface ReviseOptionLine {
+  id: number;
+  code: string;
+  name: string;
+  item_description: string;
+  quantity: string;
+  unit: string;
+  suppliers: string[];
+  orders: number[];
+  revisable: boolean;
+  reason: string;
+}
+
+export interface ReviseOptions {
+  status: string;
+  /** Approved requests are revised by line; any other is revised whole. */
+  choose_lines: boolean;
+  lines: ReviseOptionLine[];
+}
+
+export function getReviseOptions(id: number, signal?: AbortSignal) {
   return legacy(
-    apiFetch<ReviseResult>(`/procurement/purchase-requests/${id}/revise/`, { method: 'POST' }),
+    apiFetch<ReviseOptions>(`/procurement/purchase-requests/${id}/revise-options/`, { signal }),
+    'Talep kalemleri yüklenemedi',
+    true,
+  );
+}
+
+/** Revize Et; `itemIds` (approved requests): only those lines go back. */
+export function revisePurchaseRequest(id: number, itemIds?: readonly number[]) {
+  return legacy(
+    apiFetch<ReviseResult>(`/procurement/purchase-requests/${id}/revise/`, {
+      method: 'POST',
+      ...(itemIds ? { body: { item_ids: itemIds } } : {}),
+    }),
     'Talep revize edilirken hata oluştu',
     // The backend says why it cannot (e.g. every order paid) in `detail`.
     true,
