@@ -192,7 +192,9 @@ export function PlanConfirmModal({
       notify.success(
         res.planning_request_number
           ? `Plan onaylandı; planlama talebi ${res.planning_request_number} satın almaya hazır.`
-          : 'Plan onaylandı; boylar stoktan ayrıldı.',
+          : res.request_after_review
+            ? 'Plan onaylandı; stoktaki boylar ayrıldı. Planlama talebi depo onaylayınca açılır.'
+            : 'Plan onaylandı; boylar stoktan ayrıldı.',
       );
       onDone(res);
     } catch (e) {
@@ -214,7 +216,7 @@ export function PlanConfirmModal({
     >
       <ModalHeader
         title="Kesim Planını Onayla"
-        subtitle="Stoktaki boylar plana ayrılır; eksik boylar tam boy olarak planlama talebine girer."
+        subtitle="Stoktaki boylar plana ayrılır. Depo onaylayınca planlama talebi açılır; eksik boylar satın almaya geçer."
         icon="fas fa-check-circle"
       />
       <ModalBody>
@@ -241,7 +243,11 @@ export function PlanConfirmModal({
               <LinesTable lines={preview.lines} />
             </ModalSection>
             {buys ? (
-              <ModalSection title="Planlama Talebi" icon="fas fa-file-alt">
+              <ModalSection
+                title="Planlama Talebi"
+                icon="fas fa-file-alt"
+                description="Talep, depo planı onaylayınca bu tarih ve öncelikle açılır."
+              >
                 <Group grow>
                   <TextInput
                     type="date"

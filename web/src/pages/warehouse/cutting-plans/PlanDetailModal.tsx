@@ -362,7 +362,9 @@ export function PlanDetailModal({
             </Anchor>
           ) : (
             <Text size="sm" c="dimmed">
-              Satın alma yok, hepsi stoktan
+              {row.warehouse_review === 'pending'
+                ? 'Onayladığınızda açılır; satın alınacak boylar talebe girer'
+                : 'Satın alma yok, hepsi stoktan'}
             </Text>
           ),
         },

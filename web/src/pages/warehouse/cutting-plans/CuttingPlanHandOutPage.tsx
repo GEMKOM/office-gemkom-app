@@ -128,7 +128,7 @@ function planColumns(stage: PlanStage): DataTableColumn<PlanRow>[] {
           </Anchor>
         ) : (
           <Text size="xs" c="dimmed">
-            Hepsi stoktan
+            {r.warehouse_review === 'pending' ? 'Onayınızla açılır' : 'Hepsi stoktan'}
           </Text>
         ),
     },
