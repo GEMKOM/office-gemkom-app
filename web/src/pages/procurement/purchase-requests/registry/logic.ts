@@ -56,6 +56,24 @@ export function registryParams(values: RegistryFilters): PurchaseRequestListPara
   return params;
 }
 
+/** A planning request number (GS-10460, GR-2026-0012, SF-2629). */
+const PLANNING_NUMBER = /^(?:GS|GR|SF)-\d[\d-]*$/i;
+
+/**
+ * The empty list's message. A planning request number that finds nothing is
+ * not a broken search: none of its lines is on a purchase request yet.
+ */
+export function emptyListMessage(q: string): string {
+  const term = q.trim();
+  if (PLANNING_NUMBER.test(term)) {
+    return (
+      `${term.toUpperCase()} kalemlerinden açılmış satın alma talebi yok. ` +
+      'Kalemleri stoktan karşılanmış ya da Satın Alma Talebi Oluştur sayfasında bekliyor olabilir.'
+    );
+  }
+  return 'Satın alma talebi bulunamadı.';
+}
+
 type SearchKeys = Pick<RegistryFilters, 'q' | 'supplier' | 'job_no' | 'requestor'>;
 
 const searching = (v: Partial<SearchKeys>) =>

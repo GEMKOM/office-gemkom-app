@@ -5,7 +5,7 @@ import { useLocation } from 'react-router';
 import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
 import { callsTo, json, page } from '../testUtils';
-import { applyWithSearchScope, listSummary } from './logic';
+import { applyWithSearchScope, emptyListMessage, listSummary } from './logic';
 import { RegistryPage } from './RegistryPage';
 
 vi.mock('@/auth/authService', () => ({
@@ -158,6 +158,27 @@ describe('RegistryPage', () => {
     expect(lastListParams().requestor).toBe('7');
   });
 
+  it('a planning request (GS) number with no purchase request says why the list is empty', async () => {
+    const base = vi.mocked(authedFetch).getMockImplementation()!;
+    vi.mocked(authedFetch).mockImplementation((url, init) => {
+      const u = new URL(String(url));
+      return u.pathname === '/procurement/purchase-requests/' && u.searchParams.get('q') === 'GS-10460'
+        ? json({ count: 0, next: null, previous: null, results: [] })
+        : base(url, init);
+    });
+    renderPage('/procurement/purchase-requests/registry/?q=GS-10460&requestor=');
+    expect(
+      await screen.findByText(
+        'GS-10460 kalemlerinden açılmış satın alma talebi yok. Kalemleri stoktan karşılanmış ya da Satın Alma Talebi Oluştur sayfasında bekliyor olabilir.',
+      ),
+    ).toBeInTheDocument();
+    expect(lastListParams()).toMatchObject({ q: 'GS-10460' });
+    expect(screen.getByLabelText('Arama')).toHaveAttribute(
+      'placeholder',
+      'Talep no, planlama talebi (GS) no, başlık, tedarikçi, malzeme, iş emri…',
+    );
+  });
+
   it('shows the suppliers and jobs of each request', async () => {
     renderPage();
     const row = (await screen.findByText('Konveyör')).closest('tr')!;
@@ -245,6 +266,18 @@ describe('applyWithSearchScope', () => {
     expect(applyWithSearchScope({ ...base, q: 'bor' }, { q: 'boru' }, '5')).toEqual({ q: 'boru' });
     expect(applyWithSearchScope(base, { status: 'submitted' } as never, '5')).toEqual({ status: 'submitted' });
     expect(applyWithSearchScope(base, { q: '   ' }, '5')).toEqual({ q: '   ' });
+  });
+});
+
+describe('emptyListMessage', () => {
+  it('explains an empty planning request search and keeps the plain message otherwise', () => {
+    expect(emptyListMessage('')).toBe('Satın alma talebi bulunamadı.');
+    expect(emptyListMessage('boru')).toBe('Satın alma talebi bulunamadı.');
+    expect(emptyListMessage('PR-2026-1070')).toBe('Satın alma talebi bulunamadı.');
+    expect(emptyListMessage('GS-10460 boru')).toBe('Satın alma talebi bulunamadı.');
+    for (const q of ['GS-10460', ' gs-10460 ', 'GR-2026-0012', 'SF-2629']) {
+      expect(emptyListMessage(q)).toMatch(/^(GS|GR|SF)-[\d-]+ kalemlerinden açılmış satın alma talebi yok\./);
+    }
   });
 });
 
