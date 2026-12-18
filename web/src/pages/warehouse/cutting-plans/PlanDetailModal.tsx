@@ -6,6 +6,7 @@ import {
   planningRequestHref,
   reviewCuttingPlan,
   type PlanReadinessItem,
+  type PlanRemnantClaim,
   type PlanReview,
   type PlanReviewDecision,
   type PlanRow,
@@ -75,8 +76,17 @@ export function lengthTotals(items: readonly PlanReadinessItem[]): string[] {
   });
 }
 
-export function checkRows(items: readonly PlanReadinessItem[]): CheckRow[] {
+export function checkRows(
+  items: readonly PlanReadinessItem[],
+  claims: readonly PlanRemnantClaim[] = [],
+): CheckRow[] {
   const rows: CheckRow[] = [];
+  // Bars from another plan's remnant not in hand yet: not "bulunamadı", but awaited.
+  const awaited = new Map<string, PlanRemnantClaim[]>();
+  for (const c of claims) {
+    if (c.status === 'held') continue;
+    awaited.set(c.item_code, [...(awaited.get(c.item_code) ?? []), c]);
+  }
   for (const i of items) {
     const base = {
       item_code: i.item_code,
@@ -98,7 +108,25 @@ export function checkRows(items: readonly PlanReadinessItem[]): CheckRow[] {
       });
     }
     // Bars not in hand yet: stock bars no longer found, bought bars not received.
-    const missingStock = (i.from_stock ?? 0) - (i.from_stock_ready ?? 0);
+    let missingStock = (i.from_stock ?? 0) - (i.from_stock_ready ?? 0);
+    for (const c of awaited.get(i.item_code) ?? []) {
+      if (missingStock <= 0) break;
+      missingStock -= 1;
+      rows.push({
+        ...base,
+        id: `${i.item_id}-${i.length_mm}-claim-${c.source_session}-${c.bar_index}`,
+        count: 1,
+        source:
+          c.status === 'broken'
+            ? `${c.source_session} artığı: ${c.reason}`
+            : `${c.source_session} artığı (kesimden sonra gelir)`,
+        warehouse: '',
+        location: '',
+        heat_number: '',
+        piece_id: null,
+        use: '',
+      });
+    }
     if (missingStock > 0) {
       rows.push({
         ...base,
@@ -306,7 +334,7 @@ export function PlanDetailModal({
   const [busy, setBusy] = useState(false);
   const readiness = row.readiness;
   const items = readiness?.items ?? [];
-  const checks = checkRows(items);
+  const checks = checkRows(items, readiness?.claims ?? []);
   const reviews = row.reviews ?? [];
   const [checkedIds, setCheckedIds] = useLocalStorage<string[]>({
     key: `cutting-plan-check:${row.key}`,
