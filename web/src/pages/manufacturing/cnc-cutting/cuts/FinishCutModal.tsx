@@ -33,7 +33,6 @@ import {
   notify,
   SelectRemote,
   StatCards,
-  StatusBadge,
   type DataTableColumn,
 } from '@/ui';
 import {
@@ -71,9 +70,6 @@ export function remnantSheets(booked: ProcessResult | undefined): CodedSheet[] {
 // stores the fire: consumed − parts − remnants. Totals are previewed live.
 // A cut on a plate line with no lot can name the line's sheets that arrived
 // in Mal kabul after the cut was made; otherwise its kg is estimated.
-
-/** The minimum short side of a remnant that goes back to stock (backend: MIN_REMNANT_SIDE_MM). */
-export const MIN_REMNANT_SIDE_MM = 500;
 
 export const kg = (value: string | number | null | undefined) =>
   value === null || value === undefined || value === ''
@@ -115,13 +111,6 @@ export function remnantInputs(
     }));
 }
 
-/** Kept as stock only when its short side reaches MIN_REMNANT_SIDE_MM (the backend's rule). */
-function scrapsAsFire(row: RemnantDraft): boolean {
-  if (plateSizeError(row) !== null) return false;
-  const { width_mm, length_mm } = plateSizeInput(row);
-  return Math.min(Number(width_mm), Number(length_mm)) < MIN_REMNANT_SIDE_MM;
-}
-
 export function RemnantRows({
   rows,
   onChange,
@@ -159,9 +148,6 @@ export function RemnantRows({
                 value={r.quantity}
                 onChange={(value) => update(r.rowId, { quantity: value })}
               />
-              {scrapsAsFire(r) ? (
-                <StatusBadge color="orange">Fire (stoğa alınmaz)</StatusBadge>
-              ) : null}
               <Button
                 size="xs"
                 variant="subtle"
@@ -232,12 +218,10 @@ export function KgSummary({
   figures,
   task,
   partsWithoutWeight = 0,
-  scrapped = false,
 }: {
   figures: KgFigures;
   task: CncTask;
   partsWithoutWeight?: number;
-  scrapped?: boolean;
 }) {
   const fire =
     figures.fire_kg === null || figures.fire_kg === undefined ? null : Number(figures.fire_kg);
@@ -296,11 +280,6 @@ export function KgSummary({
           {partsWithoutWeight} parçanın ağırlığı girilmemiş; 0 kg sayıldı, fire o kadar yüksek
           çıkar.
         </Alert>
-      ) : null}
-      {scrapped ? (
-        <Text size="xs" c="dimmed">
-          Kısa kenarı {MIN_REMNANT_SIDE_MM} mm’den kısa fire sac stoğa alınmaz; fireye sayıldı.
-        </Text>
       ) : null}
     </Stack>
   );
@@ -489,10 +468,10 @@ export function FinishCutModal({ cutKey, onClose }: { cutKey: string; onClose: (
 
             <ModalSection title="Fire Saclar" icon="fas fa-undo">
               <Text size="xs" c="dimmed" mb="xs">
-                Kesimden artan saclar: şeklini seçin (dikdörtgen, üçgen, daire ya da şekilsiz). Kısa
-                kenarı {MIN_REMNANT_SIDE_MM} mm ve üstü olanlar aynı sac kartıyla Hammadde deposuna
-                döner; daha kısası fireye sayılır. Şekilsiz sacın ağırlığı girilen tahmini alandan
-                hesaplanır. Kullanılabilir fire kalmadıysa boş bırakın.
+                Kesimden artan saclar: şeklini seçin (dikdörtgen, üçgen, daire ya da şekilsiz). Girilen
+                her fire sac, ölçüsü ne olursa olsun, aynı sac kartıyla Hammadde deposuna döner.
+                Şekilsiz sacın ağırlığı girilen tahmini alandan hesaplanır. Kullanılabilir fire
+                kalmadıysa boş bırakın.
               </Text>
               <RemnantRows rows={rows} onChange={setRows} card={card} onCard={setCard} />
             </ModalSection>
@@ -506,7 +485,6 @@ export function FinishCutModal({ cutKey, onClose }: { cutKey: string; onClose: (
                 figures={result}
                 task={t}
                 partsWithoutWeight={result.parts_without_weight}
-                scrapped={result.remnants.some((r) => !r.kept)}
               />
             ) : null}
 

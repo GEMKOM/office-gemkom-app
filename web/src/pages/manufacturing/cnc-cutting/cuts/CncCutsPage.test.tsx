@@ -321,6 +321,27 @@ it('finishing a cut asks for its remnants, then books it', async () => {
   expect(post.body).toEqual({ key: 'CNC-7', remnants: [remnant], no_remnant: false });
 });
 
+it('a remnant of any size goes back to stock (400 × 1000: no 500 mm minimum)', async () => {
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'CNC-7 durumunu değiştir' }));
+  const dialog = await screen.findByRole('dialog', { name: /Kesimi Bitir/ });
+  const finish = await within(dialog).findByRole('button', { name: 'Kesimi Bitir' });
+  fireEvent.change(within(dialog).getByLabelText('Fire sac 1 En (mm)'), { target: { value: '400' } });
+  fireEvent.change(within(dialog).getByLabelText('Fire sac 1 Boy (mm)'), { target: { value: '1000' } });
+  expect(within(dialog).queryByText(/stoğa alınmaz/)).not.toBeInTheDocument();
+  await waitFor(() => expect(finish).toBeEnabled());
+  fireEvent.click(finish);
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith('Kesim tamamlandı olarak işaretlendi'),
+  );
+  const post = calls().find((c) => c.url.pathname === '/cnc_cutting/tasks/mark-completed/')!;
+  expect(post.body).toEqual({
+    key: 'CNC-7',
+    remnants: [{ width_mm: '400', length_mm: '1000', shape: 'rectangle', quantity: 1 }],
+    no_remnant: false,
+  });
+});
+
 it('finishing a cut takes remnants by shape: a circle by its diameter, an irregular one by area', async () => {
   renderPage();
   fireEvent.click(await screen.findByRole('button', { name: 'CNC-7 durumunu değiştir' }));
