@@ -68,9 +68,11 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
     'access_procurement',
   ],
   // Talepler › Bakım Talepleri: whoever holds the Talepler grant ("Page: /general/",
-  // access_general). '/general' itself is always allowed, so the codename is
-  // asked here rather than inheriting the route. The API admits any signed-in user.
-  '/general/maintenance-requests': ['access_general'],
+  // access_general), and the warehouse staff (access_warehouse), who report
+  // faults too but hold no Talepler grant. '/general' itself is always allowed,
+  // so the codenames are asked here rather than inheriting the route. The API
+  // admits any signed-in user.
+  '/general/maintenance-requests': ['access_general', 'access_warehouse'],
   // Their own views of the fason jobs: the warehouse's and procurement's.
   '/warehouse/fason': ['access_warehouse'],
   // Kesim Planı Çıkışı: the warehouse hands Lineer Kesim plans to the workshop.
