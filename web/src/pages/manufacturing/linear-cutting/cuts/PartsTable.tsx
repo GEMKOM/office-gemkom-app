@@ -25,6 +25,7 @@ import {
   ownHeight,
   pickItem,
   reapplySetbacks,
+  exactRowText,
   metresLabel,
   round2,
   shapeSpec,
@@ -42,6 +43,10 @@ export interface PartsTableProps {
   savingId: string | null;
   /** The plan's stock length (mm), the placeholder of the Stok (m) inputs. */
   sessionStockMm?: number | null;
+  /** The saw cut (mm), for what a Tam boy row needs before optimizing. */
+  kerfMm?: number;
+  /** After optimizing: what each card's Tam boy rows buy ("6 m + 1,2 m"), by item pk. */
+  exactBuys?: ReadonlyMap<number, string>;
   onChange: (row: PartRow) => void;
   onEdit: (row: PartRow) => void;
   onSave: (row: PartRow) => void;
@@ -301,12 +306,24 @@ function GeomPanel({
   );
 }
 
+/** A Tam boy row's Stok: what it buys after optimizing, else what it needs (with saw cuts). */
+function ExactStock({ row, kerfMm, buy }: { row: PartRow; kerfMm: number; buy?: string }) {
+  const need = exactRowText(row, kerfMm);
+  return (
+    <Text size="xs" ta="center" title={buy ? `Alınacak: ${buy}` : 'Optimize edince alınacak boy hesaplanır'}>
+      {buy ?? (need ? `≈ ${need}` : 'Tam boy')}
+    </Text>
+  );
+}
+
 /** Port of the legacy parts table: rows edit in place, new rows save in bulk. */
 export function PartsTable({
   rows,
   editingId,
   savingId,
   sessionStockMm,
+  kerfMm = 0,
+  exactBuys,
   onChange,
   onEdit,
   onSave,
@@ -392,7 +409,7 @@ export function PartsTable({
             </Table.Th>
             <Table.Th w={150}>Parça Adı</Table.Th>
             <Table.Th w={120}>Resim No</Table.Th>
-            <Table.Th w={stockOpen ? 110 : 40} ta="center">
+            <Table.Th w={stockOpen ? 150 : 72} ta="center">
               {stockOpen ? (
                 <Group gap={4} justify="center" wrap="nowrap">
                   Stok (m)
@@ -555,7 +572,18 @@ export function PartsTable({
                     )}
                   </Table.Td>
                   <Table.Td>
-                    {!stockOpen ? (
+                    <Group gap={4} wrap="nowrap" justify="center">
+                    <Checkbox
+                      size="xs"
+                      aria-label={`Tam boy ${row.label || row.order}`}
+                      title="Tam boy: tam boy alınmaz; parçalar plan stok boyunu doldurur, son boy yalnız gerektiği kadar (10 cm'ye yuvarlanarak) alınır."
+                      checked={row.exact_length}
+                      disabled={!editable}
+                      onChange={(e) => onChange({ ...row, exact_length: e.currentTarget.checked })}
+                    />
+                    {row.exact_length ? (
+                      <ExactStock row={row} kerfMm={kerfMm} buy={exactBuys?.get(Number(row.item))} />
+                    ) : !stockOpen ? (
                       row.stock_m !== '' ? (
                         <Text ta="center" size="xs" title={`Stok boyu: ${stockText(row)}`}>
                           {stockText(row)}
@@ -572,6 +600,7 @@ export function PartsTable({
                     ) : (
                       <Dash center />
                     )}
+                    </Group>
                   </Table.Td>
                   <Table.Td>
                     {editable ? (

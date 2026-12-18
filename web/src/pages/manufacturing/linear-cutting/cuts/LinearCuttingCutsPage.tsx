@@ -50,6 +50,7 @@ import {
   castNumber,
   copyRow,
   emptyRow,
+  exactBuys as exactBuysOf,
   partsToRows,
   toPayload,
   validatePayload,
@@ -181,6 +182,7 @@ export function LinearCuttingCutsPage() {
     optimized && optimized.key === sessionKey && optimized.at > sessionQuery.dataUpdatedAt
       ? optimized.result
       : (session?.optimization_result ?? null);
+  const exactBuys = useMemo(() => exactBuysOf(result), [result]);
   useEffect(() => {
     // Data-quality warnings from the backend (e.g. an implausible Kesit).
     (result?.warnings ?? []).forEach((w) => notify.warning(w));
@@ -653,6 +655,8 @@ export function LinearCuttingCutsPage() {
                   editingId={editing?.rowId ?? null}
                   savingId={savingRow}
                   sessionStockMm={session.stock_length_mm}
+                  kerfMm={Number(session.kerf_mm ?? 0) || 0}
+                  exactBuys={exactBuys}
                   onChange={changeRow}
                   onEdit={(row) => setEditing(row)}
                   onSave={(row) => void saveRow(row)}

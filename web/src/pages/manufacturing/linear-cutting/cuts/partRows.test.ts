@@ -3,6 +3,8 @@ import {
   copyRow,
   effectiveHeight,
   emptyRow,
+  exactBuys,
+  exactRowText,
   nextOrder,
   partToRow,
   pickItem,
@@ -75,6 +77,7 @@ it('builds the legacy payload: casts, defaults and an explicit null setback', ()
     session: 'LC-0001',
     item: 5,
     stock_length_mm: null,
+    exact_length: false,
     label: '',
     image_no: 'R-1',
     job_no: '254-01',
@@ -204,5 +207,41 @@ describe('geometry', () => {
       profile_height_mm: '40',
       angle_left_deg: '45',
     });
+  });
+});
+
+describe('Tam boy', () => {
+  it('a row needs its parts plus the saw cuts between them', () => {
+    expect(exactRowText({ length_m: '0,7', quantity: '5' }, 5)).toBe('3,52 m');
+    expect(exactRowText({ length_m: '0.7', quantity: '1' }, 5)).toBe('0,7 m');
+    expect(exactRowText({ length_m: '', quantity: '5' }, 5)).toBe('');
+  });
+
+  it('sends exact_length and no stock length of its own', () => {
+    const row = { ...emptyRow([]), item: '5', length_m: '0,7', quantity: '5', stock_m: '12', exact_length: true };
+    expect(toPayload(row, 'LC-1')).toMatchObject({ exact_length: true, stock_length_mm: null });
+  });
+
+  it('says what each card buys after optimizing', () => {
+    const buys = exactBuys({
+      groups: [
+        {
+          item_id: 5,
+          exact_length: true,
+          stock_length_mm: 6000,
+          bars: [
+            { stock_length_mm: 1200, is_remnant: false },
+            { stock_length_mm: 6000, is_remnant: false },
+            { stock_length_mm: 1500, is_remnant: true },
+          ],
+        },
+        { item_id: 6, exact_length: true, stock_length_mm: 6000, bars: [{ stock_length_mm: 2000, is_remnant: true }] },
+        { item_id: 7, exact_length: false, stock_length_mm: 6000, bars: [{ stock_length_mm: 6000 }] },
+      ],
+    });
+    expect([...buys.entries()]).toEqual([
+      [5, '6 m + 1,2 m'],
+      [6, 'Stoktan'],
+    ]);
   });
 });
