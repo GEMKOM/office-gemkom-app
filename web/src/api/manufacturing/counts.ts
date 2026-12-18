@@ -1,6 +1,7 @@
 import { queryOptions, type QueryKey } from '@tanstack/react-query';
 import { apiFetch, type QueryParams } from '../client';
 import { listCountQueryOptions } from '../counts';
+import { OPEN_PULL_STATUSES } from '../materialTracking/pullRequests';
 
 // Counts for the manufacturing hubs, from one-row pages of the lists.
 
@@ -67,10 +68,10 @@ export function weldingEntryCountQueryOptions(date: string) {
   return listCountQueryOptions(['weldingTimeEntries'], '/welding/time-entries/', { date });
 }
 
-/** Material pull requests the warehouse has not transferred yet. */
+/** Material pull requests the warehouse has not handed out yet (Beklemede, Kısmi Verildi). */
 export function pendingPullRequestCountQueryOptions() {
   return listCountQueryOptions(['materialTracking', 'pullRequests'], '/warehouse/pull-requests/', {
-    status: 'pending',
+    status: OPEN_PULL_STATUSES,
   });
 }
 

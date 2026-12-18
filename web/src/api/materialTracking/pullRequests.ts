@@ -5,9 +5,11 @@ import { planningItemKeys } from '../planning/planningItems';
 import { pieceKeys } from '../warehouse/pieces';
 
 // Port of apis/warehouse/pullRequests.js (warehouse material pull requests).
-// mark_transferred is left out: only the saha warehouse screen calls it.
 
-export type PullRequestStatus = 'pending' | 'transferred' | 'cancelled';
+/** partial: Kısmi Verildi — part handed out, the rest still waits on the request. */
+export type PullRequestStatus = 'pending' | 'partial' | 'transferred' | 'cancelled';
+/** Still waiting for the warehouse (list filter value; the backend takes a comma list). */
+export const OPEN_PULL_STATUSES = 'pending,partial';
 export type PullRequestDestinationType = 'subcontractor' | 'team';
 
 /** A bar line's bars picked from the job's İş Emri piece stock. */
@@ -15,6 +17,8 @@ export interface MaterialPullPiece {
   id?: number;
   piece: number;
   quantity: number;
+  /** Bars of this pick handed out so far (Kısmi Verildi); missing on older backends. */
+  issued?: number;
   width_mm?: string | null;
   length_mm?: string;
   heat_number?: string;
@@ -29,7 +33,16 @@ export interface MaterialPullRequestItem {
   item_code?: string;
   item_name?: string;
   job_no?: string;
+  /** Asked for (after Kalanı Kapat: what was given; the ask is in requested_quantity). */
   quantity?: string | number | null;
+  /** Handed out so far. */
+  issued_quantity?: string | number | null;
+  /** The original ask when Kalanı Kapat cut the line down to what was given. */
+  requested_quantity?: string | number | null;
+  /** Handed out (Teslim Edildi: the whole line; Kısmi Verildi: so far). */
+  given_quantity?: string | number | null;
+  /** Still to hand out while the request is open. */
+  open_quantity?: string | number | null;
   item_unit?: string;
   /** Quantity of the planning item line itself (for the partial-delivery badge). */
   planning_quantity?: string | number | null;
@@ -69,10 +82,43 @@ export interface MaterialPullRequest {
   cancelled_by?: number | null;
   cancelled_by_name?: string;
   cancelled_at?: string | null;
+  /** Kalanı Kapat: who ended a partly given request with what was given. */
+  closed_by?: number | null;
+  closed_by_name?: string | null;
+  closed_at?: string | null;
   /** Only on the detail endpoint. */
   items?: MaterialPullRequestItem[];
+  /** Only on the detail endpoint: each Teslim Et (a request given in parts has several). */
+  handouts?: MaterialPullHandout[];
   [key: string]: unknown;
 }
+
+/** One Teslim Et: who handed out what, when. */
+export interface MaterialPullHandout {
+  id: number;
+  given_by?: number | null;
+  given_by_name?: string | null;
+  given_at?: string | null;
+  lines: {
+    id: number;
+    /** The request line. */
+    item: number;
+    item_code?: string;
+    item_name?: string;
+    item_unit?: string;
+    job_no?: string;
+    quantity: string;
+    bars?: { piece: number; length_mm: string; quantity: number }[];
+  }[];
+}
+
+/**
+ * Teslim Et in part: per request line, an amount, or for a bar line with picked lots the bars
+ * per pick (hold = the pick's id). Lines left out give nothing now.
+ */
+export type HandOutLine =
+  | { item: number; quantity: string }
+  | { item: number; pieces: { hold: number; quantity: number }[] };
 
 export type MaterialPullRequestsParams = {
   status?: string;
@@ -116,7 +162,7 @@ export interface JobStockCard {
   item_unit: string;
   material_class: string | null;
   on_hand: string;
-  /** Claimed by pending İmalata Çıkış Talepleri. */
+  /** Claimed by open İmalata Çıkış Talepleri (what is not handed out yet). */
   held: string;
   /** Still requestable: on hand less held (never below 0). */
   available: string;
@@ -181,11 +227,23 @@ export function createMaterialPullRequest(
 }
 
 /**
- * The warehouse hands the material out (İmalata Çıkış Talebi → Teslim Edildi): the stock
- * leaves İş Emri to production. Warehouse grant only (the backend checks).
+ * The warehouse hands the material out: the stock leaves İş Emri to production. Without
+ * lines everything still left goes (Teslim Edildi); with lines only those amounts, and the rest
+ * stays on the request (Kısmi Verildi). Warehouse grant only (the backend checks).
  */
-export function markPullRequestTransferred(id: number | string): Promise<MaterialPullRequest> {
+export function markPullRequestTransferred(
+  id: number | string,
+  lines?: HandOutLine[],
+): Promise<MaterialPullRequest> {
   return apiFetch<MaterialPullRequest>(`/warehouse/pull-requests/${id}/mark_transferred/`, {
+    method: 'POST',
+    ...(lines ? { body: { lines } } : {}),
+  });
+}
+
+/** Kalanı Kapat: a partly given request ends with what was given (requester or warehouse). */
+export function closePullRequestRemainder(id: number | string): Promise<MaterialPullRequest> {
+  return apiFetch<MaterialPullRequest>(`/warehouse/pull-requests/${id}/close-remainder/`, {
     method: 'POST',
   });
 }
@@ -217,7 +275,16 @@ export function useCreateMaterialPullRequest() {
 export function useMarkPullRequestTransferred() {
   const invalidate = useInvalidatePullRequests();
   return useMutation({
-    mutationFn: (id: number | string) => markPullRequestTransferred(id),
+    mutationFn: ({ id, lines }: { id: number | string; lines?: HandOutLine[] }) =>
+      markPullRequestTransferred(id, lines),
+    onSuccess: invalidate,
+  });
+}
+
+export function useClosePullRequestRemainder() {
+  const invalidate = useInvalidatePullRequests();
+  return useMutation({
+    mutationFn: (id: number | string) => closePullRequestRemainder(id),
     onSuccess: invalidate,
   });
 }

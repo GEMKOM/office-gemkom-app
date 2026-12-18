@@ -28,7 +28,7 @@ import {
   type JobStockRow,
   type PlanningStatus,
 } from './jobStock';
-import { PullRequestDetailModal } from './pullRequestShared';
+import { isOpenPullRequest, PullRequestDetailModal } from './pullRequestShared';
 import { PullRequestsList } from './pull-requests/PullRequestsPage';
 
 // Malzeme Takibi (2026-11-23): the workshop picks a job, sees what is in its
@@ -232,7 +232,8 @@ function JobMaterial({
     void queryClient.invalidateQueries({ queryKey: planningItemKeys.all });
   };
 
-  const pending = pullRows.filter((p) => p.status === 'pending').length;
+  // Kısmi Verildi still waits for the rest.
+  const pending = pullRows.filter(isOpenPullRequest).length;
   const done = cards.isSuccess && lots.isSuccess;
   const stats: PageFigure[] = [
     {
