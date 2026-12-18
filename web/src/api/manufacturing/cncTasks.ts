@@ -360,7 +360,7 @@ export interface ProcessResult {
     area_m2?: string | null;
     quantity: number;
     heat_number: string;
-    /** false: shorter than 500 mm on its short side; it is fire, not stock. */
+    /** Always true now: every remnant entered goes to stock (no minimum size since 2026-12-18). */
     kept: boolean;
     unit_kg: string | null;
     total_kg: string | null;
