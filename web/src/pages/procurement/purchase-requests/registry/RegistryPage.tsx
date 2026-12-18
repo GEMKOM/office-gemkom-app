@@ -36,6 +36,7 @@ import { EvaluationModal } from './EvaluationModal';
 import {
   applyWithSearchScope,
   CLEARED_FILTERS,
+  emptyListMessage,
   FALLBACK_STATUSES,
   listSummary,
   PROCUREMENT_TEAM_GROUP,
@@ -104,7 +105,7 @@ export function RegistryPage() {
         key: 'q',
         type: 'text',
         label: 'Arama',
-        placeholder: 'Talep no, başlık, tedarikçi, malzeme, iş emri…',
+        placeholder: 'Talep no, planlama talebi (GS) no, başlık, tedarikçi, malzeme, iş emri…',
       },
       {
         key: 'supplier',
@@ -391,7 +392,7 @@ export function RegistryPage() {
         emptyMessage={
           list.isError
             ? `Talepler yüklenirken hata oluştu: ${(list.error as Error).message}`
-            : 'Satın alma talebi bulunamadı.'
+            : emptyListMessage(values.q)
         }
         onRefresh={refresh}
         toolbar={
