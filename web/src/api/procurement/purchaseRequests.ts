@@ -437,12 +437,59 @@ export function cancelPurchaseRequest(id: number) {
   );
 }
 
-export function revisePurchaseRequest(id: number) {
+/** Revize Et's reply: the new draft; `partial` when paid / received orders
+ * stayed on the request and only the rest went to the draft (their lines sit
+ * on the cancelled `split_request_number`). */
+export interface ReviseResult {
+  draft: PurchaseRequestDraft;
+  partial?: boolean;
+  split_request_number?: string | null;
+}
+
+/** One line of Revize Et's line picker: can it go back to a draft, and why not. */
+export interface ReviseOptionLine {
+  id: number;
+  code: string;
+  name: string;
+  item_description: string;
+  quantity: string;
+  unit: string;
+  suppliers: string[];
+  orders: number[];
+  revisable: boolean;
+  reason: string;
+}
+
+export interface ReviseOptions {
+  status: string;
+  /** Approved requests are revised by line; any other is revised whole. */
+  choose_lines: boolean;
+  lines: ReviseOptionLine[];
+}
+
+export function getReviseOptions(id: number, signal?: AbortSignal) {
   return legacy(
-    post(`/procurement/purchase-requests/${id}/revise/`),
-    'Talep revize edilirken hata oluştu',
+    apiFetch<ReviseOptions>(`/procurement/purchase-requests/${id}/revise-options/`, { signal }),
+    'Talep kalemleri yüklenemedi',
+    true,
   );
 }
+
+/** Revize Et; `itemIds` (approved requests): only those lines go back. */
+export function revisePurchaseRequest(id: number, itemIds?: readonly number[]) {
+  return legacy(
+    apiFetch<ReviseResult>(`/procurement/purchase-requests/${id}/revise/`, {
+      method: 'POST',
+      ...(itemIds ? { body: { item_ids: itemIds } } : {}),
+    }),
+    'Talep revize edilirken hata oluştu',
+    // The backend says why it cannot (e.g. every order paid) in `detail`.
+    true,
+  );
+}
+
+/** Talep Oluştur with a saved draft opened on it (``?draft=<id>``). */
+export const draftUrl = (id: number) => `/procurement/purchase-requests/create?draft=${id}`;
 
 export interface AdjustOffersResponse {
   detail?: string;

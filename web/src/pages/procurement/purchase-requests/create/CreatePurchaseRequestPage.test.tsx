@@ -404,6 +404,35 @@ describe('CreatePurchaseRequestPage', () => {
     expect(within(panel()).getByText('Rulman')).toBeInTheDocument();
   });
 
+  it('opens ?draft=<id> (Revize Et) full page', async () => {
+    renderPage('/procurement/purchase-requests/create/?draft=9');
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Taslak yüklendi'));
+    expect(await screen.findByRole('button', { name: 'Panele Dön' })).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Eski taslak')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Taslağı Aç' })).toBeNull();
+    expect(callsTo('/procurement/purchase-request-draft/9/')).toHaveLength(1);
+  });
+
+  it('asks before ?draft=<id> replaces work on the page', async () => {
+    localStorage.setItem(STORAGE_KEY, toStorage(readyState()));
+    renderPage('/procurement/purchase-requests/create/?draft=9');
+    const ask = await screen.findByRole('dialog', { name: 'Taslağı Aç' });
+    expect(ask).toHaveTextContent('("Konveyör malzemeleri")');
+    fireEvent.click(within(ask).getByRole('button', { name: 'Vazgeç' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Taslağı Aç' })).toBeNull());
+    expect(callsTo('/procurement/purchase-request-draft/9/')).toHaveLength(0);
+    expect(within(panel()).getByDisplayValue('Konveyör malzemeleri')).toBeInTheDocument();
+  });
+
+  it('opens ?draft=<id> over the page work once confirmed', async () => {
+    localStorage.setItem(STORAGE_KEY, toStorage(readyState()));
+    renderPage('/procurement/purchase-requests/create/?draft=9');
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Taslağı Aç' })).getByRole('button', { name: 'Taslağı Aç' }));
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Taslak yüklendi'));
+    expect(await screen.findByDisplayValue('Eski taslak')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Panele Dön' })).toBeInTheDocument();
+  });
+
   it('refuses an empty request with the legacy messages', async () => {
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Yeni Talep' }));

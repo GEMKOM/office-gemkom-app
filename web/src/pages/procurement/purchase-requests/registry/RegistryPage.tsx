@@ -1,10 +1,11 @@
-import { Button, Group } from '@mantine/core';
+import { Anchor, Button, Group } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { hasPerm, isSuperuser } from '@/auth/authService';
 import { useCallback, useMemo, useState } from 'react';
 import { useAuth } from '@/auth/AuthProvider';
 import {
   cancelPurchaseRequest,
+  draftUrl,
   invalidatePurchaseRequests,
   purchaseRequestListQueryOptions,
   purchaseRequestSuppliersQueryOptions,
@@ -33,6 +34,7 @@ import { rfqSourceFromRequest } from '../shared/rfq/rfq';
 import { RfqDialog } from '../shared/rfq/RfqDialog';
 import { useTalepDeepLink } from '../shared/useTalepDeepLink';
 import { EvaluationModal } from './EvaluationModal';
+import { ReviseLinesModal } from './ReviseLinesModal';
 import {
   applyWithSearchScope,
   CLEARED_FILTERS,
@@ -168,28 +170,61 @@ export function RegistryPage() {
     [users.data, statuses.data, statuses.isError, suppliers.data, user],
   );
 
+  const runRevise = useCallback(
+    async (row: PurchaseRequestRow, itemIds?: readonly number[]) => {
+      const label = row.request_number || row.id;
+      try {
+        const res = await revisePurchaseRequest(row.id, itemIds);
+        const draftId = res?.draft?.id;
+        // Still inside the click's user activation, so the browser lets the tab open.
+        const tab = draftId ? window.open(draftUrl(draftId), '_blank') : null;
+        const kept = res?.partial
+          ? ` Diğer kalemler ${label} üzerinde kaldı; revize edilen kalemler ${res.split_request_number ?? ''} olarak iptal edildi.`
+          : '';
+        if (draftId && !tab) {
+          notify.success(
+            <>
+              Talep revize edildi.{kept}{' '}
+              <Anchor href={draftUrl(draftId)} target="_blank">
+                Taslağı aç
+              </Anchor>
+            </>,
+            { autoClose: false },
+          );
+        } else {
+          notify.success(`Talep revize edildi; taslak yeni sekmede açıldı.${kept}`, kept ? { autoClose: 10000 } : undefined);
+        }
+        await invalidatePurchaseRequests(queryClient);
+        return true;
+      } catch (error) {
+        notify.error(`Talep revize edilirken hata oluştu: ${(error as Error).message}`);
+        return false;
+      }
+    },
+    [queryClient],
+  );
+
+  // An approved request has orders: pick its lines. Any other is revised whole.
+  const [revising, setRevising] = useState<PurchaseRequestRow | null>(null);
   const revise = useCallback(
     async (row: PurchaseRequestRow) => {
+      if (row.status === 'approved') {
+        setRevising(row);
+        return;
+      }
       const label = row.request_number || row.id;
       const ok = await confirm({
         title: 'Revize Et',
         message:
           row.status === 'cancelled'
-            ? `"${label}" numaralı talep iptal edilmiş. Revize etmek istediğinize emin misiniz? Talep iptal olarak kalacaktır ve talebin bir kopyası taslaklara kaydedilecektir.`
-            : `"${label}" numaralı talebi revize etmek istediğinize emin misiniz? Talep iptal edilecektir ve talebin bir kopyası taslaklara kaydedilecektir.`,
+            ? `"${label}" numaralı talep iptal edilmiş. Revize etmek istediğinize emin misiniz? Talep iptal olarak kalacaktır ve talebin bir kopyası taslak olarak yeni sekmede açılacaktır.`
+            : `"${label}" numaralı talebi revize etmek istediğinize emin misiniz? Talep iptal edilecektir ve talebin bir kopyası taslak olarak yeni sekmede açılacaktır.`,
         confirmLabel: 'Revize Et',
         cancelLabel: 'İptal',
       });
-      if (!ok) return;
-      try {
-        await revisePurchaseRequest(row.id);
-        notify.success('Talep başarıyla revize edildi');
-        await invalidatePurchaseRequests(queryClient);
-      } catch (error) {
-        notify.error(`Talep revize edilirken hata oluştu: ${(error as Error).message}`);
-      }
+      if (ok) await runRevise(row);
     },
-    [queryClient],
+    [runRevise],
   );
 
   const cancel = useCallback(
@@ -447,6 +482,16 @@ export function RegistryPage() {
       ) : null}
       {quoting ? (
         <RfqDialog source={rfqSourceFromRequest(quoting)} onClose={() => setQuoting(null)} />
+      ) : null}
+      {revising ? (
+        <ReviseLinesModal
+          requestId={revising.id}
+          requestNumber={String(revising.request_number || revising.id)}
+          onClose={() => setRevising(null)}
+          onRevise={async (ids) => {
+            if (await runRevise(revising, ids)) setRevising(null);
+          }}
+        />
       ) : null}
       {evaluating !== null ? (
         <EvaluationModal

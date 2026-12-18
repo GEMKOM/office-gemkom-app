@@ -1,6 +1,7 @@
 import { Alert, Button, Stack, Text } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import {
   activePaymentTermsQueryOptions,
   availablePlanningItemsCountQueryOptions,
@@ -436,7 +437,7 @@ export function CreatePurchaseRequestPage() {
     await persistDraft(built.payload, built.payload.title);
   };
 
-  const loadDraft = async (id: number) => {
+  const loadDraft = async (id: number, opts: { full?: boolean } = {}) => {
     setDialog(null);
     try {
       const draft = await getPurchaseRequestDraft(id);
@@ -451,12 +452,50 @@ export function CreatePurchaseRequestPage() {
       setState(next);
       setTouched({});
       setMarksFor(null);
-      if (mode === 'min') setMode('docked');
+      if (opts.full) setMode('full');
+      else if (mode === 'min') setMode('docked');
       notify.success('Taslak yüklendi');
     } catch (error) {
       notify.error(`Taslak yüklenirken hata oluştu: ${(error as Error).message}`);
     }
   };
+
+  // ?draft=<id> (Revize Et opens its draft so): load it full page, once. The
+  // page keeps its work in this browser's storage, so ask before replacing any.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const draftParam = searchParams.get('draft');
+  const openedDraftParam = useRef<string | null>(null);
+  const loadDraftRef = useRef(loadDraft);
+  useLayoutEffect(() => {
+    loadDraftRef.current = loadDraft;
+  });
+  useEffect(() => {
+    if (!draftParam || openedDraftParam.current === draftParam) return;
+    openedDraftParam.current = draftParam;
+    setSearchParams(
+      (params) => {
+        const next = new URLSearchParams(params);
+        next.delete('draft');
+        return next;
+      },
+      { replace: true },
+    );
+    const id = Number(draftParam);
+    if (!Number.isInteger(id) || id <= 0) return;
+    void (async () => {
+      const current = latest.current;
+      if (hasAutosaveContent(current)) {
+        const ok = await confirm({
+          title: 'Taslağı Aç',
+          message: `Bu sayfada üzerinde çalışılan bir talep var${current.title ? ` ("${current.title}")` : ''}. Taslak onun yerine açılsın mı? Mevcut çalışmayı saklamak için Vazgeç'e basıp Taslak Kaydet'i kullanın; açılacak taslak Taslaklar'da bekler.`,
+          confirmLabel: 'Taslağı Aç',
+          cancelLabel: 'Vazgeç',
+        });
+        if (!ok) return;
+      }
+      await loadDraftRef.current(id, { full: true });
+    })();
+  }, [draftParam, setSearchParams]);
 
   const deleteDraft = async (id: number) => {
     const ok = await confirm({ message: 'Bu taslağı silmek istediğinizden emin misiniz?', danger: true });

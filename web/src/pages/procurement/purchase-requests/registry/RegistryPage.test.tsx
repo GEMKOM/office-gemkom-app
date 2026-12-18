@@ -61,14 +61,30 @@ function renderPage(route = '/procurement/purchase-requests/registry/') {
   );
 }
 
+/** What the revise endpoint answers in a test (default: a whole revise, draft 76 + id). */
+const reviseReply: { current: unknown; error: unknown } = { current: null, error: null };
+/** Rows added to the list in a test (an approved request opens the line picker). */
+const extraRows: { current: object[] } = { current: [] };
+const APPROVED = { id: 4, request_number: 'SAT-4', title: 'Termo makina', status: 'approved', po_count: 3 };
+const OPTION_LINES = [
+  { id: 41, code: '0033-A', name: 'Vana', item_description: '', quantity: '5.000', unit: 'adet', suppliers: ['Hidropaks'], orders: [1321], revisable: false, reason: 'Sipariş ödendi (PO-1321)' },
+  { id: 42, code: '0033-C', name: 'Kör tapa', item_description: '', quantity: '12.000', unit: 'adet', suppliers: ['Ermes'], orders: [1319], revisable: true, reason: '' },
+  { id: 43, code: '0033-E', name: 'Manşon', item_description: '', quantity: '4.000', unit: 'adet', suppliers: ['Ermes'], orders: [1319], revisable: true, reason: '' },
+];
+const reviseOptions: { current: unknown } = { current: null };
+
 beforeEach(() => {
+  reviseReply.current = null;
+  reviseReply.error = null;
+  extraRows.current = [];
+  reviseOptions.current = { status: 'approved', choose_lines: true, lines: OPTION_LINES };
   vi.mocked(authedFetch).mockReset();
   vi.mocked(authedFetch).mockImplementation((url, init) => {
     const u = new URL(String(url));
     const method = init?.method ?? 'GET';
     if (u.pathname === '/procurement/purchase-requests/' && method === 'GET') {
       if (u.searchParams.has('request_number') && !u.searchParams.has('page')) return json(page([ROWS[0]]));
-      return json({ count: 30, next: null, previous: null, results: ROWS });
+      return json({ count: 30, next: null, previous: null, results: [...ROWS, ...extraRows.current] });
     }
     if (u.pathname === '/procurement/purchase-requests/suppliers/')
       return json([
@@ -79,6 +95,12 @@ beforeEach(() => {
     if (u.pathname === '/procurement/status-choices/') return json([{ value: 'submitted', label: 'Gönderildi' }]);
     if (u.pathname === '/users/dropdown/') return json([{ id: 7, username: 'veli' }]);
     if (u.pathname === '/currency-rates/') return json({ rates: null });
+    if (u.pathname === '/procurement/purchase-requests/4/revise-options/') return json(reviseOptions.current);
+    const revise = u.pathname.match(/^\/procurement\/purchase-requests\/(\d+)\/revise\/$/);
+    if (revise && method === 'POST') {
+      if (reviseReply.error) return json(reviseReply.error, 400);
+      return json(reviseReply.current ?? { draft: { id: 76 + Number(revise[1]), title: '[REVİZYON]' }, partial: false });
+    }
     if (method === 'POST') return json({ ok: true });
     return json({ detail: 'not mocked' }, 404);
   });
@@ -278,7 +300,8 @@ describe('RegistryPage', () => {
     expect(within(dialog).getByLabelText('B1 teknik özellik')).toHaveValue('Ø48');
   });
 
-  it('revises from the row after confirming', async () => {
+  it('revises from the row after confirming and opens the draft in a new tab', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue({} as Window);
     renderPage();
     const row = (await screen.findByText('Konveyör')).closest('tr')!;
     fireEvent.click(within(row).getByRole('button', { name: 'Revize Et' }));
@@ -286,20 +309,106 @@ describe('RegistryPage', () => {
     expect(confirmDialog).toHaveTextContent('Talep iptal edilecektir');
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Revize Et' }));
     await waitFor(() => expect(callsTo('/procurement/purchase-requests/1/revise/', 'POST')).toHaveLength(1));
-    expect(notify.success).toHaveBeenCalledWith('Talep başarıyla revize edildi');
+    await waitFor(() => expect(open).toHaveBeenCalledWith('/procurement/purchase-requests/create?draft=77', '_blank'));
+    expect(notify.success).toHaveBeenCalledWith('Talep revize edildi; taslak yeni sekmede açıldı.', undefined);
   });
 
   it('revises a cancelled request (e.g. its order was deleted) into a draft', async () => {
+    vi.spyOn(window, 'open').mockReturnValue({} as Window);
     renderPage();
     const row = (await screen.findByText('Rulman')).closest('tr')!;
     fireEvent.click(within(row).getByRole('button', { name: 'Revize Et' }));
     const confirmDialog = await screen.findByRole('dialog', { name: 'Revize Et' });
     expect(confirmDialog).toHaveTextContent(
-      '"SAT-2" numaralı talep iptal edilmiş. Revize etmek istediğinize emin misiniz? Talep iptal olarak kalacaktır ve talebin bir kopyası taslaklara kaydedilecektir.',
+      '"SAT-2" numaralı talep iptal edilmiş. Revize etmek istediğinize emin misiniz? Talep iptal olarak kalacaktır ve talebin bir kopyası taslak olarak yeni sekmede açılacaktır.',
     );
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Revize Et' }));
     await waitFor(() => expect(callsTo('/procurement/purchase-requests/2/revise/', 'POST')).toHaveLength(1));
-    expect(notify.success).toHaveBeenCalledWith('Talep başarıyla revize edildi');
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith('/procurement/purchase-requests/create?draft=78', '_blank'));
+  });
+
+  it('says what stayed when paid orders kept part of the request', async () => {
+    vi.spyOn(window, 'open').mockReturnValue({} as Window);
+    renderPage();
+    const row = (await screen.findByText('Konveyör')).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Revize Et' }));
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Revize Et' });
+    // Reply for SAT-1 is a partial one in this test.
+    reviseReply.current = { draft: { id: 77, title: '[REVİZYON] Konveyör' }, partial: true, split_request_number: 'SAT-9' };
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Revize Et' }));
+    await waitFor(() =>
+      expect(notify.success).toHaveBeenCalledWith(
+        'Talep revize edildi; taslak yeni sekmede açıldı. Diğer kalemler SAT-1 üzerinde kaldı; revize edilen kalemler SAT-9 olarak iptal edildi.',
+        { autoClose: 10000 },
+      ),
+    );
+  });
+
+  it('offers a link when the browser blocks the new tab', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    renderPage();
+    const row = (await screen.findByText('Konveyör')).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Revize Et' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Revize Et' })).getByRole('button', { name: 'Revize Et' }));
+    await waitFor(() => expect(notify.success).toHaveBeenCalled());
+    const [message, options] = vi.mocked(notify.success).mock.calls.at(-1)!;
+    expect(options).toEqual({ autoClose: false });
+    renderWithProviders(<>{message}</>);
+    expect(screen.getByRole('link', { name: 'Taslağı aç' })).toHaveAttribute(
+      'href',
+      '/procurement/purchase-requests/create?draft=77',
+    );
+  });
+
+  it('an approved request opens the line picker; only the chosen lines are revised', async () => {
+    extraRows.current = [APPROVED];
+    const open = vi.spyOn(window, 'open').mockReturnValue({} as Window);
+    renderPage();
+    const row = (await screen.findByText('Termo makina')).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Revize Et' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Revize Et' });
+    // The paid line cannot go back and says why; the others start ticked.
+    const paid = await within(dialog).findByRole('checkbox', { name: '0033-A revize et' });
+    expect(paid).toBeDisabled();
+    expect(paid).not.toBeChecked();
+    expect(dialog).toHaveTextContent('Sipariş ödendi (PO-1321)');
+    expect(within(dialog).getByRole('checkbox', { name: '0033-C revize et' })).toBeChecked();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: '0033-E revize et' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Seçilenleri Revize Et (1)' }));
+    await waitFor(() => expect(callsTo('/procurement/purchase-requests/4/revise/', 'POST')).toHaveLength(1));
+    expect(callsTo('/procurement/purchase-requests/4/revise/', 'POST')[0]!.body).toEqual({ item_ids: [42] });
+    await waitFor(() => expect(open).toHaveBeenCalledWith('/procurement/purchase-requests/create?draft=80', '_blank'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Revize Et' })).toBeNull());
+  });
+
+  it('the line picker says when nothing can go back', async () => {
+    extraRows.current = [APPROVED];
+    reviseOptions.current = {
+      status: 'approved',
+      choose_lines: true,
+      lines: OPTION_LINES.map((l) => ({ ...l, revisable: false, reason: 'Teslim alındı: 1 / 1' })),
+    };
+    renderPage();
+    const row = (await screen.findByText('Termo makina')).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Revize Et' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Revize Et' });
+    expect(await within(dialog).findByText(/Revize edilecek kalem yok/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Seçilenleri Revize Et (0)' })).toBeDisabled();
+  });
+
+  it("shows the backend's reason when nothing can be revised", async () => {
+    reviseReply.error = { detail: 'Revize edilecek kalem yok: bu talebin siparişleri ödenmiş ya da teslim alınmış.' };
+    const open = vi.spyOn(window, 'open');
+    renderPage();
+    const row = (await screen.findByText('Konveyör')).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Revize Et' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Revize Et' })).getByRole('button', { name: 'Revize Et' }));
+    await waitFor(() =>
+      expect(notify.error).toHaveBeenCalledWith(
+        'Talep revize edilirken hata oluştu: Revize edilecek kalem yok: bu talebin siparişleri ödenmiş ya da teslim alınmış.',
+      ),
+    );
+    expect(open).not.toHaveBeenCalled();
   });
 });
 
