@@ -103,7 +103,7 @@ export function PendingRequestsPage({ embedded = false }: EmbeddableProps = {}) 
 
   const pendingColumns = useMemo<DataTableColumn<PurchaseRequestRow>[]>(
     () => [
-      ...baseColumns({ truncateDescription: false }),
+      ...baseColumns({ fit: false }),
       {
         key: 'approval_due_at',
         header: 'Son Gün',
@@ -160,7 +160,7 @@ export function PendingRequestsPage({ embedded = false }: EmbeddableProps = {}) 
 
   const approvedColumns = useMemo<DataTableColumn<PurchaseRequestRow>[]>(
     () => [
-      ...baseColumns({ truncateDescription: false }),
+      ...baseColumns({ fit: false }),
       {
         key: 'approval',
         header: 'Onay Durumu',

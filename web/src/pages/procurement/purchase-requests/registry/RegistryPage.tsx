@@ -49,6 +49,11 @@ import {
 // Port of procurement/purchase-requests/registry/registry.js.
 
 const EMPTY: PurchaseRequestRow[] = [];
+/**
+ * Below this width (a 1366 px laptop) Talep Eden and Satın Alma Emirleri start
+ * hidden so the table fits the page; the Sütunlar menu shows them again.
+ */
+const LAPTOP_BELOW = 1440;
 const REVISABLE_STATUSES = new Set(['submitted', 'approved', 'rejected', 'cancelled']);
 
 /** Legacy canWriteProcurement. */
@@ -211,12 +216,14 @@ export function RegistryPage() {
 
   const columns = useMemo<DataTableColumn<PurchaseRequestRow>[]>(
     () => [
-      ...baseColumns({ truncateDescription: true }),
+      ...baseColumns({ fit: true }).map((column) =>
+        column.key === 'requestor_username' ? { ...column, hideBelow: LAPTOP_BELOW } : column,
+      ),
       {
         key: 'supplier_names',
         header: 'Tedarikçi',
         sortable: false,
-        maxWidth: 'clamp(160px, 16vw, 260px)',
+        maxWidth: 'clamp(110px, 8.5vw, 200px)',
         cellTitle: (row) => (row.supplier_names ?? []).join(', '),
         render: (row) => listSummary(row.supplier_names),
       },
@@ -224,8 +231,9 @@ export function RegistryPage() {
         key: 'job_nos',
         header: 'İş Emri',
         sortable: false,
+        maxWidth: 'clamp(90px, 7vw, 160px)',
         cellTitle: (row) => (row.job_nos ?? []).join(', '),
-        render: (row) => <span style={{ whiteSpace: 'nowrap' }}>{listSummary(row.job_nos)}</span>,
+        render: (row) => listSummary(row.job_nos),
       },
       {
         key: 'planning_request_keys',
@@ -233,7 +241,7 @@ export function RegistryPage() {
         sortable: false,
         render: (row) =>
           Array.isArray(row.planning_request_keys) && row.planning_request_keys.length > 0 ? (
-            <Group gap={4} miw={150}>
+            <Group gap={4} maw={150}>
               {row.planning_request_keys.map((key) => (
                 <Button
                   key={key}
@@ -243,7 +251,6 @@ export function RegistryPage() {
                   size="compact-xs"
                   variant="outline"
                   color="cyan"
-                  leftSection={<i className="fas fa-clipboard-list" />}
                   onClick={(e) => e.stopPropagation()}
                 >
                   {key}
@@ -258,6 +265,7 @@ export function RegistryPage() {
         key: 'purchase_orders',
         header: 'Satın Alma Emirleri',
         sortable: false,
+        hideBelow: LAPTOP_BELOW,
         render: (row) =>
           Array.isArray(row.purchase_orders) && row.purchase_orders.length > 0 ? (
             <Group gap={4}>

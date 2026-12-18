@@ -179,6 +179,58 @@ describe('RegistryPage', () => {
     );
   });
 
+  it('fits the page: laptop screens start without Öncelik, Talep Eden and Satın Alma Emirleri', async () => {
+    const realMatchMedia = window.matchMedia;
+    const viewport = (width: number) => {
+      window.matchMedia = ((query: string) => {
+        const max = /max-width:\s*([\d.]+)px/.exec(query);
+        return {
+          matches: max ? width <= Number(max[1]) : false,
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        };
+      }) as typeof window.matchMedia;
+    };
+    const headers = () => screen.getAllByRole('columnheader').map((th) => th.textContent ?? '');
+    try {
+      viewport(1366);
+      const { unmount } = renderPage();
+      await screen.findByText('Konveyör');
+      expect(headers().join('|')).not.toMatch(/Öncelik|Talep Eden|Satın Alma Emirleri/);
+      expect(headers().join('|')).toMatch(/Tedarikçi.*İş Emri.*Planlama Talepleri/);
+      unmount();
+
+      viewport(1536);
+      renderPage();
+      await screen.findByText('Konveyör');
+      expect(headers().join('|')).toMatch(/Talep Eden.*Satın Alma Emirleri/);
+      expect(headers().join('|')).not.toMatch(/Öncelik/);
+    } finally {
+      window.matchMedia = realMatchMedia;
+    }
+  });
+
+  it('the cut Başlık shows the title and description in full on hover', async () => {
+    const base = vi.mocked(authedFetch).getMockImplementation()!;
+    vi.mocked(authedFetch).mockImplementation((url, init) => {
+      const u = new URL(String(url));
+      return u.pathname === '/procurement/purchase-requests/' && !u.searchParams.has('request_number')
+        ? json(page([{ ...ROWS[0], description: 'Proje için gerekli malzemeler', created_at: '2026-12-18T08:30:00Z' }]))
+        : base(url, init);
+    });
+    renderPage();
+    const title = await screen.findByText('Konveyör');
+    expect(title.closest('[title]')).toHaveAttribute('title', 'Konveyör\nProje için gerekli malzemeler');
+    // the date and the time on two short lines
+    const row = title.closest('tr')!;
+    expect(within(row).getByText(/2026/).innerHTML).toMatch(/2026<br>\d{2}:\d{2}/);
+  });
+
   it('shows the suppliers and jobs of each request', async () => {
     renderPage();
     const row = (await screen.findByText('Konveyör')).closest('tr')!;
