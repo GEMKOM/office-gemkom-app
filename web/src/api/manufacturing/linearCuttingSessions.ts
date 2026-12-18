@@ -133,6 +133,8 @@ export interface LinearSessionInput {
 export interface LinearConfirmResult {
   created_tasks?: string[] | null;
   planning_request_number?: string | null;
+  /** The planning request is made when the warehouse approves (Depo onayı), not at confirm. */
+  request_after_review?: boolean;
   [key: string]: unknown;
 }
 

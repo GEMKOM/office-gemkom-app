@@ -136,7 +136,7 @@ export function ConfirmResultModal({
         <Text size="sm" c="dimmed" mb="sm">
           <FaIcon icon="fas fa-hourglass-half" style={{ marginRight: 6 }} />
           Depo, Kesim Planı Çıkışı&apos;nda planın boylarını kontrol edip onaylayınca planlama talebi
-          satın almaya geçer. Depo reddederse plan notuyla size döner.
+          açılır ve satın almaya geçer. Depo reddederse plan notuyla size döner.
         </Text>
         <ModalSection title="Oluşturulan Kayıtlar">
           <Grid gap="md">
@@ -186,6 +186,10 @@ export function ConfirmResultModal({
                     Aç
                   </Button>
                 </Group>
+              ) : result?.request_after_review ? (
+                <Text c="dimmed" size="sm">
+                  Depo onaylayınca açılır.
+                </Text>
               ) : (
                 <Text c="dimmed">—</Text>
               )}

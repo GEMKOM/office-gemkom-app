@@ -759,6 +759,38 @@ describe('cutting plan flow (bars from stock, backend linear_cutting/plans.py)',
     expect(sent).toEqual([{ preview: true }, { needed_date: '2026-12-24', priority: 'normal' }]);
   });
 
+  it('says the planning request opens when the warehouse approves', async () => {
+    plan(PLAN);
+    const base = extra;
+    extra = (call) => {
+      if (call.method === 'POST' && call.path === '/linear_cutting/sessions/LC-0001/confirm/') {
+        return (call.body as { preview?: boolean }).preview
+          ? json(PREVIEW)
+          : json({
+              ...PREVIEW,
+              planning_request_number: null,
+              request_after_review: true,
+              created_tasks: ['LC-0001-B1'],
+            });
+      }
+      return base(call);
+    };
+    renderPage();
+    await screen.findByDisplayValue('Korkuluk');
+    fireEvent.click(screen.getByRole('button', { name: 'Planı Onayla' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      await within(dialog).findByText('Talep, depo planı onaylayınca bu tarih ve öncelikle açılır.'),
+    ).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Onayla' }));
+    await waitFor(() =>
+      expect(notify.success).toHaveBeenCalledWith(
+        'Plan onaylandı; stoktaki boylar ayrıldı. Planlama talebi depo onaylayınca açılır.',
+      ),
+    );
+    expect(await screen.findByText('Depo onaylayınca açılır.')).toBeInTheDocument();
+  });
+
   it('shows a confirmed plan waiting for its bars and undoes the confirm', async () => {
     plan({ ...PLAN, confirmed_at: '2026-12-10T10:00:00Z', tasks_created: true });
     renderPage();

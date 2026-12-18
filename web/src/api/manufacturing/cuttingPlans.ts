@@ -40,6 +40,8 @@ export interface PlanSummary {
 
 export interface PlanConfirmResult extends PlanSummary {
   planning_request_number: string | null;
+  /** The planning request is made when the warehouse approves (Depo onayı), not at confirm. */
+  request_after_review?: boolean;
   created_tasks: string[];
 }
 
