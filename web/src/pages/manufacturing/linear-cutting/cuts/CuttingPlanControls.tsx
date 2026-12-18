@@ -99,8 +99,8 @@ function StockTable({ stock }: { stock: PlanSummary['stock'] }) {
         </Table.Tr>
       </Table.Thead>
       <Table.Tbody>
-        {stock.map((s) => (
-          <Table.Tr key={s.piece_id}>
+        {stock.map((s, i) => (
+          <Table.Tr key={s.piece_id ?? `expected-${i}`}>
             <Table.Td>{s.item_code || '-'}</Table.Td>
             <Table.Td>
               {s.length_mm != null ? `${(s.length_mm / 1000).toLocaleString('tr-TR')} m` : '-'}
@@ -111,6 +111,36 @@ function StockTable({ stock }: { stock: PlanSummary['stock'] }) {
         ))}
       </Table.Tbody>
     </Table>
+  );
+}
+
+/** The remnants of other plans this plan counts on, and what to do when one won't come. */
+function ClaimsNote({ readiness }: { readiness: PlanReadiness }) {
+  const claims = readiness.claims ?? [];
+  if (!claims.length) return null;
+  const broken = claims.filter((c) => c.status === 'broken');
+  return (
+    <Alert
+      color={broken.length ? 'red' : 'blue'}
+      icon={<FaIcon icon={broken.length ? 'fas fa-exclamation-triangle' : 'fas fa-recycle'} />}
+    >
+      <Text size="sm" fw={500}>Başka planların artıkları</Text>
+      {claims.map((c) => (
+        <Text key={`${c.source_session}-${c.bar_index}`} size="sm">
+          {`${c.source_session} · ${c.item_code} · ${c.length_label}: `}
+          {c.status === 'held'
+            ? 'teslim alındı, bu plana ayrıldı'
+            : c.status === 'waiting'
+              ? 'o plan kesilip artığı teslim alınınca bu plana ayrılır'
+              : c.reason}
+        </Text>
+      ))}
+      {broken.length ? (
+        <Text size="sm" mt={4}>
+          Bu artık(lar) gelmeyecek: <b>Onayı Geri Al</b>&apos;a basıp planı yeniden optimize edin.
+        </Text>
+      ) : null}
+    </Alert>
   );
 }
 
@@ -522,7 +552,10 @@ export function PlanStatus({
       ) : readiness.isPending ? (
         <Loader size="xs" />
       ) : row?.readiness ? (
-        <ReadinessTable readiness={row.readiness} />
+        <>
+          <ClaimsNote readiness={row.readiness} />
+          <ReadinessTable readiness={row.readiness} />
+        </>
       ) : null}
       {cancelled ? null : (
         <Text size="xs" c="dimmed">

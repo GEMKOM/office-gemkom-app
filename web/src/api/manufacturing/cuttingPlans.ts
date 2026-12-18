@@ -10,11 +10,27 @@ import { apiFetch, apiUpload } from '../client';
 
 /** A stock lot the plan holds (count bars of it). */
 export interface PlanStockUse {
-  piece_id: number;
+  /** null for another plan's remnant (expected_from). */
+  piece_id: number | null;
   count: number;
   item_code: string | null;
   length_mm: number | null;
   warehouse: string | null;
+  /** The approved plan whose remnant this bar will be (cut and received first). */
+  expected_from?: string | null;
+}
+
+/** A remnant of another approved plan this plan counts on (backend LinearCuttingRemnantClaim). */
+export interface PlanRemnantClaim {
+  source_session: string;
+  bar_index: number;
+  item_code: string;
+  length_mm: number;
+  length_label: string;
+  needed_mm: number;
+  /** waiting: the source plan isn't cut / the remnant not received; held: received and held for this plan; broken: it won't do. */
+  status: 'waiting' | 'held' | 'broken';
+  reason: string;
 }
 
 /** Whole new bars confirm opens as one planning line. */
@@ -112,6 +128,10 @@ export interface PlanReadiness {
   request_cancelled?: boolean;
   /** Shorter ends are loss, not remnants. */
   min_remnant_mm?: number;
+  /** Remnants of other approved plans this plan counts on. */
+  claims?: PlanRemnantClaim[];
+  /** One of them won't come or came too short: undo the confirm and optimize again. */
+  claims_broken?: boolean;
 }
 
 export interface PlanRow {
