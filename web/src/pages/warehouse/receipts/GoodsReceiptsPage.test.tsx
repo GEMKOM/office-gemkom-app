@@ -566,6 +566,89 @@ it('receives a plate line with the pieces that came', async () => {
   });
 });
 
+describe('a plate line ordered in whole sheets', () => {
+  // PR-2026-1412: one 3000×6000 sheet of 1.413 kg; the kg must not be typed off the irsaliye.
+  const SHEET_LINE = {
+    ...PLATE_LINE,
+    ordered: '2826.000',
+    outstanding: '2826.000',
+    receivable: '2826.000',
+    outstanding_pieces: { width_mm: '3000.0', length_mm: '6000.0', count: 2 },
+    sheet_quantity: '1413.000',
+    receivable_sheets: 2,
+  };
+
+  async function openWith(line: object) {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) => {
+      const u = new URL(String(url), 'https://api.test');
+      if (u.pathname === '/warehouse/goods-receipts/order-lines/') return json([line]);
+      return base(url, init);
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Yeni Mal Kabul' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Yeni Mal Kabul' });
+    const order = within(dialog).getByLabelText(/Sipariş/);
+    order.focus();
+    fireEvent.change(order, { target: { value: 'Tedarik' } });
+    fireEvent.click(await screen.findByRole('option', { name: /#41 · Tedarikçi A/, hidden: true }));
+    fireEvent.change(within(dialog).getByLabelText(/İrsaliye No/), { target: { value: 'IRS-9' } });
+    return dialog;
+  }
+
+  const posted = () =>
+    calls().find((c) => c.method === 'POST' && c.url.pathname === '/warehouse/goods-receipts/')!.body;
+
+  it('takes only the sheet count; the size and kg come from the order', async () => {
+    const dialog = await openWith(SHEET_LINE);
+    const count = await within(dialog).findByLabelText('Bu teslimat 0100 0000 0010 000 000 adet');
+    expect(count).toHaveValue('2');
+    expect(within(dialog).getByText('3.000×6.000 mm · 2.826 kg')).toBeInTheDocument();
+    // No kg box and no size rows for this line.
+    expect(within(dialog).queryByLabelText('Bu teslimat 0100 0000 0010 000 000')).toBeNull();
+    expect(within(dialog).queryByLabelText('0100 0000 0010 000 000 parça 1 en')).toBeNull();
+
+    fireEvent.change(count, { target: { value: '1' } });
+    expect(within(dialog).getByText('3.000×6.000 mm · 1.413 kg')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve İşle' }));
+    await waitFor(() => expect(notify.success).toHaveBeenCalled());
+    expect(posted()).toMatchObject({
+      lines: [{ po_line: 401, quantity: '1413', pieces: [{ width_mm: '3000.0', length_mm: '6000.0', quantity: 1 }] }],
+    });
+  });
+
+  it('refuses more sheets than are still to come', async () => {
+    const dialog = await openWith(SHEET_LINE);
+    fireEvent.change(await within(dialog).findByLabelText('Bu teslimat 0100 0000 0010 000 000 adet'), {
+      target: { value: '3' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve İşle' }));
+    expect(notify.warning).toHaveBeenCalledWith('0100 0000 0010 000 000: en fazla 2 adet');
+    expect(calls().some((c) => c.method === 'POST' && c.url.pathname === '/warehouse/goods-receipts/')).toBe(false);
+  });
+
+  it('"Farklı ölçü geldi" switches the line to size and kg entry', async () => {
+    const dialog = await openWith(SHEET_LINE);
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Farklı ölçü geldi' }));
+    expect(within(dialog).getByLabelText('Bu teslimat 0100 0000 0010 000 000')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('0100 0000 0010 000 000 parça 1 en')).toBeInTheDocument();
+  });
+
+  it('says when what is left is not a whole sheet', async () => {
+    const dialog = await openWith({
+      ...SHEET_LINE,
+      ordered: '1413.000',
+      received: '1400.000',
+      outstanding: '13.000',
+      receivable: '13.000',
+      outstanding_pieces: { width_mm: '3000.0', length_mm: '6000.0', count: null },
+      receivable_sheets: 0,
+    });
+    expect(await within(dialog).findByText(/Kalan 13 kg tam sac etmiyor/)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Bu teslimat 0100 0000 0010 000 000 adet')).toBeNull();
+  });
+});
+
 it('shows the pieces a receipt brought', async () => {
   renderPage('/warehouse/goods-receipts?mk=3');
   expect(

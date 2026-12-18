@@ -116,6 +116,23 @@ export interface OrderLineState {
   size_parts?: SizeParts | null;
   /** Sized lines: the pieces still to come, to start the pieces form from. */
   outstanding_pieces?: { width_mm: string | null; length_mm: string; count: number | null } | null;
+  /** Plates ordered in whole sheets are received by sheet count only: one sheet's
+   * kg ("1413.000"); null on other lines and older backends. */
+  sheet_quantity?: string | null;
+  /** The whole sheets still to come on such a line (null on other lines). */
+  receivable_sheets?: number | null;
+}
+
+/** The kg of `count` sheets on a sheet-count line: the rest of the line when they
+ * are all the sheets still to come (no rounding crumbs left), else count × one sheet. */
+export function sheetsQuantity(
+  line: Pick<OrderLineState, 'sheet_quantity' | 'receivable_sheets' | 'receivable'>,
+  count: number,
+): number {
+  const receivable = Number(line.receivable) || 0;
+  if (count > 0 && count === line.receivable_sheets) return receivable;
+  const kg = Math.round(count * Number(line.sheet_quantity ?? 0) * 1000) / 1000;
+  return kg > receivable && kg - receivable <= 0.01 * count ? receivable : kg;
 }
 
 export interface GoodsReceiptsParams {
