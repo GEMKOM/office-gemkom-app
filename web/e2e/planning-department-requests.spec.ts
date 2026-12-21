@@ -146,6 +146,11 @@ test('admin: department requests to transfer, and the transfer form', async ({
   await expect(dialog).toContainText('Planlama Talebi Oluştur (Departman Talebinden)');
   await expect(dialog.getByLabel('Ürün kodu 2')).toHaveValue('K-2');
   await expect(dialog.getByLabel('İş no 2')).toHaveValue('24-120 - Konveyör');
-  expect(backend.callsTo('/projects/job-orders/dropdown/', 'GET')).toHaveLength(1);
+  // The form's open job orders load once; the İş Emri filter box loads all of them (?all=true).
+  expect(
+    backend
+      .callsTo('/projects/job-orders/dropdown/', 'GET')
+      .filter((c) => c.query.includes('open_only=true')),
+  ).toHaveLength(1);
   consoleErrors.expectNone();
 });
