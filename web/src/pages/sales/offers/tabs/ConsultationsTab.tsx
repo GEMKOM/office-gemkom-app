@@ -1,6 +1,7 @@
 import { ActionIcon, Anchor, Button, Group } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import {
   DEPARTMENT_CHOICES,
   offerConsultationsQueryOptions,
@@ -134,7 +135,25 @@ export function ConsultationsTab({ offer }: TabProps) {
   const query = useQuery(offerConsultationsQueryOptions(offer.id));
   const [sending, setSending] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
-  const [comments, setComments] = useState<number | null>(null);
+  // ?consult_task=<id> (a comment notification's link) opens that task's comments.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [comments, setComments] = useState<number | null>(() => {
+    const linked = Number(searchParams.get('consult_task'));
+    return Number.isInteger(linked) && linked > 0 ? linked : null;
+  });
+  const closeComments = () => {
+    setComments(null);
+    if (searchParams.has('consult_task')) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('consult_task');
+          return next;
+        },
+        { replace: true },
+      );
+    }
+  };
   const canSend = canSendConsultations(offer.status);
 
   const rows = useMemo<Row[]>(
@@ -203,7 +222,7 @@ export function ConsultationsTab({ offer }: TabProps) {
         <ConsultationCommentsModal
           offerId={offer.id}
           taskId={comments}
-          onClose={() => setComments(null)}
+          onClose={closeComments}
         />
       ) : null}
 

@@ -20,6 +20,11 @@ vi.mock('./detail/JobOrderDetailModal', () => ({
   TopicDetailModal: ({ topicId }: { topicId: number }) => <div data-testid="topic">{topicId}</div>,
   releaseReviewUrl: () => null,
 }));
+// Route access is tested with the helper; here the first target counts as openable.
+vi.mock('@/pages/shared/topic-discussion/topicSource', () => ({
+  topicSourceLink: (source?: { targets?: { link?: string }[] } | null) =>
+    source?.targets?.[0]?.link ?? null,
+}));
 vi.mock('./meeting/MeetingView', () => ({
   MeetingView: ({ jobNo }: { jobNo: string | null }) => <div data-testid="meeting">{jobNo ?? 'first'}</div>,
 }));
@@ -112,6 +117,18 @@ beforeEach(() => {
           ] });
       }
       if (path === '/projects/customers/') return json({ count: 0, results: [] });
+      // An offer consultation's topic (no job order), and one with nowhere to go.
+      if (path === '/projects/discussion-topics/2455/') {
+        return json({
+          id: 2455,
+          job_order: null,
+          title: 'Danışmanlık: TUNDISH',
+          source: { kind: 'offer', label: 'OF-2026-0375', targets: [{ link: '/design/projects?task=8378' }] },
+        });
+      }
+      if (path === '/projects/discussion-topics/77/') {
+        return json({ id: 77, job_order: null, title: 'Boş', source: { kind: 'other', targets: [] } });
+      }
     }
     if (method === 'POST' && path === '/projects/job-orders/271/start/') {
       return json({ status: 'success', message: 'İş emri başlatıldı' });
@@ -180,6 +197,18 @@ it('opens the detail modal from the job number and keeps it in the URL', async (
 it('opens a deep-linked job order with its topic', async () => {
   renderPage('/projects/project-tracking/?job_no=270&topic_id=12');
   expect(await screen.findByTestId('detail')).toHaveTextContent('270|12');
+});
+
+it('sends an old "Task-" topic link on to the record the topic belongs to', async () => {
+  renderPage('/projects/project-tracking/?job_no=Task-8378&topic_id=2455');
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?task=8378'));
+  expect(screen.queryByTestId('detail')).not.toBeInTheDocument();
+});
+
+it('opens a topic with no record to go to on its own', async () => {
+  renderPage('/projects/project-tracking/?topic_id=77');
+  expect(await screen.findByTestId('topic')).toHaveTextContent('77');
+  expect(screen.getByTestId('location')).toHaveTextContent('topic_id=77');
 });
 
 it('starts a draft job after confirming', async () => {

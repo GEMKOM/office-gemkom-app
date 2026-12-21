@@ -1,11 +1,14 @@
-import { Center, Loader, Modal } from '@mantine/core';
+import { Button, Center, Group, Loader, Modal } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
+import { useLocation } from 'react-router';
 import { topicKeys, topicQueryOptions, type DiscussionTopic } from '@/api/projects/topics';
 import { formatDateTime } from '@/lib/format';
 import { TopicDiscussion } from '@/pages/shared/topic-discussion/TopicDiscussion';
-import { useAppNavigate } from '@/shell/AppLink';
+import { openableTargets, topicSourceText } from '@/pages/shared/topic-discussion/topicSource';
+import { AppLink, useAppNavigate } from '@/shell/AppLink';
 import {
+  FaIcon,
   ModalBody,
   ModalHeader,
   ModalSection,
@@ -29,6 +32,37 @@ export function releaseReviewUrl(topic: unknown): string | null {
     return `/design/release-approvals/?release_id=${encodeURIComponent(String(t.linked_release_id))}`;
   }
   return null;
+}
+
+/**
+ * Bağlı olduğu kayıt: what the topic belongs to (an offer consultation, a
+ * job order, a planning request…) and buttons to the pages that open it,
+ * leaving out the page the user is on.
+ */
+function SourceRow({ topic }: { topic: DiscussionTopic }) {
+  const { pathname } = useLocation();
+  const text = topicSourceText(topic.source);
+  if (!text) return null;
+  const targets = openableTargets(topic.source, pathname);
+  return (
+    <FieldRow label="Bağlı olduğu kayıt" icon="fas fa-link">
+      <Group gap="xs" wrap="wrap">
+        <span>{text}</span>
+        {targets.map((target) => (
+          <Button
+            key={target.link}
+            component={AppLink}
+            to={target.link}
+            size="compact-xs"
+            variant="light"
+            leftSection={<FaIcon icon="fas fa-arrow-up-right-from-square" />}
+          >
+            {target.label}
+          </Button>
+        ))}
+      </Group>
+    </FieldRow>
+  );
 }
 
 export interface TopicDetailModalProps {
@@ -97,6 +131,8 @@ export function TopicDetailModal({ topicId, jobNo, onClose }: TopicDetailModalPr
         ) : (
           <>
             <FieldSection title="Tartışma Detayı" icon="fas fa-info-circle">
+              {/* Inside its own job order's window the job order goes without saying. */}
+              {jobNo && topic.source?.kind === 'job_order' ? null : <SourceRow topic={topic} />}
               <FieldRow label="Başlık" icon="fas fa-heading">
                 {topic.title || '-'}
               </FieldRow>
