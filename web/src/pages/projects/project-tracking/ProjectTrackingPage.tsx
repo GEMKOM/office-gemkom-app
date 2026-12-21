@@ -24,6 +24,8 @@ import {
   type JobOrderListParams,
 } from '@/api/projects/jobOrders';
 import { topicQueryOptions } from '@/api/projects/topics';
+import { topicSourceLink } from '@/pages/shared/topic-discussion/topicSource';
+import { useAppNavigate } from '@/shell/AppLink';
 import { extractResults } from '@/api/types';
 import {
   confirm,
@@ -164,6 +166,7 @@ function useElementWidth<T extends HTMLElement>() {
 
 export function ProjectTrackingPage() {
   const queryClient = useQueryClient();
+  const navigate = useAppNavigate();
   const url = useUrlFilters(URL_DEFAULTS);
   const { values, apply } = url;
   const permissions = useJobOrderPermissions();
@@ -397,16 +400,25 @@ export function ProjectTrackingPage() {
     jobNoParam && !isTaskPseudoJobNo(jobNoParam) && !inMeeting ? jobNoParam : null;
 
   const topic = useQuery({ ...topicQueryOptions(topicId ?? 0), enabled: topicId !== null });
-  const topicRedirect = topic.data ? releaseReviewUrl(topic.data) : null;
-  useEffect(() => {
-    if (topicRedirect) window.location.assign(topicRedirect);
-  }, [topicRedirect]);
   // A topic link without job_no opens its job order, or the topic alone when it has none.
   const inferredJobNo = topic.data
     ? (topic.data.job_order as string | undefined) ||
       (topic.data.job_order_no as string | undefined) ||
       null
     : null;
+  // A topic of no job order (an offer consultation's, reached by an old
+  // "?job_no=Task-8378&topic_id=" notification link) goes on to the page of
+  // its record — the department task or the offer — when the user may open one.
+  const topicRedirect = topic.data
+    ? (releaseReviewUrl(topic.data) ??
+      (!detailJobNo && !inferredJobNo
+        ? topicSourceLink(topic.data.source, '/projects/project-tracking')
+        : null))
+    : null;
+  useEffect(() => {
+    // Replace, so Back does not land on this redirect again.
+    if (topicRedirect) navigate(topicRedirect, { replace: true });
+  }, [topicRedirect, navigate]);
   useEffect(() => {
     if (topicId !== null && !detailJobNo && !topicRedirect && inferredJobNo)
       apply({ job_no: inferredJobNo });

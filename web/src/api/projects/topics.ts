@@ -23,6 +23,32 @@ export interface DiscussionAttachment {
   [key: string]: unknown;
 }
 
+/** A page that opens the record a topic belongs to (app-relative link). */
+export interface TopicSourceTarget {
+  label?: string;
+  link?: string;
+}
+
+/**
+ * Where a topic belongs (Bağlı olduğu kayıt): a job order, an offer
+ * consultation, a department task, Fason, İSG, Planlamaya Sor, a KK review or
+ * a release review. `targets` are the pages that open it, best first for the
+ * current user; `link` is the first of them.
+ */
+export interface TopicSource {
+  kind?: string;
+  kind_display?: string;
+  label?: string;
+  detail?: string | null;
+  link?: string | null;
+  targets?: TopicSourceTarget[];
+  /** Offer consultations. */
+  customer?: string;
+  offer_title?: string;
+  department_display?: string;
+  task_id?: number;
+}
+
 export interface DiscussionTopic {
   id: number;
   title?: string;
@@ -37,6 +63,7 @@ export interface DiscussionTopic {
   attachments_data?: DiscussionAttachment[];
   mentioned_users_data?: MentionedUser[];
   mentioned_groups_data?: MentionedGroup[];
+  source?: TopicSource | null;
   [key: string]: unknown;
 }
 

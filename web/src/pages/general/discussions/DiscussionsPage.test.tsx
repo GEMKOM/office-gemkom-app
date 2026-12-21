@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useLocation } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch, type ApiFetchOptions } from '@/api/client';
 import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
@@ -105,6 +105,39 @@ const THREAD = {
   ],
 };
 
+// An offer consultation's topic, as a notification link (?topic=2455) finds it.
+const CONSULT_TOPIC = {
+  id: 2455,
+  title: 'Danışmanlık: TUNDISH',
+  content: '',
+  job_order: null,
+  source: {
+    kind: 'offer',
+    kind_display: 'Teklif danışması',
+    label: 'OF-2026-0375',
+    detail: 'Dizayn · TUNDISH',
+    customer: 'ASIL CELIK',
+    link: '/design/projects?task=8378',
+    targets: [
+      { label: 'Görevi aç', link: '/design/projects?task=8378' },
+      {
+        label: 'Teklifi aç',
+        link: '/sales/offers?offer_no=OF-2026-0375&tab=consultations&consult_task=8378',
+      },
+    ],
+  },
+};
+
+/** The permission cache as a session with these pages leaves it. */
+function grantPages(routes: string[]) {
+  const perms = Object.fromEntries(
+    routes.map((route, i) => [`p${i}`, { granted: true, name: `Page: ${route}` }]),
+  );
+  localStorage.setItem('permissions', JSON.stringify(perms));
+  localStorage.setItem('user', JSON.stringify({ id: 7 }));
+  window.dispatchEvent(new StorageEvent('storage', { key: 'permissions' }));
+}
+
 type Call = { path: string; options: ApiFetchOptions };
 const calls = (): Call[] =>
   vi.mocked(apiFetch).mock.calls.map(([path, options]) => ({ path, options: options ?? {} }));
@@ -132,6 +165,8 @@ beforeEach(() => {
     }
     if (path === '/projects/discussion-topics/11/') return THREAD.topic;
     if (path === '/projects/discussion-topics/11/comments/') return THREAD.comments;
+    if (path === '/projects/discussion-topics/2455/') return CONSULT_TOPIC;
+    if (path === '/projects/discussion-topics/2455/comments/') return [];
     if (path === '/projects/discussion-comments/' && method === 'POST')
       return { id: 92, content: 'x' };
     if (path === '/projects/discussion-comments/91/' && method === 'PATCH') return { id: 91 };
@@ -156,6 +191,11 @@ function typeInto(surface: HTMLElement, html: string) {
   surface.innerHTML = html;
   fireEvent.input(surface);
 }
+
+afterEach(() => {
+  localStorage.clear();
+  window.dispatchEvent(new StorageEvent('storage', { key: 'permissions' }));
+});
 
 describe('DiscussionsPage', () => {
   it('lists my topics by latest activity and marks the ones waiting on me', async () => {
@@ -263,6 +303,35 @@ describe('DiscussionsPage', () => {
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Yorum Ekle' }));
     expect(error).toHaveBeenCalledWith('Lütfen yorum metni girin');
     expect(callsTo('/projects/discussion-comments/', 'POST')).toHaveLength(0);
+  });
+
+  it('sends a notification link on to the department task of a consultation', async () => {
+    grantPages(['/design/projects/', '/sales/offers/']);
+    renderPage('/general/discussions?topic=2455');
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?task=8378'));
+  });
+
+  it('sends whoever cannot open the department page to the offer', async () => {
+    grantPages(['/sales/offers/']);
+    renderPage('/general/discussions?topic=2455');
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent(
+        '?offer_no=OF-2026-0375&tab=consultations&consult_task=8378',
+      ),
+    );
+  });
+
+  it('opens the topic here, naming its record, when no page of it can be opened', async () => {
+    grantPages([]);
+    renderPage('/general/discussions?topic=2455');
+    const dialog = await screen.findByRole('dialog', { name: 'Danışmanlık: TUNDISH' });
+    expect(
+      within(dialog).getByText('Teklif danışması OF-2026-0375 · Dizayn · TUNDISH · ASIL CELIK'),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Kaynağa git' })).not.toBeInTheDocument();
+    // Closing it drops the link's ?topic=, so it does not reopen.
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Kapat' }).at(-1)!);
+    await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('topic='));
   });
 
   it('shows the first-visit message when there is nothing yet', async () => {
