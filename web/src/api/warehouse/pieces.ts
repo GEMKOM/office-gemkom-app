@@ -507,7 +507,7 @@ export const ORIGIN_OPTIONS = [
   { value: 'receipt', label: 'Mal kabul' },
   { value: 'manual', label: 'Elle giriş' },
   { value: 'remnant', label: 'Fire sac' },
-  { value: 'offcut', label: 'Boy artığı' },
+  { value: 'offcut', label: 'Boy firesi' },
   { value: 'migrated', label: 'Eski kayıttan aktarım' },
   { value: 'split', label: 'Bölünen parça' },
   { value: 'converted', label: 'Planlama kaleminden' },

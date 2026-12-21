@@ -124,20 +124,20 @@ function ClaimsNote({ readiness }: { readiness: PlanReadiness }) {
       color={broken.length ? 'red' : 'blue'}
       icon={<FaIcon icon={broken.length ? 'fas fa-exclamation-triangle' : 'fas fa-recycle'} />}
     >
-      <Text size="sm" fw={500}>Başka planların artıkları</Text>
+      <Text size="sm" fw={500}>Başka planların fireleri</Text>
       {claims.map((c) => (
         <Text key={`${c.source_session}-${c.bar_index}`} size="sm">
           {`${c.source_session} · ${c.item_code} · ${c.length_label}: `}
           {c.status === 'held'
-            ? 'teslim alındı, bu plana ayrıldı'
+            ? 'geldi, bu plana ayrıldı'
             : c.status === 'waiting'
-              ? 'o plan kesilip artığı teslim alınınca bu plana ayrılır'
+              ? 'o plan imalata verilince firesi bu plana ayrılır'
               : c.reason}
         </Text>
       ))}
       {broken.length ? (
         <Text size="sm" mt={4}>
-          Bu artık(lar) gelmeyecek: <b>Onayı Geri Al</b>&apos;a basıp planı yeniden optimize edin.
+          Bu fire(ler) gelmeyecek: <b>Onayı Geri Al</b>&apos;a basıp planı yeniden optimize edin.
         </Text>
       ) : null}
     </Alert>
@@ -357,7 +357,7 @@ function RemnantsTable({ remnants }: { remnants: PlanRemnant[] }) {
         <Table.Tr>
           <Table.Th>Boy</Table.Th>
           <Table.Th>Malzeme</Table.Th>
-          <Table.Th ta="right">Beklenen Artık</Table.Th>
+          <Table.Th ta="right">Beklenen Fire</Table.Th>
           <Table.Th ta="right">Teslim Alınan</Table.Th>
           <Table.Th>Durum</Table.Th>
           <Table.Th>Not</Table.Th>
@@ -460,8 +460,8 @@ export function PlanStatus({
       <Stack gap="xs" mt="sm">
         <Alert color="green" icon={<FaIcon icon="fas fa-check-double" />}>
           İmalata çıkışı yapıldı ({formatDateTime(handedOutAt)}). Kesilen boylar işlere işlendi.
-          Kullanılabilir artıklar ({session.min_remnant_mm ?? '-'} mm ve üzeri) depo teslim
-          aldığında Hammadde&apos;ye girer; gelmeyen artık fire sayılır.
+          Kullanılabilir fireler ({session.min_remnant_mm ?? '-'} mm ve üzeri) depo teslim
+          aldığında Hammadde&apos;ye girer; gelmeyen fire kayıp sayılır.
         </Alert>
         {readiness.isPending ? (
           <Loader size="xs" />
@@ -469,7 +469,7 @@ export function PlanStatus({
           <RemnantsTable remnants={remnants} />
         ) : (
           <Text size="xs" c="dimmed">
-            Bu planda kullanılabilir artık kalmadı.
+            Bu planda kullanılabilir fire kalmadı.
           </Text>
         )}
       </Stack>
@@ -582,7 +582,7 @@ export function MinRemnantSetting() {
     setBusy(true);
     try {
       await patchCuttingSettings(Number(value));
-      notify.success('En kısa artık boy kaydedildi.');
+      notify.success('En kısa fire boyu kaydedildi.');
       await queryClient.invalidateQueries({ queryKey: cuttingPlanKeys.settings() });
       setDraft(null);
     } catch (e) {
@@ -594,8 +594,8 @@ export function MinRemnantSetting() {
   return (
     <Group gap="xs" align="flex-end">
       <NumberInput
-        label="En kısa artık boy (mm)"
-        description="Bundan kısa kalan parça fire sayılır"
+        label="En kısa fire boyu (mm)"
+        description="Bundan kısa kalan parça kayıp sayılır"
         w={220}
         min={0}
         max={20000}

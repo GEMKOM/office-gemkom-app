@@ -78,6 +78,11 @@ function StateCell({ row, stage }: { row: PlanRow; stage: PlanStage }) {
           Hazır: tüm boylar depoda
         </Badge>
       ) : null}
+      {stage === 'waiting' && st.given > 0 ? (
+        <Badge color="blue" variant="light" tt="none">
+          Kısmi verildi: {st.given}/{st.bars} boy
+        </Badge>
+      ) : null}
       {st.missingStock > 0 ? (
         <Badge color="red" variant="light" tt="none">
           {st.missingStock} stok boyu bulunamadı

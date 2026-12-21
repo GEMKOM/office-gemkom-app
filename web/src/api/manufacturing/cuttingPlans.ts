@@ -74,7 +74,7 @@ export interface PlanReadinessLot {
   count: number;
   /** Parts cut from these bars at the hand-out, in mm (missing on older backends). */
   cut_mm?: number;
-  /** Remnants that come back to stock (Kesim Artıkları), one per bar, in mm. */
+  /** Fire that comes back to stock (Kesim Fireleri), one per bar, in mm. */
   remnants_mm?: number[];
 }
 
@@ -110,8 +110,11 @@ export interface PlanReadinessItem {
   /** New bars bought through the plan's planning request, and how many arrived. */
   to_buy?: number;
   to_buy_received?: number;
+  /** Held lots of the bars still to give: the warehouse can give these now. */
   lots?: PlanReadinessLot[];
   purchase?: PlanPurchaseState[];
+  /** Bars of this length already handed out (a plan may be given in parts); counted as in hand. */
+  given?: number;
   /** All bars of this length: parts cut, remnants back to stock, loss (mm). */
   cut_mm?: number;
   remnant_mm?: number;
@@ -123,7 +126,10 @@ export interface PlanReadinessItem {
 export interface PlanReadiness {
   /** False also when the plan's planning request was cancelled. */
   ready: boolean;
+  /** All bars of the plan, the ones already given included. */
   bars: number;
+  /** Bars already handed out (İmalata Ver of the bars in hand, 2026-12-21). */
+  bars_given?: number;
   items: PlanReadinessItem[];
   request_cancelled?: boolean;
   /** Shorter ends are loss, not remnants. */
@@ -358,8 +364,15 @@ export function reviewCuttingPlan(
   return apiUpload<PlanRow>(`${sessionPath(key)}warehouse-review/`, form);
 }
 
-export function handOutCuttingPlan(key: string) {
-  return apiFetch<PlanRow>(`${sessionPath(key)}hand-out/`, { method: 'POST', body: {} });
+/**
+ * İmalata Ver: every bar of the plan, or (pieceIds) only the bars cut from these
+ * held lots, the rows the warehouse ticked; the rest are given when they come.
+ */
+export function handOutCuttingPlan(key: string, pieceIds?: readonly number[]) {
+  return apiFetch<PlanRow>(`${sessionPath(key)}hand-out/`, {
+    method: 'POST',
+    body: pieceIds ? { piece_ids: pieceIds } : {},
+  });
 }
 
 export interface CuttingSettings {
@@ -398,7 +411,7 @@ export function setCuttingPlanStockLots(key: string, lots: { id: number; state: 
   });
 }
 
-/** Remnants of handed-out plans for Depo → Kesim Planı Çıkışı → Kesim Artıkları. */
+/** Fire of handed-out bars for Depo → Kesim Planı Çıkışı → Kesim Fireleri. */
 export function cuttingRemnantsQueryOptions(status: RemnantFilter) {
   return queryOptions({
     queryKey: cuttingPlanKeys.remnants(status),
