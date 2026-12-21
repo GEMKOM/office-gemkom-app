@@ -221,6 +221,24 @@ const LINES = [
   },
 ];
 
+// A Lineer Kesim plan waiting for the warehouse's stock check (Depo onayı).
+const CUTTING_PLAN = {
+  key: 'LC-0034',
+  title: 'GS-10460',
+  planning_request_number: null,
+  confirmed_at: '2026-12-18T06:36:42Z',
+  confirmed_by: 'Birhan İşbilir',
+  handed_out_at: null,
+  handed_out_by: null,
+  jobs: ['293-15'],
+  warehouse_review: 'pending',
+  readiness: {
+    ready: false,
+    bars: 2,
+    items: [{ from_stock: 1, to_buy: 1, needed: 2, ready: 1, missing: 1 }],
+  },
+};
+
 beforeEach(() => {
   drafts = [];
   approvedRows = APPROVED;
@@ -273,6 +291,9 @@ beforeEach(() => {
         { job_no: '254-01', title: 'Vinç' },
         { job_no: '254-02', title: 'Konveyör' },
       ]);
+    }
+    if (method === 'GET' && path === '/linear_cutting/plans/hand-out/') {
+      return json({ results: u.searchParams.get('stage') === 'review' ? [CUTTING_PLAN] : [] });
     }
     if (method === 'POST' && path === '/planning/requests/') return json({ id: 50 }, 201);
     if (method === 'PATCH') return json({ id: 7 });
@@ -353,6 +374,21 @@ it('shows each list in its own tab, with a bubble on the lists waiting on planni
   // Cancel is offered until converted / completed.
   expect(within(row('Rulman alımı')).getByRole('button', { name: 'İptal Et' })).toBeInTheDocument();
   expect(within(row('Tamamlanan')).queryByRole('button', { name: 'İptal Et' })).toBeNull();
+});
+
+it('lists the cutting plans in the warehouse stock check on their own tab', async () => {
+  renderPage('/planning/department-requests?tab=cutting');
+  expect(await screen.findByText('LC-0034')).toBeInTheDocument();
+  expect(tab(/^Stok Kontrolündeki Kesim Planları/)).toHaveAttribute('aria-selected', 'true');
+  expect(tab(/^Stok Kontrolündeki Kesim Planları/)).toHaveTextContent('1');
+  const plan = row('LC-0034');
+  expect(within(plan).getByText('Depo stok kontrolünde')).toBeInTheDocument();
+  expect(within(plan).getByText('293-15')).toBeInTheDocument();
+  expect(within(plan).getByRole('link', { name: 'LC-0034' })).toHaveAttribute(
+    'href',
+    '/planning/linear-cutting/cuts/?session=LC-0034',
+  );
+  expect(params(callsTo('/linear_cutting/plans/hand-out/')[0])).toEqual({ stage: 'review' });
 });
 
 it('opens on Planlama Talepleri when nothing waits on planning', async () => {

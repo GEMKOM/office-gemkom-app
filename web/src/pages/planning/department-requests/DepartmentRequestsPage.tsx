@@ -61,6 +61,10 @@ import { PlanningRequestDetailModal } from './PlanningRequestDetailModal';
 import { PlanningRequestFormModal, type PlanningRequestFormMode } from './PlanningRequestFormModal';
 import { PlanningLinesView } from './PlanningLinesView';
 import { TransferWorkflowModal } from './TransferWorkflowModal';
+import {
+  CuttingPlansInStockCheck,
+  useCuttingPlansInStockCheck,
+} from '@/pages/warehouse/cutting-plans/CuttingPlansInStockCheck';
 
 /** organization.UserGroup slug whose members make up the planlama team. */
 const PLANNING_TEAM_GROUP = 'planlama';
@@ -71,9 +75,11 @@ const PAGE_SIZE = 20;
 // Each table's filters, page and sort live in the URL under its own prefix:
 // dr_ approved department requests, erp_ pending ERP entry, pr_ planning
 // requests, ln_ their lines (PlanningLinesView), tz_ planning's drafts.
+// `cutting` lists the Lineer Kesim plans in the warehouse's stock check (Depo
+// onayı): they get a planning request only once the warehouse approves.
 // `request` opens a department request, `talep` a planning request by number
 // (the link notification e-mails and other pages build).
-const TAB_IDS = ['department', 'erp', 'planning', 'drafts'] as const;
+const TAB_IDS = ['department', 'erp', 'planning', 'cutting', 'drafts'] as const;
 type TabId = (typeof TAB_IDS)[number];
 const isTabId = (value: string): value is TabId => (TAB_IDS as readonly string[]).includes(value);
 
@@ -279,6 +285,9 @@ export function DepartmentRequestsPage() {
     planningRequestsQueryOptions({ status: 'pending_erp_entry', page_size: 1 }),
   );
   const draftCount = useQuery(planningRequestDraftsQueryOptions({ page_size: 1 }));
+  // Cutting plans in the warehouse's stock check: their count is the tab's
+  // bubble, but they wait on the warehouse, so they never pick the first tab.
+  const cuttingPlans = useCuttingPlansInStockCheck();
   const countsSettled = !approvedCount.isPending && !erpCount.isPending && !draftCount.isPending;
 
   // Without ?tab=, open the first tab with a bubble, else Planlama Talepleri.
@@ -676,6 +685,13 @@ export function DepartmentRequestsPage() {
     },
     { id: 'planning', label: 'Planlama Talepleri', icon: 'fas fa-clipboard-list' },
     {
+      id: 'cutting',
+      label: 'Stok Kontrolündeki Kesim Planları',
+      icon: 'fas fa-ruler-horizontal',
+      count: cuttingPlans.data?.results?.length,
+      countLabel: 'kesim planı depo stok kontrolünde',
+    },
+    {
       id: 'drafts',
       label: 'Taslaklar',
       icon: 'fas fa-file-pen',
@@ -821,6 +837,16 @@ export function DepartmentRequestsPage() {
               rowActions={pendingErpActions}
               emptyMessage="ERP girişi bekleyen planlama talebi bulunamadı."
               onRefresh={() => void pendingErp.refetch()}
+            />
+          </Tabs.Panel>
+
+          <Tabs.Panel value="cutting">
+            <CuttingPlansInStockCheck
+              link="planning"
+              rows={cuttingPlans.data?.results ?? []}
+              loading={cuttingPlans.isFetching}
+              error={cuttingPlans.isError}
+              onRefresh={() => void cuttingPlans.refetch()}
             />
           </Tabs.Panel>
 
