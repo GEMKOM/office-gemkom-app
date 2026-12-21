@@ -144,6 +144,9 @@ beforeEach(() => {
     if (method === 'POST' && u.pathname === '/linear_cutting/sessions/LC-0010/hand-out/') {
       return json({ ...plan('LC-0010', 0), handed_out_at: '2026-12-10T09:00:00Z' });
     }
+    if (method === 'POST' && u.pathname === '/linear_cutting/sessions/LC-0011/hand-out/') {
+      return json(plan('LC-0011', 1));
+    }
     if (method === 'GET' && u.pathname === '/linear_cutting/remnants/') {
       return u.searchParams.get('status') === 'done'
         ? json({
@@ -280,6 +283,50 @@ it('lists approved plans; only a plan whose bars are all here can be handed out'
   expect(posts.map(([u]) => new URL(String(u)).pathname)).toEqual([
     '/linear_cutting/sessions/LC-0010/hand-out/',
   ]);
+});
+
+it('gives the ticked bars in hand now; bars not in hand cannot be ticked (LC-0033, 2026-12-21)', async () => {
+  localStorage.clear();
+  renderPage();
+  await screen.findByText('LC-0020');
+  fireEvent.click(screen.getByText('Çıkış Bekleyen'));
+  const dialog = await openPlan('LC-0011');
+  // What the plan still waits for, by name.
+  expect(within(dialog).getByText(/Henüz depoda olmayan: BR-40 6 m × 1\./)).toBeInTheDocument();
+  const toCome = within(dialog).getByRole('checkbox', { name: /Satın alınacak · Sipariş Verildi kontrol edildi/ });
+  expect(toCome).toBeDisabled();
+  const inHand = within(dialog).getByRole('checkbox', { name: /Stoktan kontrol edildi/ });
+  expect(within(dialog).getByRole('button', { name: 'İmalata Ver' })).toBeDisabled();
+  fireEvent.click(inHand);
+  const give = within(dialog).getByRole('button', { name: 'Seçilenleri İmalata Ver (1 boy)' });
+  expect(give).toBeEnabled();
+  fireEvent.click(give);
+  expect(await screen.findByText(/işaretlenen 1 boyu stoktan düşülecek; kalan 1 boy/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Evet, İmalata Ver' }));
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith('LC-0011: 1 boy imalata verildi; kalan 1 boy bekleniyor.'),
+  );
+  expect(posts()).toEqual([{ path: '/linear_cutting/sessions/LC-0011/hand-out/', body: { piece_ids: [31] } }]);
+});
+
+it('marks a plan given in part on the list', async () => {
+  const partial = {
+    ...plan('LC-0012', 1),
+    readiness: { ...plan('LC-0012', 1).readiness, bars_given: 1, bars: 3 },
+  };
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) => {
+    const u = new URL(String(url));
+    if (u.pathname === '/linear_cutting/plans/hand-out/' && !u.searchParams.get('stage') && !u.searchParams.get('done')) {
+      return json({ results: [partial] });
+    }
+    return base(url, init);
+  });
+  renderPage();
+  await screen.findByText('LC-0020');
+  fireEvent.click(screen.getByText('Çıkış Bekleyen'));
+  const row = (await screen.findByText('LC-0012')).closest('tr')!;
+  expect(within(row).getByText('Kısmi verildi: 1/3 boy')).toBeInTheDocument();
 });
 
 it('shows the plans already handed out', async () => {
