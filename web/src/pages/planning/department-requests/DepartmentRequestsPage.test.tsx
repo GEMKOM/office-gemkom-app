@@ -291,6 +291,11 @@ afterEach(() => {
 });
 
 const row = (text: string) => screen.getByText(text).closest('tr')!;
+/** The form's job order list (open ones); the İş Emri filter loads all of them. */
+const formJobOrderCalls = () =>
+  callsTo('/projects/job-orders/dropdown/').filter(
+    (c) => c.url.searchParams.get('open_only') === 'true',
+  );
 const tab = (name: RegExp) => screen.getByRole('tab', { name });
 
 /** A row's stock-code search box (Mantine's select also labels a hidden input). */
@@ -329,7 +334,10 @@ it('shows each list in its own tab, with a bubble on the lists waiting on planni
   expect(params(callsTo('/users/dropdown/').find((c) => c.url.searchParams.has('group')))).toEqual({
     group: 'planlama',
   });
-  expect(callsTo('/projects/job-orders/dropdown/')).toHaveLength(0);
+  // The form's open job orders wait for the form; the İş Emri filter box lists all of them.
+  expect(callsTo('/projects/job-orders/dropdown/').map(params)).not.toContainEqual({
+    open_only: 'true',
+  });
 
   fireEvent.click(tab(/^ERP Girişi Bekleyen/));
   expect(await screen.findByText('ERP bekleyen')).toBeInTheDocument();
@@ -467,7 +475,7 @@ it('shows a department request with its rejection comments, then transfers it th
   expect(rows).toHaveLength(2);
   expect(codeInput(within(rows[1]!), 2)).toHaveValue('K-2');
   // One job-order request for every row.
-  await waitFor(() => expect(callsTo('/projects/job-orders/dropdown/')).toHaveLength(1));
+  await waitFor(() => expect(formJobOrderCalls()).toHaveLength(1));
 
   fireEvent.click(screen.getByRole('button', { name: 'Oluştur' }));
   expect(await screen.findByText('Departman Talebi Transfer İşlemi')).toBeInTheDocument();
@@ -627,7 +635,7 @@ it('a draft is reopened, sent through the 3 steps with draft_id, and Transfer Et
   expect(await screen.findByText('Taslak Planlama Talebi')).toBeInTheDocument();
   expect(notify.info).toHaveBeenCalledWith('Bu departman talebi için kaydedilmiş taslak açıldı');
   expect(callsTo('/planning/department-requests/3/')).toHaveLength(0);
-  await waitFor(() => expect(callsTo('/projects/job-orders/dropdown/')).toHaveLength(1));
+  await waitFor(() => expect(formJobOrderCalls()).toHaveLength(1));
 
   fireEvent.click(screen.getByRole('button', { name: 'Gönder' }));
   expect(await screen.findByText('Departman Talebi Transfer İşlemi')).toBeInTheDocument();
