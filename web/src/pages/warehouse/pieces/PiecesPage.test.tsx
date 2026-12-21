@@ -540,6 +540,8 @@ it('searches on the backend, in Parçalar and in Kartlar', async () => {
     expect(call?.url.searchParams.get('search')).toBe('hardox 1500x3000');
     expect(call?.url.searchParams.get('in_stock')).toBe('true');
     expect(call?.url.searchParams.get('kind')).toBe('plate');
+    // The stock list also finds a card by its lots' sizes: not card-only.
+    expect(call?.url.searchParams.has('card_only')).toBe(false);
   });
 });
 
@@ -630,6 +632,8 @@ it('Sac Stoğu asks only for plates: pieces, cards and the card picker', async (
     (c) => c.url.pathname === '/warehouse/pieces/cards/' && c.url.searchParams.get('search'),
   )!;
   expect(search.url.searchParams.get('kind')).toBe('plate');
+  // A dropdown matches the card itself, never its lots' sizes.
+  expect(search.url.searchParams.get('card_only')).toBe('true');
 });
 
 it('groups the sheets of a card and size in one row, opened to each sheet', async () => {
