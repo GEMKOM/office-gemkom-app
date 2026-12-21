@@ -111,8 +111,12 @@ const calls = () =>
     body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
   }));
 
+// Lineer Kesim plans waiting for the warehouse's stock check (Depo onayı).
+let cuttingPlans: object[] = [];
+
 beforeEach(() => {
   hammaddeLots = [BAR_LOT];
+  cuttingPlans = [];
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url, init) => {
     const u = new URL(String(url));
@@ -137,6 +141,8 @@ beforeEach(() => {
     if (u.pathname === '/planning/requests/warehouse_requests/')
       return json({ count: 1, next: null, previous: null, results: [REQUEST] });
     if (u.pathname === '/planning/requests/41/') return json(REQUEST);
+    if (u.pathname === '/linear_cutting/plans/hand-out/')
+      return json({ results: u.searchParams.get('stage') === 'review' ? cuttingPlans : [] });
     if (u.pathname === '/warehouse/pieces/')
       return json({
         count: hammaddeLots.length,
@@ -176,6 +182,38 @@ it('lists the requests waiting for the warehouse', async () => {
   expect(screen.getByText('Depo kontrolü bekliyor')).toBeInTheDocument();
   const list = calls().find((c) => c.url.pathname === '/planning/requests/warehouse_requests/')!;
   expect(list.url.searchParams.get('status')).toBe('pending_inventory');
+});
+
+it('shows the cutting plans in the stock check beside the requests, only when there are any', async () => {
+  cuttingPlans = [
+    {
+      key: 'LC-0034',
+      title: 'GS-10460',
+      planning_request_number: null,
+      confirmed_at: '2026-12-18T06:36:42Z',
+      confirmed_by: 'Birhan İşbilir',
+      handed_out_at: null,
+      handed_out_by: null,
+      jobs: ['293-15'],
+      warehouse_review: 'pending',
+      readiness: { ready: false, bars: 1, items: [{ from_stock: 1, to_buy: 0 }] },
+    },
+  ];
+  renderPage();
+  expect(await screen.findByText('LC-0034')).toBeInTheDocument();
+  expect(screen.getByText('Stok Kontrolündeki Kesim Planları')).toBeInTheDocument();
+  expect(screen.getByText('Depo stok kontrolünde')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'LC-0034' })).toHaveAttribute(
+    'href',
+    '/warehouse/cutting-plans',
+  );
+  expect(screen.getByText('GS-10380')).toBeInTheDocument();
+});
+
+it('leaves the cutting plan list out when no plan waits', async () => {
+  renderPage();
+  expect(await screen.findByText('GS-10380')).toBeInTheDocument();
+  expect(screen.queryByText('Stok Kontrolündeki Kesim Planları')).toBeNull();
 });
 
 it('shows Hammadde per line, fills what is in stock and finishes the check', async () => {

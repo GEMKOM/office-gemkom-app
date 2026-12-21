@@ -1,4 +1,13 @@
-import { Alert, Button, Group, NumberInput, SegmentedControl, Table, Text } from '@mantine/core';
+import {
+  Alert,
+  Box,
+  Button,
+  Group,
+  NumberInput,
+  SegmentedControl,
+  Table,
+  Text,
+} from '@mantine/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useState } from 'react';
 import {
@@ -32,6 +41,11 @@ import {
   type StockCheckLine,
 } from './exportStockCheck';
 import { StockCheckReport } from './StockCheckReport';
+import type { PlanRow } from '@/api/manufacturing/cuttingPlans';
+import {
+  CuttingPlansInStockCheck,
+  useCuttingPlansInStockCheck,
+} from '@/pages/warehouse/cutting-plans/CuttingPlansInStockCheck';
 import {
   confirm,
   DataTable,
@@ -53,6 +67,7 @@ import {
 const URL_DEFAULTS = { view: 'bekleyen', search: '', page: '1', page_size: '20', request: '' };
 const PAGE_SIZE = 20;
 const EMPTY: PlanningRequest[] = [];
+const EMPTY_PLANS: PlanRow[] = [];
 
 const PRIORITY: Record<string, { label: string; color: 'grey' | 'orange' | 'red' }> = {
   normal: { label: 'Normal', color: 'grey' },
@@ -157,6 +172,10 @@ export function StockCheckPage() {
     placeholderData: keepPreviousData,
   });
   const openId = Number.parseInt(values.request, 10);
+  // Lineer Kesim plans waiting for the warehouse's stock check (Depo onayı on
+  // Kesim Planı Çıkışı): shown here too, beside the requests, when there are any.
+  const cuttingPlans = useCuttingPlansInStockCheck();
+  const cuttingRows = cuttingPlans.data?.results ?? EMPTY_PLANS;
 
   return (
     <>
@@ -166,6 +185,16 @@ export function StockCheckPage() {
         icon="clipboard-check"
         backTo="/warehouse"
       />
+      {view === 'bekleyen' && cuttingRows.length > 0 ? (
+        <Box mb="lg">
+          <CuttingPlansInStockCheck
+            link="warehouse"
+            rows={cuttingRows}
+            loading={cuttingPlans.isFetching}
+            onRefresh={() => void cuttingPlans.refetch()}
+          />
+        </Box>
+      ) : null}
       <DataTable
         columnsKey="stock-check"
         title="Depo Kontrolü"
