@@ -291,6 +291,11 @@ afterEach(() => {
 });
 
 const row = (text: string) => screen.getByText(text).closest('tr')!;
+/** The form's job order list (open ones); the İş Emri filter loads all of them. */
+const formJobOrderCalls = () =>
+  callsTo('/projects/job-orders/dropdown/').filter(
+    (c) => c.url.searchParams.get('open_only') === 'true',
+  );
 const tab = (name: RegExp) => screen.getByRole('tab', { name });
 
 /** A row's stock-code search box (Mantine's select also labels a hidden input). */
@@ -329,7 +334,10 @@ it('shows each list in its own tab, with a bubble on the lists waiting on planni
   expect(params(callsTo('/users/dropdown/').find((c) => c.url.searchParams.has('group')))).toEqual({
     group: 'planlama',
   });
-  expect(callsTo('/projects/job-orders/dropdown/')).toHaveLength(0);
+  // The form's open job orders wait for the form; the İş Emri filter box lists all of them.
+  expect(callsTo('/projects/job-orders/dropdown/').map(params)).not.toContainEqual({
+    open_only: 'true',
+  });
 
   fireEvent.click(tab(/^ERP Girişi Bekleyen/));
   expect(await screen.findByText('ERP bekleyen')).toBeInTheDocument();
@@ -365,6 +373,38 @@ it('opens on Planlama Talepleri when nothing waits on planning', async () => {
   expect(tab(/^ERP Girişi Bekleyen/)).toHaveAccessibleName('ERP Girişi Bekleyen');
   // Nothing was put in the URL: a reload decides again.
   expect(screen.getByTestId('location')).not.toHaveTextContent('tab=');
+});
+
+it('filters every request list by İş Emri from the URL', async () => {
+  renderPage(
+    '/planning/department-requests?tab=department&dr_job_no=293-11&erp_job_no=304-05&pr_job_no=293-15',
+  );
+  expect(await screen.findByText('ayse')).toBeInTheDocument();
+  expect(callsTo('/planning/department-requests/approved_requests/').map(params)).toContainEqual({
+    page: '1',
+    page_size: '20',
+    ordering: '-id',
+    job_no: '293-11',
+  });
+
+  fireEvent.click(tab(/^ERP Girişi Bekleyen/));
+  expect(await screen.findByText('ERP bekleyen')).toBeInTheDocument();
+  expect(callsTo('/planning/requests/').map(params)).toContainEqual({
+    page: '1',
+    page_size: '20',
+    ordering: '-id',
+    status: 'pending_erp_entry',
+    job_no: '304-05',
+  });
+
+  fireEvent.click(tab(/^Planlama Talepleri/));
+  expect(await screen.findByText('Rulman alımı')).toBeInTheDocument();
+  expect(callsTo('/planning/requests/').map(params)).toContainEqual({
+    page: '1',
+    page_size: '20',
+    ordering: '-id',
+    job_no: '293-15',
+  });
 });
 
 it('lists the lines of the planning requests, with their filters in the URL', async () => {
@@ -435,7 +475,7 @@ it('shows a department request with its rejection comments, then transfers it th
   expect(rows).toHaveLength(2);
   expect(codeInput(within(rows[1]!), 2)).toHaveValue('K-2');
   // One job-order request for every row.
-  await waitFor(() => expect(callsTo('/projects/job-orders/dropdown/')).toHaveLength(1));
+  await waitFor(() => expect(formJobOrderCalls()).toHaveLength(1));
 
   fireEvent.click(screen.getByRole('button', { name: 'Oluştur' }));
   expect(await screen.findByText('Departman Talebi Transfer İşlemi')).toBeInTheDocument();
@@ -595,7 +635,7 @@ it('a draft is reopened, sent through the 3 steps with draft_id, and Transfer Et
   expect(await screen.findByText('Taslak Planlama Talebi')).toBeInTheDocument();
   expect(notify.info).toHaveBeenCalledWith('Bu departman talebi için kaydedilmiş taslak açıldı');
   expect(callsTo('/planning/department-requests/3/')).toHaveLength(0);
-  await waitFor(() => expect(callsTo('/projects/job-orders/dropdown/')).toHaveLength(1));
+  await waitFor(() => expect(formJobOrderCalls()).toHaveLength(1));
 
   fireEvent.click(screen.getByRole('button', { name: 'Gönder' }));
   expect(await screen.findByText('Departman Talebi Transfer İşlemi')).toBeInTheDocument();

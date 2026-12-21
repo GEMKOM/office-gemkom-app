@@ -43,13 +43,14 @@ const URL_DEFAULTS = {
   department: '',
   priority: '',
   requestor: '',
+  job_no: '',
   page: '1',
   page_size: '20',
   ordering: '-id',
   request: '',
 };
 
-type FilterKeys = 'search' | 'status' | 'department' | 'priority' | 'requestor';
+type FilterKeys = 'search' | 'status' | 'department' | 'priority' | 'requestor' | 'job_no';
 type FilterState = Record<FilterKeys, string>;
 
 const EMPTY_FILTERS: FilterState = {
@@ -58,6 +59,7 @@ const EMPTY_FILTERS: FilterState = {
   department: '',
   priority: '',
   requestor: '',
+  job_no: '',
 };
 const EMPTY_ROWS: DepartmentRequest[] = [];
 
@@ -91,8 +93,16 @@ export function DepartmentRequestsListPage() {
       department: values.department,
       priority: values.priority,
       requestor: values.requestor,
+      job_no: values.job_no,
     }),
-    [values.search, values.status, values.department, values.priority, values.requestor],
+    [
+      values.search,
+      values.status,
+      values.department,
+      values.priority,
+      values.requestor,
+      values.job_no,
+    ],
   );
 
   // Talep Eden filters everyone's requests; the user's own need no picker.
@@ -140,6 +150,14 @@ export function DepartmentRequestsListPage() {
           label: userLabel(u),
         })),
       },
+      {
+        // The requests with a row on the job or one of its sub-jobs.
+        type: 'text',
+        key: 'job_no',
+        label: 'İş Emri',
+        placeholder: 'İş emri numarası...',
+        suggestions: 'jobOrders',
+      },
     ],
     [users.data, users.isError],
   );
@@ -165,6 +183,7 @@ export function DepartmentRequestsListPage() {
     ...(filters.department ? { department: filters.department } : {}),
     ...(filters.priority ? { priority: filters.priority } : {}),
     ...(requestor ? { requestor } : {}),
+    ...(filters.job_no.trim() ? { job_no: filters.job_no.trim() } : {}),
   };
   const list = useQuery({
     ...departmentRequestsQueryOptions(params),
