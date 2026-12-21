@@ -367,6 +367,38 @@ it('opens on Planlama Talepleri when nothing waits on planning', async () => {
   expect(screen.getByTestId('location')).not.toHaveTextContent('tab=');
 });
 
+it('filters every request list by İş Emri from the URL', async () => {
+  renderPage(
+    '/planning/department-requests?tab=department&dr_job_no=293-11&erp_job_no=304-05&pr_job_no=293-15',
+  );
+  expect(await screen.findByText('ayse')).toBeInTheDocument();
+  expect(callsTo('/planning/department-requests/approved_requests/').map(params)).toContainEqual({
+    page: '1',
+    page_size: '20',
+    ordering: '-id',
+    job_no: '293-11',
+  });
+
+  fireEvent.click(tab(/^ERP Girişi Bekleyen/));
+  expect(await screen.findByText('ERP bekleyen')).toBeInTheDocument();
+  expect(callsTo('/planning/requests/').map(params)).toContainEqual({
+    page: '1',
+    page_size: '20',
+    ordering: '-id',
+    status: 'pending_erp_entry',
+    job_no: '304-05',
+  });
+
+  fireEvent.click(tab(/^Planlama Talepleri/));
+  expect(await screen.findByText('Rulman alımı')).toBeInTheDocument();
+  expect(callsTo('/planning/requests/').map(params)).toContainEqual({
+    page: '1',
+    page_size: '20',
+    ordering: '-id',
+    job_no: '293-15',
+  });
+});
+
 it('lists the lines of the planning requests, with their filters in the URL', async () => {
   renderPage(
     '/planning/department-requests?tab=planning&view=lines&ln_line_status=in_pr&ln_line_status=to_buy' +

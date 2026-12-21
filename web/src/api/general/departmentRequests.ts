@@ -98,6 +98,8 @@ export type DepartmentRequestsParams = {
   department?: string;
   priority?: string;
   requestor?: string;
+  /** Requests with a row on this job or one of its sub-jobs (293-11 finds 293-11-04). */
+  job_no?: string;
   /**
    * material: Departman Talepleri (no fason requests); fason: the workshop
    * fason requests (Fason Talepleri). Unset: every request (planning, approvals).

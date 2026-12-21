@@ -86,12 +86,14 @@ const URL_DEFAULTS = {
   dr_department: '',
   dr_priority: '',
   dr_requestor: '',
+  dr_job_no: '',
   dr_page: '1',
   dr_page_size: '20',
   dr_ordering: '-id',
   erp_priority: '',
   erp_created_by: '',
   erp_department_request: '',
+  erp_job_no: '',
   erp_page: '1',
   erp_page_size: '20',
   erp_ordering: '-id',
@@ -100,6 +102,7 @@ const URL_DEFAULTS = {
   pr_priority: '',
   pr_created_by: '',
   pr_department_request: '',
+  pr_job_no: '',
   pr_page: '1',
   pr_page_size: '20',
   pr_ordering: '-id',
@@ -107,10 +110,15 @@ const URL_DEFAULTS = {
   talep: '',
 };
 
-type DrKeys = 'dr_department' | 'dr_priority' | 'dr_requestor';
-type ErpKeys = 'erp_priority' | 'erp_created_by' | 'erp_department_request';
+type DrKeys = 'dr_department' | 'dr_priority' | 'dr_requestor' | 'dr_job_no';
+type ErpKeys = 'erp_priority' | 'erp_created_by' | 'erp_department_request' | 'erp_job_no';
 type PrKeys =
-  'pr_request_number' | 'pr_status' | 'pr_priority' | 'pr_created_by' | 'pr_department_request';
+  | 'pr_request_number'
+  | 'pr_status'
+  | 'pr_priority'
+  | 'pr_created_by'
+  | 'pr_department_request'
+  | 'pr_job_no';
 
 const EMPTY_DEPARTMENT: DepartmentRequest[] = [];
 const EMPTY_PLANNING: PlanningRequest[] = [];
@@ -128,15 +136,31 @@ function pick<K extends string>(values: Record<string, string>, keys: readonly K
   return Object.fromEntries(keys.map((k) => [k, values[k] ?? ''])) as Record<K, string>;
 }
 
-const DR_KEYS = ['dr_department', 'dr_priority', 'dr_requestor'] as const;
-const ERP_KEYS = ['erp_priority', 'erp_created_by', 'erp_department_request'] as const;
+const DR_KEYS = ['dr_department', 'dr_priority', 'dr_requestor', 'dr_job_no'] as const;
+const ERP_KEYS = [
+  'erp_priority',
+  'erp_created_by',
+  'erp_department_request',
+  'erp_job_no',
+] as const;
 const PR_KEYS = [
   'pr_request_number',
   'pr_status',
   'pr_priority',
   'pr_created_by',
   'pr_department_request',
+  'pr_job_no',
 ] as const;
+
+// İş Emri: the requests with a row on the job or one of its sub-jobs
+// (293-11 also finds 293-11-04); the backend's job_no filter.
+const jobNoFilter = <K extends string>(key: K): FilterConfig<K> => ({
+  type: 'text',
+  key,
+  label: 'İş Emri',
+  placeholder: 'İş emri numarası...',
+  suggestions: 'jobOrders',
+});
 
 const userValue = (u: Pick<UserOption, 'id' | 'username'>) => (u.id ? String(u.id) : u.username);
 
@@ -196,6 +220,7 @@ export function DepartmentRequestsPage() {
         searchable: true,
         options: requestorOptions,
       },
+      jobNoFilter<DrKeys>('dr_job_no'),
     ],
     [requestorOptions, allUsers.isError],
   );
@@ -224,6 +249,7 @@ export function DepartmentRequestsPage() {
         placeholder: 'Departman talebi numarası',
         inputType: 'number',
       },
+      jobNoFilter<ErpKeys>('erp_job_no'),
     ],
     [createdByOptions, createdByPlaceholder],
   );
@@ -266,6 +292,7 @@ export function DepartmentRequestsPage() {
         placeholder: 'Departman talebi numarası',
         inputType: 'number',
       },
+      jobNoFilter<PrKeys>('pr_job_no'),
     ],
     [createdByOptions, createdByPlaceholder],
   );
@@ -308,6 +335,7 @@ export function DepartmentRequestsPage() {
       department: values.dr_department || undefined,
       priority: values.dr_priority || undefined,
       requestor: values.dr_requestor || undefined,
+      job_no: values.dr_job_no.trim() || undefined,
     }),
     placeholderData: keepPreviousData,
     enabled: activeTab === 'department',
@@ -325,6 +353,7 @@ export function DepartmentRequestsPage() {
       priority: values.erp_priority || undefined,
       created_by: values.erp_created_by || undefined,
       department_request: values.erp_department_request.trim() || undefined,
+      job_no: values.erp_job_no.trim() || undefined,
     }),
     placeholderData: keepPreviousData,
     enabled: activeTab === 'erp',
@@ -342,6 +371,7 @@ export function DepartmentRequestsPage() {
       priority: values.pr_priority || undefined,
       created_by: values.pr_created_by || undefined,
       department_request: values.pr_department_request.trim() || undefined,
+      job_no: values.pr_job_no.trim() || undefined,
       request_number: values.pr_request_number.trim() || undefined,
     }),
     placeholderData: keepPreviousData,
@@ -751,7 +781,13 @@ export function DepartmentRequestsPage() {
                   values={pick(values, DR_KEYS)}
                   onApply={(next) => apply({ ...next, dr_page: '1' })}
                   onClear={() => {
-                    apply({ dr_department: '', dr_priority: '', dr_requestor: '', dr_page: '1' });
+                    apply({
+                      dr_department: '',
+                      dr_priority: '',
+                      dr_requestor: '',
+                      dr_job_no: '',
+                      dr_page: '1',
+                    });
                     filtersCleared();
                   }}
                 />
@@ -795,6 +831,7 @@ export function DepartmentRequestsPage() {
                       erp_priority: '',
                       erp_created_by: '',
                       erp_department_request: '',
+                      erp_job_no: '',
                       erp_page: '1',
                     });
                     filtersCleared();
@@ -850,6 +887,7 @@ export function DepartmentRequestsPage() {
                         pr_priority: '',
                         pr_created_by: '',
                         pr_department_request: '',
+                        pr_job_no: '',
                         pr_page: '1',
                       });
                       filtersCleared();
