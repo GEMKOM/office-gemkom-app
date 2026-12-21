@@ -1,10 +1,9 @@
 import {
   ActionIcon,
-  Badge,
   Button,
   Group,
+  Input,
   Paper,
-  ScrollArea,
   Select,
   Stack,
   Text,
@@ -12,7 +11,7 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import {
   countErrorMessage,
   MAX_LINES_PAGE,
@@ -46,8 +45,15 @@ import {
   pieceCardText,
   usePieceCode,
 } from './ExactCodeInput';
+import { SheetCodes } from './SheetCodes';
 
 const EMPTY: PieceCountLine[] = [];
+
+/** Every field: label on top, input, help under it; so the inputs share one line. */
+const BELOW = ['label', 'input', 'description', 'error'] as (
+  'label' | 'input' | 'description' | 'error'
+)[];
+const monoInput: { input: CSSProperties } = { input: mono };
 
 /** The code a line stands for: the reserved one, else the sheet's own. */
 const lineCode = (line: PieceCountLine) => line.code || line.piece_code || '';
@@ -89,6 +95,7 @@ export function PlateSheetEntry({
 }) {
   const [draft, setDraft] = useState<Draft>(() => blank(sheet));
   const codeRef = useRef<HTMLInputElement>(null);
+  const cardRef = useRef<HTMLInputElement>(null);
   const locationOptions = useSheetLocationOptions('plate');
   const lines = useQuery(
     stockCountPieceLinesQueryOptions(count.id, {
@@ -103,10 +110,6 @@ export function PlateSheetEntry({
   const remove = useCountMutation((ids: number[]) => removeStockCountPieceLines(count.id, ids));
   const rows = lines.data?.results ?? EMPTY;
   const reserved = useMemo(() => new Set(sheet.codes), [sheet.codes]);
-  const unused = useMemo(() => {
-    const used = new Set(rows.map(lineCode));
-    return sheet.codes.filter((c) => !used.has(c));
-  }, [rows, sheet.codes]);
 
   const editing = draft.id !== null;
   const code = draft.code.trim().toUpperCase();
@@ -248,7 +251,7 @@ export function PlateSheetEntry({
       {mode.counting ? (
         <Paper withBorder p="sm">
           <Stack gap="xs">
-            <Group gap="sm" align="flex-end" wrap="wrap">
+            <Group gap="sm" align="flex-start" wrap="wrap">
               <TextInput
                 ref={codeRef}
                 label="Kod"
@@ -261,10 +264,11 @@ export function PlateSheetEntry({
                         : 'Mevcut kod: sistemdeki sac'
                       : 'Mevcut kod ya da föydeki kod'
                 }
+                inputWrapperOrder={BELOW}
                 placeholder="S26-00001"
-                w={150}
+                w={170}
                 disabled={editing}
-                style={mono}
+                styles={monoInput}
                 value={draft.code}
                 onChange={(e) => {
                   const value = e.currentTarget.value.toUpperCase();
@@ -272,19 +276,19 @@ export function PlateSheetEntry({
                 }}
                 onKeyDown={onEnter}
               />
-              <div style={{ width: 300 }}>
-                <ExactCodeInput
-                  label="Stok kodu"
-                  description={isReserved || editing ? undefined : 'Boş: sistemdeki kart'}
-                  text={draft.cardCode}
-                  onTextChange={(cardCode) => setDraft((d) => ({ ...d, cardCode }))}
-                  code={cardCode}
-                  describe={pieceCardText}
-                  excludedMessage={NOT_PIECE_KIND.plate}
-                  onKeyDown={onEnter}
-                />
-              </div>
-              <Group gap="sm" align="flex-end" wrap="nowrap" onKeyDown={onEnter}>
+              <ExactCodeInput
+                label="Stok kodu"
+                description={isReserved || editing ? undefined : 'Boş: sistemdeki kart'}
+                text={draft.cardCode}
+                onTextChange={(cardCode) => setDraft((d) => ({ ...d, cardCode }))}
+                code={cardCode}
+                describe={pieceCardText}
+                excludedMessage={NOT_PIECE_KIND.plate}
+                inputRef={cardRef}
+                onKeyDown={onEnter}
+                w={300}
+              />
+              <Group gap="sm" align="flex-start" wrap="nowrap" onKeyDown={onEnter}>
                 <PlateSizeFields
                   value={draft.size}
                   width={120}
@@ -311,20 +315,23 @@ export function PlateSheetEntry({
                 value={draft.location}
                 onChange={(location) => setDraft((d) => ({ ...d, location }))}
               />
-              <Group gap="xs">
-                <Button
-                  leftSection={<FaIcon icon={editing ? 'fas fa-check' : 'fas fa-plus'} />}
-                  loading={save.isPending}
-                  onClick={() => void submit()}
-                >
-                  {editing ? 'Kaydet' : 'Ekle'}
-                </Button>
-                {editing ? (
-                  <Button variant="default" onClick={() => setDraft(blank(sheet))}>
-                    Vazgeç
+              {/* An empty label lines the buttons up with the inputs. */}
+              <Input.Wrapper label={'\u00a0'} labelProps={{ 'aria-hidden': true }}>
+                <Group gap="xs" wrap="nowrap">
+                  <Button
+                    leftSection={<FaIcon icon={editing ? 'fas fa-check' : 'fas fa-plus'} />}
+                    loading={save.isPending}
+                    onClick={() => void submit()}
+                  >
+                    {editing ? 'Kaydet' : 'Ekle'}
                   </Button>
-                ) : null}
-              </Group>
+                  {editing ? (
+                    <Button variant="default" onClick={() => setDraft(blank(sheet))}>
+                      Vazgeç
+                    </Button>
+                  ) : null}
+                </Group>
+              </Input.Wrapper>
             </Group>
             {card?.missing ? (
               <Text size="xs" c="orange.8">
@@ -335,41 +342,20 @@ export function PlateSheetEntry({
         </Paper>
       ) : null}
 
-      <Paper withBorder p="sm">
-        <Stack gap={6}>
-          <Text size="sm" fw={600}>
-            Kullanılmayan kodlar ({unused.length} / {sheet.codes.length})
-          </Text>
-          {unused.length ? (
-            <ScrollArea.Autosize mah={110} type="auto">
-              <Group gap={4} aria-label="Kullanılmayan kodlar">
-                {unused.map((c) => (
-                  <Badge
-                    key={c}
-                    variant="outline"
-                    color="gray"
-                    style={{ ...mono, cursor: mode.counting ? 'pointer' : undefined }}
-                    onClick={
-                      mode.counting && !editing
-                        ? () => {
-                            setDraft((d) => ({ ...d, code: c }));
-                            codeRef.current?.focus();
-                          }
-                        : undefined
-                    }
-                  >
-                    {c}
-                  </Badge>
-                ))}
-              </Group>
-            </ScrollArea.Autosize>
-          ) : (
-            <Text size="sm" c="dimmed">
-              Föyün bütün kodları girildi.
-            </Text>
-          )}
-        </Stack>
-      </Paper>
+      <SheetCodes
+        codes={sheet.codes}
+        lines={rows}
+        picked={editing ? undefined : code}
+        onPick={
+          mode.counting
+            ? (c) => {
+                setDraft((d) => (d.id === null ? { ...d, code: c } : { ...blank(sheet), code: c }));
+                setTimeout(() => cardRef.current?.focus(), 0);
+              }
+            : undefined
+        }
+        onOpen={mode.counting ? edit : undefined}
+      />
 
       <DataTable
         columnsKey="stock-count-plate-sheet-lines"
