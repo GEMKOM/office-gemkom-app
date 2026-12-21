@@ -648,11 +648,19 @@ it('creates a Sac föyü (codes of the count year) and types in a reserved code'
   );
   await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('foy=21'));
 
-  // The föy's entry: its unused codes, and a row typed in from the paper.
-  const unused = await screen.findByLabelText('Kullanılmayan kodlar');
-  expect(within(unused).getAllByText(/^S26-001/)).toHaveLength(3);
+  // The föy's entry: its codes, none used yet, and a row typed in from the paper.
+  const codes = await screen.findByRole('list', { name: 'Föyün kodları' });
+  expect(within(codes).getAllByText(/^S26-001/)).toHaveLength(3);
+  expect(screen.getByTestId('sheet-codes-used')).toHaveTextContent('0 / 3 kod kullanıldı');
   const code = screen.getByRole('textbox', { name: 'Kod' });
-  fireEvent.change(code, { target: { value: 's26-00101' } });
+  fireEvent.change(code, { target: { value: 's26-00102' } });
+  expect(code).toHaveValue('S26-00102');
+  expect(
+    within(codes).getByRole('button', { name: 'S26-00102 boş, Kod alanına yaz' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  // A click on a free code writes it into Kod.
+  fireEvent.click(within(codes).getByRole('button', { name: 'S26-00101 boş, Kod alanına yaz' }));
+  expect(code).toHaveValue('S26-00101');
   expect(screen.getByText('Föyün kodu: yeni sac')).toBeInTheDocument();
   const entry = code.closest('.mantine-Paper-root') as HTMLElement;
   // A boy code is not a plate card; the whole plate code is.
