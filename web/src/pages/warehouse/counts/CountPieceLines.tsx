@@ -22,15 +22,9 @@ import {
   type PieceCountLine,
   type PieceCountLineInput,
 } from '@/api/warehouse/counts';
-import {
-  missingWeightText,
-  pieceCardFromSearch,
-  pieceKeys,
-  searchPieceCards,
-  sizeLabel,
-} from '@/api/warehouse/pieces';
+import { missingWeightText, sizeLabel } from '@/api/warehouse/pieces';
 import { BAR_METRES_INPUT, formatNumber, formatQuantity, metresToMm } from '@/lib/format';
-import { DataTable, FaIcon, notify, SelectRemote, StatusBadge, type DataTableColumn } from '@/ui';
+import { DataTable, FaIcon, notify, StatusBadge, type DataTableColumn } from '@/ui';
 import {
   emptyPlateSize,
   plateSizeError,
@@ -53,6 +47,13 @@ import {
   RecountBadge,
   ResultBadge,
 } from './countShared';
+import {
+  codeProblem,
+  ExactCodeInput,
+  NOT_PIECE_KIND,
+  pieceCardText,
+  usePieceCode,
+} from './ExactCodeInput';
 
 const PAGE_SIZE = 50;
 const EMPTY: PieceCountLine[] = [];
@@ -73,7 +74,9 @@ function AddLotPanel({
   submitting: boolean;
   onAdd: (line: PieceCountLineInput, code: string) => Promise<boolean>;
 }) {
-  const [cardId, setCardId] = useState<string | null>(null);
+  // The card's code, typed in full: exactly that card of this kind, or none.
+  const [codeText, setCodeText] = useState('');
+  const code = usePieceCode(codeText, kind);
   // A plate's shape and size in mm.
   const [plateSize, setPlateSize] = useState<PlateSizeDraft>(emptyPlateSize);
   // A bar's length in metres (bars read in metres, never mm; sent in mm).
@@ -82,16 +85,13 @@ function AddLotPanel({
   const fixedJob = jobNo;
   const [typedJob, setTypedJob] = useState('');
   const [heat, setHeat] = useState('');
-  const card = cardId ? pieceCardFromSearch(cardId) : undefined;
-  const bar = card?.kind === 'boy';
-  const pickCard = (value: string | null) => {
-    // The length's unit follows the card: a typed length does not carry over.
-    if ((value ? pieceCardFromSearch(value)?.kind : undefined) !== card?.kind) setLength('');
-    setCardId(value);
-  };
+  const card = code.card;
+  // The tab's kind: only its cards can be found.
+  const bar = kind === 'boy';
 
   const add = async () => {
-    if (!card) return notify.warning('Stok kartı seçin');
+    if (!card)
+      return notify.warning(codeProblem(code, NOT_PIECE_KIND[kind]) ?? 'Stok kodunu girin');
     const lengthMm = metresToMm(length);
     if (bar && !(Number(lengthMm) > 0)) return notify.warning('Boy (m) girin');
     const wrong = bar ? null : plateSizeError(plateSize);
@@ -129,14 +129,13 @@ function AddLotPanel({
             : 'Sistemde olmayan boy ekle'}
       </Text>
       <SimpleGrid cols={{ base: 1, sm: 3, md: 5 }} spacing="sm">
-        <SelectRemote
-          label="Stok kartı"
-          placeholder="Sac / boy kartı ara…"
-          minSearchLength={2}
-          queryKey={pieceKeys.cardSearch}
-          search={(term, signal) => searchPieceCards(term, signal, kind)}
-          value={cardId}
-          onChange={pickCard}
+        <ExactCodeInput
+          label="Stok kodu"
+          text={codeText}
+          onTextChange={setCodeText}
+          code={code}
+          describe={pieceCardText}
+          excludedMessage={NOT_PIECE_KIND[kind]}
         />
         {bar ? (
           <NumberInput label="Boy (m)" {...BAR_METRES_INPUT} value={length} onChange={setLength} />

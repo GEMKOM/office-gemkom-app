@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import { barMetres, formatNumber } from '@/lib/format';
 import { apiFetch } from '../client';
+import type { CodeLookup, CodeStatus } from '../procurement/stockCodes';
 import { extractResults, toPaginated, type Paginated } from '../types';
 
 // Sac & boy stoğu (backend /warehouse/pieces/): plate and boy (profile, pipe,
@@ -464,6 +465,25 @@ export async function searchPieceCards(term: string, signal?: AbortSignal, kind?
     seenCards.set(String(card.id), card);
     return { value: String(card.id), label: `${card.code} — ${card.name}` };
   });
+}
+
+/**
+ * Sayım's Sac / Boy föy: the one plate (or boy) card whose code is exactly
+ * `code`, or none and why. Kept for pieceCardFromSearch.
+ */
+export async function lookupPieceCard(
+  code: string,
+  kind: PieceKind,
+  signal?: AbortSignal,
+): Promise<CodeLookup<PieceCard>> {
+  const data = await apiFetch<{ status?: CodeStatus; results?: PieceCard[] } | null>(
+    `${BASE}cards/`,
+    { params: { code_exact: code, kind }, signal },
+  );
+  const status = data?.status ?? 'none';
+  const card = status === 'found' ? (data?.results?.[0] ?? null) : null;
+  if (card) seenCards.set(String(card.id), card);
+  return { status: card ? 'found' : status === 'found' ? 'none' : status, card };
 }
 
 /** Suppliers for "Fasona gönder" (value = id as text). */

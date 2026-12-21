@@ -24,23 +24,25 @@ import {
   type StockCount,
 } from '@/api/warehouse/counts';
 import { locationLabel } from '@/api/warehouse/locations';
-import {
-  pieceCardFromSearch,
-  pieceKeys,
-  searchPieceCards,
-  sizeLabel,
-} from '@/api/warehouse/pieces';
+import { sizeLabel } from '@/api/warehouse/pieces';
 import { BAR_METRES_INPUT, metresToMm, mmToMetres } from '@/lib/format';
-import { DataTable, FaIcon, notify, SelectRemote, type DataTableColumn } from '@/ui';
+import { DataTable, FaIcon, notify, type DataTableColumn } from '@/ui';
 import { confirmRemoveLine, CountedBy, type CountMode, mono, RecountBadge } from './countShared';
 import { useSheetLocationOptions } from './CountSheets';
+import {
+  codeProblem,
+  ExactCodeInput,
+  NOT_PIECE_KIND,
+  pieceCardText,
+  usePieceCode,
+} from './ExactCodeInput';
 
 const EMPTY: PieceCountLine[] = [];
 
 interface Draft {
   id: number | null;
-  card: string | null;
-  cardLabel: string | null;
+  /** The boy card's code, typed in full. */
+  cardCode: string;
   /** Metres, as typed ("2,5"). */
   length: string | number;
   quantity: string | number;
@@ -49,8 +51,7 @@ interface Draft {
 
 const blank = (sheet: CountSheet): Draft => ({
   id: null,
-  card: null,
-  cardLabel: null,
+  cardCode: '',
   length: '',
   quantity: '',
   location: sheet.location ? String(sheet.location) : null,
@@ -85,10 +86,13 @@ export function BarSheetEntry({
   const remove = useCountMutation((ids: number[]) => removeStockCountPieceLines(count.id, ids));
   const rows = lines.data?.results ?? EMPTY;
   const editing = draft.id !== null;
-  const card = draft.card ? pieceCardFromSearch(draft.card) : undefined;
+  const cardCode = usePieceCode(draft.cardCode, 'boy');
+  const card = cardCode.card;
 
   const submit = async () => {
-    if (!draft.card) return notify.warning('Stok kartı seçin');
+    if (!card) {
+      return notify.warning(codeProblem(cardCode, NOT_PIECE_KIND.boy) ?? 'Stok kodunu girin');
+    }
     const lengthMm = metresToMm(draft.length);
     if (!(Number(lengthMm) > 0)) return notify.warning('Boy (m) girin');
     const quantity = Number(draft.quantity);
@@ -97,14 +101,14 @@ export function BarSheetEntry({
     }
     const row: PieceCountLineInput = {
       ...(editing ? { id: draft.id! } : { sheet: sheet.id }),
-      item: Number(draft.card),
+      item: card.id,
       length_mm: String(lengthMm),
       counted_quantity: quantity,
       location: draft.location ? Number(draft.location) : null,
     };
     try {
       await save.mutateAsync([row]);
-      const label = draft.cardLabel?.split(' — ')[0] ?? 'Satır';
+      const label = card.code;
       notify.success(
         editing
           ? `${label} düzeltildi`
@@ -127,8 +131,7 @@ export function BarSheetEntry({
   const edit = (line: PieceCountLine) =>
     setDraft({
       id: line.id,
-      card: String(line.item),
-      cardLabel: `${line.item_code} — ${line.item_name}`,
+      cardCode: line.item_code,
       length: mmToMetres(line.length_mm),
       quantity: line.counted_quantity ?? '',
       location: line.location ? String(line.location) : null,
@@ -214,21 +217,18 @@ export function BarSheetEntry({
           <Stack gap="xs">
             <Group gap="sm" align="flex-end" wrap="wrap">
               <div style={{ width: 320 }}>
-                <SelectRemote
-                  label="Stok kartı"
-                  placeholder="Boy kartı ara…"
-                  minSearchLength={2}
-                  queryKey={pieceKeys.cardSearch}
-                  search={(term, signal) => searchPieceCards(term, signal, 'boy')}
-                  initialOptions={
-                    draft.card && draft.cardLabel
-                      ? [{ value: draft.card, label: draft.cardLabel }]
-                      : undefined
-                  }
-                  value={draft.card}
-                  onChange={(value, option) => {
-                    setDraft((d) => ({ ...d, card: value, cardLabel: option?.label ?? null }));
-                    if (value) setTimeout(() => lengthRef.current?.focus(), 0);
+                <ExactCodeInput
+                  label="Stok kodu"
+                  text={draft.cardCode}
+                  onTextChange={(text) => setDraft((d) => ({ ...d, cardCode: text }))}
+                  code={cardCode}
+                  describe={pieceCardText}
+                  excludedMessage={NOT_PIECE_KIND.boy}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return;
+                    e.preventDefault();
+                    // On to the length once the code is a whole boy code.
+                    if (card) lengthRef.current?.focus();
                   }}
                 />
               </div>
