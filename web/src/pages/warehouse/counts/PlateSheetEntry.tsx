@@ -26,13 +26,8 @@ import {
   type StockCount,
 } from '@/api/warehouse/counts';
 import { locationLabel } from '@/api/warehouse/locations';
-import {
-  pieceCardFromSearch,
-  pieceKeys,
-  searchPieceCards,
-  sizeLabel,
-} from '@/api/warehouse/pieces';
-import { DataTable, FaIcon, notify, SelectRemote, StatusBadge, type DataTableColumn } from '@/ui';
+import { sizeLabel } from '@/api/warehouse/pieces';
+import { DataTable, FaIcon, notify, StatusBadge, type DataTableColumn } from '@/ui';
 import {
   emptyPlateSize,
   isBlankPlateSize,
@@ -44,6 +39,13 @@ import {
 } from '../pieces/PlateSizeFields';
 import { confirmRemoveLine, CountedBy, type CountMode, mono, RecountBadge } from './countShared';
 import { codeRange, useSheetLocationOptions } from './CountSheets';
+import {
+  codeProblem,
+  ExactCodeInput,
+  NOT_PIECE_KIND,
+  pieceCardText,
+  usePieceCode,
+} from './ExactCodeInput';
 
 const EMPTY: PieceCountLine[] = [];
 
@@ -54,9 +56,8 @@ interface Draft {
   /** The line being corrected; null = a new entry. */
   id: number | null;
   code: string;
-  card: string | null;
-  /** The picked card's label (a corrected line's card before any search). */
-  cardLabel: string | null;
+  /** The stock card's code, typed in full ('' = the card the system has). */
+  cardCode: string;
   size: PlateSizeDraft;
   heat: string;
   location: string | null;
@@ -65,8 +66,7 @@ interface Draft {
 const blank = (sheet: CountSheet, shape = emptyPlateSize().shape): Draft => ({
   id: null,
   code: '',
-  card: null,
-  cardLabel: null,
+  cardCode: '',
   size: { ...emptyPlateSize(), shape },
   heat: '',
   location: sheet.location ? String(sheet.location) : null,
@@ -111,7 +111,8 @@ export function PlateSheetEntry({
   const editing = draft.id !== null;
   const code = draft.code.trim().toUpperCase();
   const isReserved = reserved.has(code);
-  const card = draft.card ? pieceCardFromSearch(draft.card) : undefined;
+  const cardCode = usePieceCode(draft.cardCode, 'plate');
+  const card = cardCode.card;
 
   const submit = async () => {
     if (!editing && !code) {
@@ -122,13 +123,16 @@ export function PlateSheetEntry({
     // A new sheet (a reserved code) needs its card and size; a sheet the system knows
     // keeps its own unless the paper corrects them.
     const needsAll = editing || isReserved;
-    if (needsAll && !draft.card) return notify.warning('Stok kartı seçin');
+    // A typed card code must be one whole plate code, even where it may be left empty.
+    if ((needsAll || cardCode.term) && !card) {
+      return notify.warning(codeProblem(cardCode, NOT_PIECE_KIND.plate) ?? 'Stok kodunu girin');
+    }
     const sized = needsAll || !isBlankPlateSize(draft.size);
     const wrong = sized ? plateSizeError(draft.size) : null;
     if (wrong) return notify.warning(wrong);
     const row: PieceCountLineInput = {
       ...(editing ? { id: draft.id! } : { code, sheet: sheet.id, counted_quantity: 1 }),
-      ...(draft.card ? { item: Number(draft.card) } : {}),
+      ...(card ? { item: card.id } : {}),
       ...(sized ? plateSizeInput(draft.size) : {}),
       ...(editing || draft.heat.trim() ? { heat_number: draft.heat.trim() } : {}),
       ...(editing || draft.location
@@ -156,8 +160,7 @@ export function PlateSheetEntry({
     setDraft({
       id: line.id,
       code: lineCode(line),
-      card: String(line.item),
-      cardLabel: `${line.item_code} — ${line.item_name}`,
+      cardCode: line.item_code,
       size: plateSizeOf(line),
       heat: line.heat_number,
       location: line.location ? String(line.location) : null,
@@ -270,22 +273,15 @@ export function PlateSheetEntry({
                 onKeyDown={onEnter}
               />
               <div style={{ width: 300 }}>
-                <SelectRemote
-                  label="Stok kartı"
+                <ExactCodeInput
+                  label="Stok kodu"
                   description={isReserved || editing ? undefined : 'Boş: sistemdeki kart'}
-                  placeholder="Sac kartı ara…"
-                  minSearchLength={2}
-                  queryKey={pieceKeys.cardSearch}
-                  search={(term, signal) => searchPieceCards(term, signal, 'plate')}
-                  initialOptions={
-                    draft.card && draft.cardLabel
-                      ? [{ value: draft.card, label: draft.cardLabel }]
-                      : undefined
-                  }
-                  value={draft.card}
-                  onChange={(value, option) =>
-                    setDraft((d) => ({ ...d, card: value, cardLabel: option?.label ?? null }))
-                  }
+                  text={draft.cardCode}
+                  onTextChange={(cardCode) => setDraft((d) => ({ ...d, cardCode }))}
+                  code={cardCode}
+                  describe={pieceCardText}
+                  excludedMessage={NOT_PIECE_KIND.plate}
+                  onKeyDown={onEnter}
                 />
               </div>
               <Group gap="sm" align="flex-end" wrap="nowrap" onKeyDown={onEnter}>

@@ -11,8 +11,8 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
-import { cardFromSearch, itemKeys, searchCountCards } from '@/api/procurement/items';
+import { useEffect, useRef, useState } from 'react';
+import { cardLabel, itemKeys, lookupCountCard } from '@/api/procurement/items';
 import {
   countErrorMessage,
   jobParam,
@@ -23,7 +23,7 @@ import {
   type StockCountLine,
 } from '@/api/warehouse/counts';
 import { formatQuantity, toNumber } from '@/lib/format';
-import { DataTable, FaIcon, notify, SelectRemote, type DataTableColumn } from '@/ui';
+import { DataTable, FaIcon, notify, type DataTableColumn } from '@/ui';
 import {
   confirmRemoveLine,
   CountedBy,
@@ -39,17 +39,30 @@ import {
   RecountBadge,
   ResultBadge,
 } from './countShared';
+import { codeProblem, ExactCodeInput, useExactCode } from './ExactCodeInput';
 
 const PAGE_SIZE = 50;
 const EMPTY: StockCountLine[] = [];
+
+const COUNT_CODE_KEY = [...itemKeys.all, 'countCode'] as const;
+/** A card that exists but is not counted on this tab. */
+const NOT_COUNTED_HERE =
+  'Bu kod burada sayılmaz: sac ve boy kartları Sac / Boy sekmelerinde sayılır, hizmet kartları sayılmaz';
+
+/** The code read off the material, typed in full: exactly that card or none. */
+function useCountCode() {
+  const [text, setText] = useState('');
+  const code = useExactCode(text, COUNT_CODE_KEY, lookupCountCard);
+  return { text, setText, code, card: code.card };
+}
 
 const countedText = (line: StockCountLine) =>
   line.counted_quantity === null ? '' : String(toNumber(line.counted_quantity));
 
 /**
- * A shelf's (or job box's) counter: the stock code found there and how many,
- * added on Ekle or Enter (the code search keeps focus for the next card).
- * Blind: no system quantity anywhere.
+ * A shelf's (or job box's) counter: the stock code found there, typed in full
+ * (Enter goes on to the quantity), and how many, added on Ekle or Enter (back
+ * to the code for the next card). Blind: no system quantity anywhere.
  */
 function FoundEntryPanel({
   title,
@@ -60,16 +73,25 @@ function FoundEntryPanel({
   submitting: boolean;
   onAdd: (item: number, code: string, counted: string) => Promise<boolean>;
 }) {
-  const [code, setCode] = useState<string | null>(null);
+  const { text, setText, code, card } = useCountCode();
   const [quantity, setQuantity] = useState<string | number>('');
+  const codeRef = useRef<HTMLInputElement>(null);
   const quantityRef = useRef<HTMLInputElement>(null);
+  // Enter pressed before the code was checked: go on once it is found.
+  const enterPending = useRef(false);
+  useEffect(() => {
+    if (enterPending.current && card) {
+      enterPending.current = false;
+      quantityRef.current?.focus();
+    }
+  }, [card]);
   const add = async () => {
-    const card = code ? cardFromSearch(code) : undefined;
-    if (!card) return notify.warning('Stok kodu seçin');
+    if (!card) return notify.warning(codeProblem(code, NOT_COUNTED_HERE) ?? 'Stok kodunu girin');
     if (quantity === '' || Number(quantity) < 0) return notify.warning('Sayılan miktarı girin');
     if (await onAdd(card.id, card.code, String(quantity))) {
-      setCode(null);
+      setText('');
       setQuantity('');
+      codeRef.current?.focus();
     }
   };
   return (
@@ -78,17 +100,22 @@ function FoundEntryPanel({
         {title}
       </Text>
       <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
-        <SelectRemote
+        <ExactCodeInput
           label="Stok kodu"
-          placeholder="Kod veya ad ile ara…"
-          minSearchLength={2}
-          queryKey={itemKeys.search}
-          search={searchCountCards}
-          value={code}
-          onChange={(value) => {
-            setCode(value);
-            // Straight on to the quantity once a card is picked.
-            if (value) setTimeout(() => quantityRef.current?.focus(), 0);
+          inputRef={codeRef}
+          text={text}
+          onTextChange={(value) => {
+            setText(value);
+            enterPending.current = false;
+          }}
+          code={code}
+          describe={cardLabel}
+          excludedMessage={NOT_COUNTED_HERE}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            if (card) quantityRef.current?.focus();
+            else if (code.term && code.status === null) enterPending.current = true;
           }}
         />
         <NumberInput
@@ -109,7 +136,7 @@ function FoundEntryPanel({
         <Group gap="xs" align="flex-end">
           <Button
             leftSection={<FaIcon icon="fas fa-plus" />}
-            disabled={!code}
+            disabled={!card}
             loading={submitting}
             onClick={() => void add()}
           >
@@ -131,24 +158,27 @@ function AddCardPanel({
   submitting: boolean;
   onAdd: (item: number, code: string, jobNo: string) => Promise<boolean>;
 }) {
-  const [code, setCode] = useState<string | null>(null);
+  const { text, setText, code, card } = useCountCode();
   const [jobNo, setJobNo] = useState('');
   const add = async () => {
-    const card = code ? cardFromSearch(code) : undefined;
-    if (!card) return;
-    if (await onAdd(card.id, card.code, jobNo.trim())) setCode(null);
+    if (!card) return notify.warning(codeProblem(code, NOT_COUNTED_HERE) ?? 'Stok kodunu girin');
+    if (await onAdd(card.id, card.code, jobNo.trim())) setText('');
   };
   return (
     <Paper withBorder p="sm">
       <SimpleGrid cols={{ base: 1, md: perJob ? 3 : 2 }} spacing="sm">
-        <SelectRemote
+        <ExactCodeInput
           label="Kart ekle"
-          placeholder="Kod veya ad ile ara…"
-          minSearchLength={2}
-          queryKey={itemKeys.search}
-          search={searchCountCards}
-          value={code}
-          onChange={setCode}
+          text={text}
+          onTextChange={setText}
+          code={code}
+          describe={cardLabel}
+          excludedMessage={NOT_COUNTED_HERE}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            if (card) void add();
+          }}
         />
         {perJob ? (
           <TextInput
@@ -162,7 +192,7 @@ function AddCardPanel({
           <Button
             variant="default"
             leftSection={<FaIcon icon="fas fa-plus" />}
-            disabled={!code}
+            disabled={!card}
             loading={submitting}
             onClick={() => void add()}
           >

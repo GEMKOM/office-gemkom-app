@@ -2,6 +2,7 @@ import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query
 import { hasPerm, isSuperuser } from '@/auth/authService';
 import { apiFetch, isApiError, type QueryParams } from '../client';
 import { extractResults, toPaginated } from '../types';
+import type { CodeLookup, CodeStatus } from './stockCodes';
 
 // Stock cards (procurement items): the item part of apis/procurement.js, as
 // the planning/inventory/cards page uses it, plus the code families and the
@@ -105,6 +106,8 @@ export interface ItemsParams {
   code?: string;
   code__exact?: string;
   code__startswith?: string;
+  /** "İçerir": the code anywhere (`code` and the search read it from the left). */
+  code__icontains?: string;
   name?: string;
   name__startswith?: string;
   item_type?: string;
@@ -223,7 +226,9 @@ export function cardLabel(item: Pick<Item, 'code' | 'name' | 'unit' | 'is_active
 }
 
 /**
- * Stock-code search for request lines: by code or name, active cards first,
+ * Stock-code search for request lines: by code, read from the left (the whole
+ * typed code: "0010 0323" finds the codes that begin with it, spaces
+ * optional), or by every word of the name; active cards first,
  * then inactive ones (legacy plate / boy / service cards and Mikro codes
  * nobody holds stock of are inactive but still valid codes).
  */
@@ -231,9 +236,23 @@ export function searchStockCards(term: string, signal?: AbortSignal) {
   return searchCards(term, signal, {});
 }
 
-/** Sayım's Stok Kartları: cards counted by quantity (no plate / boy, no service cards). */
-export function searchCountCards(term: string, signal?: AbortSignal) {
-  return searchCards(term, signal, { stocked: 'true' });
+/**
+ * Sayım's Stok Kartları: the one card counted by quantity (no plate / boy, no
+ * service cards) whose code is exactly `code`, or none and why. Active and
+ * inactive cards alike.
+ */
+export async function lookupCountCard(
+  code: string,
+  signal?: AbortSignal,
+): Promise<CodeLookup<Item>> {
+  const data = await apiFetch<{ status?: CodeStatus; results?: Item[] } | null>(
+    `${BASE}code-lookup/`,
+    { params: { q: code, stocked: 'true' }, signal },
+  );
+  const status = data?.status ?? 'none';
+  const card = status === 'found' ? (data?.results?.[0] ?? null) : null;
+  if (card) rememberCard(card);
+  return { status: card ? 'found' : status === 'found' ? 'none' : status, card };
 }
 
 /**

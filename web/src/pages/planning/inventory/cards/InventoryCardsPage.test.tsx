@@ -267,6 +267,18 @@ it('applying filters writes the URL and maps the lookup types to the legacy para
   expect(search.has('page')).toBe(false);
 });
 
+it('"İçerir" asks for the code anywhere', async () => {
+  renderPage('/planning/inventory/cards?code=0018%200012&code_lookup=contains');
+  await waitFor(() => expect(lastListParams().code__icontains).toBe('0018 0012'));
+  expect(lastListParams()).not.toHaveProperty('code');
+});
+
+it('an old "İle Başlar" link reads the code from the left', async () => {
+  renderPage('/planning/inventory/cards?code=0018%200012&code_lookup=startswith');
+  await waitFor(() => expect(lastListParams().code).toBe('0018 0012'));
+  expect(lastListParams()).not.toHaveProperty('code__startswith');
+});
+
 it('reads name filters and the sort from the URL', async () => {
   // An old link with name_lookup still works: names are searched by "contains".
   renderPage('/planning/inventory/cards?name=vida&name_lookup=startswith&ordering=-stock_quantity');

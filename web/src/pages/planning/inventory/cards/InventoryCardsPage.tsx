@@ -33,7 +33,8 @@ import { ItemRequestsModal } from './ItemRequestsModal';
 import { ItemStockModal } from './ItemStockModal';
 
 // Legacy kept its filters in memory; here they live in the URL. A lookup
-// type left at '' is the legacy default "İçerir" (icontains).
+// type left at '' is "İle Başlar": stock codes are read from the left
+// (spaces optional); "İçerir" has to be asked for.
 const URL_DEFAULTS = {
   code: '',
   code_lookup: '',
@@ -62,10 +63,10 @@ const baseFilterConfig: FilterConfig<FilterKeys>[] = [
     type: 'select',
     key: 'code_lookup',
     label: 'Filtre Tipi (Kod)',
-    placeholder: 'İçerir (varsayılan)',
+    placeholder: 'İle Başlar (varsayılan)',
     searchable: false,
     options: [
-      { value: 'startswith', label: 'İle Başlar' },
+      { value: 'contains', label: 'İçerir' },
       { value: 'exact', label: 'Tam Eşleşme' },
     ],
   },
@@ -123,8 +124,9 @@ const EMPTY_ROWS: Item[] = [];
 function filterParams(values: FilterState): ItemsParams {
   const params: ItemsParams = {};
   if (values.code) {
+    // '' and an old link's 'startswith' both read the code from the left (`code`).
     if (values.code_lookup === 'exact') params.code__exact = values.code;
-    else if (values.code_lookup === 'startswith') params.code__startswith = values.code;
+    else if (values.code_lookup === 'contains') params.code__icontains = values.code;
     else params.code = values.code;
   }
   if (values.name) params.name = values.name;

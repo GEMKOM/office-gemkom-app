@@ -366,13 +366,23 @@ function renderPage(route = '/warehouse/counts') {
   );
 }
 
-/** Types into a remote card search and picks the option matching `option`. */
-async function pickRemote(scope: HTMLElement, label: string, term: string, option: RegExp) {
-  Element.prototype.scrollIntoView ??= () => {};
-  const picker = within(scope).getByLabelText(label);
-  picker.focus();
-  fireEvent.change(picker, { target: { value: term } });
-  fireEvent.click(await screen.findByRole('option', { name: option, hidden: true }));
+/** Types a stock code into a Sayım code field and waits for what it says under it. */
+async function typeCode(scope: HTMLElement, label: string, code: string, shows: RegExp | string) {
+  const input = within(scope).getByLabelText(label);
+  fireEvent.change(input, { target: { value: code } });
+  await within(scope).findByText(shows);
+  return input;
+}
+
+/** The backend's exact-code lookup over `cards` (`all`: every card there is). */
+function codeLookup(typed: string, cards: { code: string }[], all = cards) {
+  const term = typed.trim().split(/\s+/).join(' ').toUpperCase();
+  const same = (code: string) => code === term || code.replace(/ /g, '') === term.replace(/ /g, '');
+  const found = cards.filter((c) => same(c.code));
+  if (found.length === 1) return { status: 'found', results: found };
+  if (all.some((c) => same(c.code))) return { status: 'excluded', results: [] };
+  if (term && cards.some((c) => c.code.startsWith(term))) return { status: 'partial', results: [] };
+  return { status: 'none', results: [] };
 }
 
 beforeEach(() => {
@@ -465,11 +475,18 @@ beforeEach(() => {
       return json(COUNT());
     }
     if (path === '/warehouse/locations/') return json({ count: 3, results: LOCATIONS });
-    if (path === '/procurement/items/') {
-      return json({ count: 1, results: u.searchParams.get('is_active') === 'true' ? [ITEM] : [] });
+    if (path === '/procurement/items/code-lookup/') {
+      expect(u.searchParams.get('stocked')).toBe('true');
+      return json(codeLookup(u.searchParams.get('q') ?? '', [ITEM], [ITEM, PLATE_CARD, BAR_CARD]));
     }
     if (path === '/warehouse/pieces/cards/') {
-      return json({ results: u.searchParams.get('kind') === 'boy' ? [BAR_CARD] : [PLATE_CARD] });
+      const cards = u.searchParams.get('kind') === 'boy' ? [BAR_CARD] : [PLATE_CARD];
+      if (u.searchParams.has('code_exact')) {
+        return json(
+          codeLookup(u.searchParams.get('code_exact')!, cards, [ITEM, PLATE_CARD, BAR_CARD]),
+        );
+      }
+      return json({ results: cards });
     }
     return json({ detail: 'not mocked' }, 404);
   });
@@ -534,12 +551,27 @@ it('counts a shelf: picks the location (kept in the address) and adds a card lin
   expect(screen.queryByRole('columnheader', { name: 'Fark' })).toBeNull();
 
   const panel = screen.getByText('R-01 · Raf 1 rafında bulunanlar').closest('div')!.parentElement!;
-  await pickRemote(panel, 'Stok kodu', 'civata', /CİVATA M12x40/);
+  const add = within(panel).getByRole('button', { name: 'Ekle' });
+  // Nothing to pick while the code is typed, nor for a wrong code or a plate card.
+  await typeCode(panel, 'Stok kodu', '0018 0012', 'Kodu tam girin');
+  expect(add).toBeDisabled();
+  await typeCode(panel, 'Stok kodu', '0018 0012 0040 000 009', 'Bu kodda malzeme yok');
+  expect(add).toBeDisabled();
+  await typeCode(panel, 'Stok kodu', '0100 0000 0010 000 000', /Bu kod burada sayılmaz/);
+  expect(add).toBeDisabled();
+  // The whole code (spaces optional): exactly that card; Enter goes on to the quantity.
+  const code = await typeCode(panel, 'Stok kodu', '001800120040000002', /— CİVATA M12x40/);
+  expect(add).toBeEnabled();
+  fireEvent.keyDown(code, { key: 'Enter' });
   const quantity = within(panel).getByLabelText('Sayılan');
+  expect(quantity).toHaveFocus();
   fireEvent.change(quantity, { target: { value: '7' } });
   fireEvent.keyDown(quantity, { key: 'Enter' });
   await waitFor(() => expect(posts('/5/lines/')).toHaveLength(1));
   expect(posts('/5/lines/')[0]!.body).toEqual([{ item: 7, location: 4, counted_quantity: '7' }]);
+  // Cleared and back on the code for the next card.
+  await waitFor(() => expect(within(panel).getByLabelText('Stok kodu')).toHaveValue(''));
+  expect(within(panel).getByLabelText('Stok kodu')).toHaveFocus();
 });
 
 it('saves a typed count on its own shelf line, and "Yok" saves 0', async () => {
@@ -623,7 +655,9 @@ it('creates a Sac föyü (codes of the count year) and types in a reserved code'
   fireEvent.change(code, { target: { value: 's26-00101' } });
   expect(screen.getByText('Föyün kodu: yeni sac')).toBeInTheDocument();
   const entry = code.closest('.mantine-Paper-root') as HTMLElement;
-  await pickRemote(entry, 'Stok kartı', 'sac', /10 mm ST 37-2 SAC/);
+  // A boy code is not a plate card; the whole plate code is.
+  await typeCode(entry, 'Stok kodu', '0008 0080 0050 005 000', /Bu kod sac kartı değil/);
+  await typeCode(entry, 'Stok kodu', '0100 0000 0010 000 000', /— 10 mm ST 37-2 SAC/);
   fireEvent.change(within(entry).getByLabelText('En (mm)'), { target: { value: '1000' } });
   const length = within(entry).getByLabelText('Boy (mm)');
   fireEvent.change(length, { target: { value: '2000' } });
@@ -682,7 +716,7 @@ it('types in a Boy föyü: the length in metres is sent in mm', async () => {
   renderPage('/warehouse/counts?sayim=5&sekme=boy&foy=22');
   const length = await screen.findByLabelText('Boy (m)');
   const entry = length.closest('.mantine-Paper-root') as HTMLElement;
-  await pickRemote(entry, 'Stok kartı', 'kutu', /KUTU 80\*50\*5/);
+  await typeCode(entry, 'Stok kodu', '0008 0080 0050 005 000', /— KUTU 80\*50\*5/);
   fireEvent.change(length, { target: { value: '2,5' } });
   const quantity = within(entry).getByLabelText('Adet');
   fireEvent.change(quantity, { target: { value: '4' } });
