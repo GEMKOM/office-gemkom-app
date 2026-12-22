@@ -16,7 +16,7 @@ import { OpenQuestionBadge } from '../../../../shared/planning-questions/Plannin
 import { DueDate } from '../../../shared/dueDates';
 import { truncate } from '../../shared/columns';
 import { PRIORITY_LABELS } from './linesFilters';
-import { daysWaiting, maxQty, remainingParts, toBuyParts } from './lineQuantities';
+import { daysWaiting, maxQty, overNeedText, remainingParts, toBuyParts } from './lineQuantities';
 import classes from './TalepLines.module.css';
 
 /** A cutting plan's line buys whole bars: "3 boy × 6 m". */
@@ -218,8 +218,20 @@ export function lineColumns(handlers: LineColumnHandlers): DataTableColumn<Talep
       sortable: true,
       render: (row) => {
         const parts = asBought(row, remainingParts(row));
+        const need = overNeedText(row);
         return parts ? (
-          <SizedQuantity sizeParts={parts} />
+          <>
+            <SizedQuantity sizeParts={parts} />
+            {need ? (
+              <Text
+                size="xs"
+                c="orange.8"
+                title="Sac ve boy tam alınır; ihtiyacı karşılamak için yukarı yuvarlandı"
+              >
+                {need}
+              </Text>
+            ) : null}
+          </>
         ) : (
           <strong>{`${formatQuantity(row.quantity_remaining_for_purchase)} ${row.item_unit || 'adet'}`}</strong>
         );
