@@ -9,6 +9,7 @@ import {
   formatQuantity,
   metresToMm,
   mmToMetres,
+  round3,
 } from '@/lib/format';
 import { FaIcon } from '@/ui';
 
@@ -87,6 +88,106 @@ export const isBlankPiece = (row: PieceDraft) =>
 export const tooLongBar = (kind: 'plate' | 'boy', rows: readonly PieceDraft[]) =>
   kind === 'boy' ? rows.map((row) => barMetresProblem(row.length)).find(Boolean) : undefined;
 
+/**
+ * A bar line in metres or adet: its bars already say how much came, so the amount is
+ * worked out from them and never typed as well. A kg card keeps its irsaliye amount.
+ */
+export const amountFromBars = (line: Pick<OrderLineState, 'piece_kind' | 'item_unit'>) =>
+  line.piece_kind === 'boy' && (line.item_unit === 'metre' || line.item_unit === 'adet');
+
+/** A row whose count says none came (0). */
+const noneCame = (row: PieceDraft) =>
+  String(row.quantity).trim() !== '' && Number(row.quantity) === 0;
+
+/** Nothing typed yet, not even that none came (0, or every row removed). */
+export const barsNotEntered = (rows: readonly PieceDraft[]) =>
+  rows.length > 0 && rows.every(isBlankPiece);
+
+/** The rows that say something came: not empty, not 0 bars. */
+export const arrivedRows = (rows: readonly PieceDraft[]) =>
+  rows.filter((row) => !isBlankPiece(row) && !noneCame(row));
+
+/**
+ * What the bars of a line come to against what it still waits for, in the card's unit.
+ * - The last bar may reach past the end of the line (a 6 m bar for 1.2 m): bars come whole,
+ *   so the line is complete and the whole bar goes into stock.
+ * - A centimetre off what is left is rounding, not a remainder; never as much as half a bar,
+ *   or 7 of 8 bushes of 50 mm would close the line.
+ * - More bars than that are too many: the order has to be corrected first.
+ */
+export function barsAmount(
+  line: Pick<OrderLineState, 'item_unit' | 'receivable'>,
+  rows: readonly PieceDraft[],
+): { came: number; quantity: number; left: number; tooMany: boolean } {
+  const perBar = (lengthMm: string) => (line.item_unit === 'metre' ? Number(lengthMm) / 1000 : 1);
+  const bars = rows.map((row) => pieceInput('boy', row)).filter((bar) => bar !== null);
+  const receivable = Number(line.receivable) || 0;
+  const count = bars.reduce((n, bar) => n + bar.quantity, 0);
+  const came = round3(bars.reduce((sum, bar) => sum + perBar(bar.length_mm) * bar.quantity, 0));
+  if (count === 0) return { came: 0, quantity: 0, left: receivable, tooMany: false };
+  const shortest = Math.min(...bars.map((bar) => perBar(bar.length_mm)));
+  const rounding = Math.min(0.01, shortest / 2) + 1e-9;
+  const over = came - receivable;
+  if (over > -rounding) {
+    const tooMany = over > rounding && over >= shortest - 1e-9;
+    return { came, quantity: receivable, left: 0, tooMany };
+  }
+  return { came, quantity: came, left: round3(-over), tooMany: false };
+}
+
+/** Why more bars than the line waits for can't be received. */
+export const tooManyBarsText = (
+  line: Pick<OrderLineState, 'item_unit' | 'receivable'>,
+  came: number,
+) =>
+  `Girilen boylar ${formatQuantity(came)} ${line.item_unit}, siparişte ` +
+  `${formatQuantity(line.receivable)} ${line.item_unit} kaldı; önce sipariş düzeltilmeli.`;
+
+/** Bu Teslimat of a bar line: worked out from Gelen parçalar, not typed. */
+export function BarsAmount({ line, rows }: { line: OrderLineState; rows: readonly PieceDraft[] }) {
+  if (tooLongBar('boy', rows)) {
+    return (
+      <Text size="sm" c="red.8">
+        -
+      </Text>
+    );
+  }
+  const { came, quantity, left, tooMany } = barsAmount(line, rows);
+  if (tooMany) {
+    return (
+      <Text size="xs" c="red.8">
+        {tooManyBarsText(line, came)}
+      </Text>
+    );
+  }
+  if (quantity <= 0) {
+    // A line without a size starts empty: it must be filled in, or said not to have come.
+    const missing = arrivedRows(rows).length > 0 || barsNotEntered(rows);
+    return (
+      <Text size={missing ? 'xs' : 'sm'} c="dimmed">
+        {missing ? 'Boy ve adet girin; gelmediyse adet 0 yazın' : 'Bu teslimatta yok'}
+      </Text>
+    );
+  }
+  const receivable = Number(line.receivable) || 0;
+  return (
+    <>
+      <Text size="sm" fw={600}>
+        {formatQuantity(came)} {line.item_unit}
+      </Text>
+      {left > 0 ? (
+        <Text size="xs" c="dimmed">
+          {formatQuantity(left)} {line.item_unit} beklemede kalır
+        </Text>
+      ) : came - receivable > 0.0101 ? (
+        <Text size="xs" c="orange.8">
+          Siparişte {formatQuantity(receivable)} {line.item_unit} kalmıştı; boy stoğa tam girer
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
 export function ReceiptPiecesEditor({
   line,
   quantity,
@@ -141,6 +242,8 @@ export function ReceiptPiecesEditor({
     onChange(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const label = `${line.item_code}`;
   const tooLong = tooLongBar(kind, rows);
+  // These bars are the line's amount: none (0, or no row) means the line did not come.
+  const isAmount = amountFromBars(line);
 
   return (
     <Stack gap={4} p="xs" style={{ background: 'var(--mantine-color-gray-0)', borderRadius: 6 }}>
@@ -195,7 +298,7 @@ export function ReceiptPiecesEditor({
           <NumberInput
             size="xs"
             w={70}
-            min={1}
+            min={isAmount ? 0 : 1}
             allowDecimal={false}
             hideControls
             placeholder="Adet"
@@ -229,7 +332,7 @@ export function ReceiptPiecesEditor({
             variant="subtle"
             color="red"
             aria-label={`${label} parça ${index + 1} sil`}
-            disabled={rows.length === 1}
+            disabled={rows.length === 1 && !isAmount}
             onClick={() => onChange(rows.filter((r) => r.key !== row.key))}
           >
             <FaIcon icon="fas fa-times" />
