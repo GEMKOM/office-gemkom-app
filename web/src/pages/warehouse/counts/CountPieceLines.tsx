@@ -23,7 +23,13 @@ import {
   type PieceCountLineInput,
 } from '@/api/warehouse/counts';
 import { missingWeightText, sizeLabel } from '@/api/warehouse/pieces';
-import { BAR_METRES_INPUT, formatNumber, formatQuantity, metresToMm } from '@/lib/format';
+import {
+  BAR_METRES_INPUT,
+  barMetresProblem,
+  formatNumber,
+  formatQuantity,
+  metresToMm,
+} from '@/lib/format';
 import { DataTable, FaIcon, notify, StatusBadge, type DataTableColumn } from '@/ui';
 import {
   emptyPlateSize,
@@ -94,7 +100,7 @@ function AddLotPanel({
       return notify.warning(codeProblem(code, NOT_PIECE_KIND[kind]) ?? 'Stok kodunu girin');
     const lengthMm = metresToMm(length);
     if (bar && !(Number(lengthMm) > 0)) return notify.warning('Boy (m) girin');
-    const wrong = bar ? null : plateSizeError(plateSize);
+    const wrong = bar ? barMetresProblem(length) : plateSizeError(plateSize);
     if (wrong) return notify.warning(wrong);
     const ok = await onAdd(
       {
@@ -138,7 +144,13 @@ function AddLotPanel({
           excludedMessage={NOT_PIECE_KIND[kind]}
         />
         {bar ? (
-          <NumberInput label="Boy (m)" {...BAR_METRES_INPUT} value={length} onChange={setLength} />
+          <NumberInput
+            label="Boy (m)"
+            {...BAR_METRES_INPUT}
+            error={barMetresProblem(length)}
+            value={length}
+            onChange={setLength}
+          />
         ) : (
           <PlateSizeFields value={plateSize} onChange={setPlateSize} />
         )}

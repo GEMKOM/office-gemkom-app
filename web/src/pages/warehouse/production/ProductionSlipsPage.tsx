@@ -31,6 +31,7 @@ import { hasPerm, isAdmin } from '@/auth/authService';
 import {
   BAR_METRES_INPUT,
   barMetres,
+  barMetresProblem,
   formatDateTime,
   formatNumber,
   metresToMm,
@@ -200,6 +201,7 @@ function BarsInput({
             size="xs"
             w={100}
             {...BAR_METRES_INPUT}
+            error={Boolean(barMetresProblem(bar.length))}
             suffix=" m"
             aria-label={`${line.item_code} boy ${index + 1} uzunluk`}
             value={bar.length}

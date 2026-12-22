@@ -2,7 +2,14 @@ import { ActionIcon, Button, Group, NumberInput, Stack, Text, TextInput } from '
 import { useQueries } from '@tanstack/react-query';
 import type { OrderLineState, ReceiptPieceInput } from '@/api/warehouse/goodsReceipts';
 import { missingWeightText, previewWeight } from '@/api/warehouse/pieces';
-import { BAR_METRES_INPUT, formatNumber, formatQuantity, metresToMm, mmToMetres } from '@/lib/format';
+import {
+  BAR_METRES_INPUT,
+  barMetresProblem,
+  formatNumber,
+  formatQuantity,
+  metresToMm,
+  mmToMetres,
+} from '@/lib/format';
 import { FaIcon } from '@/ui';
 
 // The pieces that came on one plate / boy order line in Mal kabul: size,
@@ -76,6 +83,10 @@ export const isBlankPiece = (row: PieceDraft) =>
   !row.heat &&
   !row.certificate;
 
+/** The first bar row whose length no bar has (mm typed in metres), as a message. */
+export const tooLongBar = (kind: 'plate' | 'boy', rows: readonly PieceDraft[]) =>
+  kind === 'boy' ? rows.map((row) => barMetresProblem(row.length)).find(Boolean) : undefined;
+
 export function ReceiptPiecesEditor({
   line,
   quantity,
@@ -129,6 +140,7 @@ export function ReceiptPiecesEditor({
   const update = (key: number, patch: Partial<PieceDraft>) =>
     onChange(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const label = `${line.item_code}`;
+  const tooLong = tooLongBar(kind, rows);
 
   return (
     <Stack gap={4} p="xs" style={{ background: 'var(--mantine-color-gray-0)', borderRadius: 6 }}>
@@ -173,6 +185,7 @@ export function ReceiptPiecesEditor({
               size="xs"
               w={90}
               {...BAR_METRES_INPUT}
+              error={Boolean(barMetresProblem(row.length))}
               placeholder="Boy (m)"
               aria-label={`${label} parça ${index + 1} boy`}
               value={row.length}
@@ -249,6 +262,11 @@ export function ReceiptPiecesEditor({
               : ''}
         </Text>
       </Group>
+      {tooLong ? (
+        <Text size="xs" c="red.8">
+          {tooLong}
+        </Text>
+      ) : null}
       {mismatch ? (
         <Text size="xs" c="orange.8">
           İrsaliyedeki miktar ({formatQuantity(quantity)} kg) parçaların ağırlığından (

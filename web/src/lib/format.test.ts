@@ -1,5 +1,6 @@
 import {
   barMetres,
+  barMetresProblem,
   metresToMm,
   mmToMetres,
   formatCurrency,
@@ -66,5 +67,21 @@ describe('format', () => {
     expect(metresToMm(0.7506)).toBe(751);
     expect(metresToMm('')).toBe('');
     expect(metresToMm('abc')).toBe('');
+  });
+});
+
+describe('barMetresProblem', () => {
+  it('says what was probably meant when mm is typed in metres', () => {
+    expect(barMetresProblem(6000)).toBe(
+      'Boy 6000 m olamaz; en fazla 20 m girilebilir. Boy metre girilir: 6000 mm ise 6 yazın.',
+    );
+    expect(barMetresProblem('2010')).toContain('2010 mm ise 2,01 yazın');
+    expect(barMetresProblem(60)).toBe('Boy 60 m olamaz; en fazla 20 m girilebilir.');
+  });
+
+  it('takes real lengths and unfinished input', () => {
+    for (const v of ['', null, undefined, '-', '2,5', 0.045, 12, 16, 20]) {
+      expect(barMetresProblem(v)).toBeUndefined();
+    }
   });
 });

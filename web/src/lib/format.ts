@@ -184,6 +184,25 @@ export function metresToMm(metres: NumberInput): number | '' {
   return Number.isFinite(n) ? Math.round(n * 1000) : '';
 }
 
+/** No bar is longer than this (backend planning.sizes.MAX_BAR_MM). */
+export const MAX_BAR_METRES = 20;
+
+/**
+ * Why a bar length typed in metres can't be right, most often because it was typed in mm
+ * (6000 made 4 bars of 6 km at Mal Kabul, MK-2026-0044); undefined when it can. Same text
+ * as the backend's bar_length_problem. Works as a NumberInput's `error`.
+ */
+export function barMetresProblem(metres: NumberInput): string | undefined {
+  if (isEmpty(metres)) return undefined;
+  const n = typeof metres === 'number' ? metres : Number(String(metres).replace(',', '.'));
+  if (!Number.isFinite(n) || n <= MAX_BAR_METRES) return undefined;
+  const text = (value: number) => String(Number(value.toFixed(5))).replace('.', ',');
+  const problem = `Boy ${text(n)} m olamaz; en fazla ${MAX_BAR_METRES} m girilebilir.`;
+  return n >= 100
+    ? `${problem} Boy metre girilir: ${text(n)} mm ise ${text(n / 1000)} yazın.`
+    : problem;
+}
+
 /** Props for a Mantine NumberInput that takes a bar length in metres ("2,5"). */
 export const BAR_METRES_INPUT = {
   decimalSeparator: ',',

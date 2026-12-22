@@ -57,6 +57,7 @@ import {
   isBlankPiece,
   pieceInput,
   ReceiptPiecesEditor,
+  tooLongBar,
   startPieces,
   type PieceDraft,
 } from './ReceiptPiecesEditor';
@@ -463,6 +464,11 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
       if (complete.length !== rows.length) {
         const what = kind === 'plate' ? 'en, boy' : 'boy';
         notify.warning(`${line.item_code}: her parça satırında ${what} ve adet girilmeli`);
+        return;
+      }
+      const tooLong = tooLongBar(kind, pieces[line.po_line] ?? []);
+      if (tooLong) {
+        notify.warning(`${line.item_code}: ${tooLong}`);
         return;
       }
       pieceRows[line.po_line] = complete;
