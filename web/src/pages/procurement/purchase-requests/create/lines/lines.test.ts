@@ -1,6 +1,6 @@
 import { daysBetween } from '../../../shared/dueDates';
 import { LINE_FILTER_DEFAULTS, lineParams, type LineFilters } from './linesFilters';
-import { daysWaiting, maxPieces, startQty } from './lineQuantities';
+import { daysWaiting, overNeedText, piecesToBuy, startQty } from './lineQuantities';
 
 const filters = (over: Partial<LineFilters>): LineFilters => ({ ...(LINE_FILTER_DEFAULTS as LineFilters), ...over });
 
@@ -62,25 +62,37 @@ describe('lineParams', () => {
 
 describe('line quantities', () => {
   const line = (remaining: string) =>
-    ({ id: 1, quantity_to_purchase: remaining, quantity_remaining_for_purchase: remaining }) as Parameters<typeof maxPieces>[0];
+    ({ id: 1, quantity_to_purchase: remaining, quantity_remaining_for_purchase: remaining }) as Parameters<typeof piecesToBuy>[0];
 
   it('counts a piece stored a little under its size, like the backend pieces_for', () => {
     // One 45 mm bar piece saved as 0.04 m when quantities had 2 decimals.
-    expect(maxPieces(line('0.040'), 0.045)).toBe(1);
-    expect(maxPieces(line('0.045'), 0.045)).toBe(1);
-    expect(maxPieces(line('0.090'), 0.045)).toBe(2);
-    expect(maxPieces(line('0.13'), 0.045)).toBe(3);
+    expect(piecesToBuy(line('0.040'), 0.045)).toBe(1);
+    expect(piecesToBuy(line('0.045'), 0.045)).toBe(1);
+    expect(piecesToBuy(line('0.090'), 0.045)).toBe(2);
+    expect(piecesToBuy(line('0.13'), 0.045)).toBe(3);
   });
 
-  it('takes only the whole pieces that fit when the rest is more than rounding', () => {
-    expect(maxPieces(line('2900.000'), 706.5)).toBe(4);
-    expect(maxPieces(line('0.030'), 0.045)).toBe(0);
-    expect(maxPieces(line('0.065'), 0.045)).toBe(1);
+  it('rounds up when the rest is more than rounding, so the need is always covered', () => {
+    expect(piecesToBuy(line('24.000'), 5)).toBe(5);
+    expect(piecesToBuy(line('24.000'), 6)).toBe(4);
+    expect(piecesToBuy(line('4.000'), 6)).toBe(1);
+    expect(piecesToBuy(line('2900.000'), 706.5)).toBe(5);
+    expect(piecesToBuy(line('0.030'), 0.045)).toBe(1);
+    expect(piecesToBuy(line('0.065'), 0.045)).toBe(2);
+    expect(piecesToBuy(line('0'), 5)).toBe(0);
+  });
+
+  it('24 m in 5 m bars goes on the talep as 25 m, and says what was needed', () => {
+    const bars = { ...line('24.000'), piece_quantity: '5', item_unit: 'metre' };
+    expect(startQty(bars)).toBe(25);
+    expect(overNeedText(bars)).toBe('ihtiyaç 24 metre');
+    expect(overNeedText({ ...bars, piece_quantity: '6' })).toBe('');
+    expect(overNeedText(line('24.000'))).toBe('');
   });
 
   it('a line starts with all that is left, whole pieces on a sized line', () => {
     expect(startQty(line('12.5'))).toBe(12.5);
-    expect(startQty({ ...line('2900.000'), piece_quantity: '706.5' })).toBe(2826);
+    expect(startQty({ ...line('2900.000'), piece_quantity: '706.5' })).toBe(3532.5);
     // A bronze bar stored as 0.04 m: its one 0.045 m piece, never more than is left.
     expect(startQty({ ...line('0.040'), piece_quantity: '0.045' })).toBe(0.04);
   });
