@@ -25,7 +25,7 @@ import {
 } from '@/api/warehouse/counts';
 import { locationLabel } from '@/api/warehouse/locations';
 import { sizeLabel } from '@/api/warehouse/pieces';
-import { BAR_METRES_INPUT, metresToMm, mmToMetres } from '@/lib/format';
+import { BAR_METRES_INPUT, barMetresProblem, metresToMm, mmToMetres } from '@/lib/format';
 import { DataTable, FaIcon, notify, type DataTableColumn } from '@/ui';
 import { confirmRemoveLine, CountedBy, type CountMode, mono, RecountBadge } from './countShared';
 import { useSheetLocationOptions } from './CountSheets';
@@ -95,6 +95,8 @@ export function BarSheetEntry({
     }
     const lengthMm = metresToMm(draft.length);
     if (!(Number(lengthMm) > 0)) return notify.warning('Boy (m) girin');
+    const tooLong = barMetresProblem(draft.length);
+    if (tooLong) return notify.warning(tooLong);
     const quantity = Number(draft.quantity);
     if (draft.quantity === '' || !Number.isInteger(quantity) || quantity < 0) {
       return notify.warning('Adet girin');
@@ -237,6 +239,7 @@ export function BarSheetEntry({
                 label="Boy (m)"
                 w={110}
                 {...BAR_METRES_INPUT}
+                error={Boolean(barMetresProblem(draft.length))}
                 value={draft.length}
                 onChange={(length) => setDraft((d) => ({ ...d, length }))}
                 onKeyDown={onEnter}

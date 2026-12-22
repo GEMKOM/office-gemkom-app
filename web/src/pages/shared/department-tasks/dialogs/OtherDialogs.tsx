@@ -40,7 +40,7 @@ import {
   type InternalTeamAssignment,
 } from '@/api/welding/internalTeamAssignments';
 import { weldingTeamsQueryOptions } from '@/api/welding/teams';
-import { BAR_METRES_INPUT, barMetres, round3 } from '@/lib/format';
+import { BAR_METRES_INPUT, barMetres, barMetresProblem, round3 } from '@/lib/format';
 import {
   downloadFilesAsZip,
   FaIcon,
@@ -511,6 +511,7 @@ function DeliveryBarsSection({
               label={index === 0 ? 'Uzunluk (m)' : undefined}
               aria-label={`Boy ${index + 1} uzunluk`}
               {...BAR_METRES_INPUT}
+              error={barMetresProblem(row.length_m)}
               value={row.length_m}
               onChange={(value) => set(index, 'length_m', value)}
               style={{ flex: 1 }}

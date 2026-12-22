@@ -3,6 +3,7 @@ import {
   MAX_ANGLE_DEG,
   setbackFromAngle,
 } from '@/pages/manufacturing/linear-cutting/shared/lcGeometry';
+import { barMetresProblem } from '@/lib/format';
 import type {
   LinearOptimizationResult,
   LinearPart,
@@ -342,6 +343,14 @@ export function validatePayload(
   const length = payload.nominal_length_mm ?? 0;
   if (!(length > 0) || !((payload.quantity ?? 0) > 0)) {
     return `${prefix}Uzunluk ve Adet sıfırdan büyük olmalı.`;
+  }
+  // mm typed in the metre columns (2010 for 2,01).
+  for (const [mm, label] of [
+    [length, 'Uzunluk'],
+    [payload.stock_length_mm, 'Stok'],
+  ] as const) {
+    const problem = mm == null ? undefined : barMetresProblem(mm / 1000);
+    if (problem) return `${prefix}${label}: ${problem}`;
   }
   // These are whole millimetres in the model; catch it here rather than
   // letting DRF answer with "A valid integer is required."

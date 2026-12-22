@@ -695,6 +695,38 @@ describe('a sized plate / bar order line', () => {
   });
 });
 
+it('refuses a bar length typed in mm (MK-2026-0044: 6000 became 6 km)', async () => {
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) => {
+    const u = new URL(String(url), 'https://api.test');
+    if (u.pathname === '/warehouse/goods-receipts/order-lines/') {
+      return json([
+        { ...ORDER_LINES[0], po_line: 501, item_code: 'BOX-60', item_unit: 'metre', piece_kind: 'boy',
+          outstanding: '20.000', receivable: '20.000', reason: '' },
+      ]);
+    }
+    return base(url, init);
+  });
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Yeni Mal Kabul' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Yeni Mal Kabul' });
+  const order = within(dialog).getByLabelText(/Sipariş/);
+  order.focus();
+  fireEvent.change(order, { target: { value: 'Tedarik' } });
+  fireEvent.click(await screen.findByRole('option', { name: /#41 · Tedarikçi A/, hidden: true }));
+  fireEvent.change(within(dialog).getByLabelText(/İrsaliye No/), { target: { value: 'IRS-9' } });
+  fireEvent.change(await within(dialog).findByLabelText('BOX-60 parça 1 boy'), { target: { value: '6000' } });
+  fireEvent.change(within(dialog).getByLabelText('BOX-60 parça 1 adet'), { target: { value: '4' } });
+  const problem = 'Boy 6000 m olamaz; en fazla 20 m girilebilir. Boy metre girilir: 6000 mm ise 6 yazın.';
+  expect(within(dialog).getByText(problem)).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve İşle' }));
+  expect(notify.warning).toHaveBeenCalledWith(`BOX-60: ${problem}`);
+  expect(calls().some((c) => c.method === 'POST' && c.url.pathname === '/warehouse/goods-receipts/')).toBe(false);
+  // Typed in metres: fine.
+  fireEvent.change(within(dialog).getByLabelText('BOX-60 parça 1 boy'), { target: { value: '6' } });
+  expect(within(dialog).queryByText(problem)).not.toBeInTheDocument();
+});
+
 it('shows a bar line pieces first: in the pending list and in the receive window', async () => {
   const sized = { pieces: '3 adet × 6 m', total: 'toplam 18 m · 110 kg' };
   const BAR_PENDING = {

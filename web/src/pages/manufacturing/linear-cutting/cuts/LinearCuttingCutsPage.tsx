@@ -34,7 +34,7 @@ import {
   type LinearCuttingSession,
   type LinearOptimizationResult,
 } from '@/api/manufacturing/linearCuttingSessions';
-import { BAR_METRES_INPUT, metresToMm, mmToMetres } from '@/lib/format';
+import { BAR_METRES_INPUT, barMetresProblem, metresToMm, mmToMetres } from '@/lib/format';
 import { confirm, FaIcon, notify, PageHeader, Panel } from '@/ui';
 import { ConfirmResultModal, CreatePlanModal, StockBarsModal } from './CutsModals';
 import {
@@ -595,6 +595,7 @@ export function LinearCuttingCutsPage() {
                 <NumberInput
                   label="Stok Boyu (m)"
                   {...BAR_METRES_INPUT}
+                  error={barMetresProblem(details.stock)}
                   value={details.stock}
                   onChange={(value) => setDetails({ ...details, stock: value })}
                 />

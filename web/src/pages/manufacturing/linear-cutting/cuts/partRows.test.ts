@@ -125,6 +125,14 @@ describe('validatePayload', () => {
     expect(check(row())).toBeNull();
   });
 
+  it('refuses lengths typed in mm in the metre columns', () => {
+    expect(check(row({ length_m: '2010' }), [], 'Satır 1')).toBe(
+      'Satır 1: Uzunluk: Boy 2010 m olamaz; en fazla 20 m girilebilir. ' +
+        'Boy metre girilir: 2010 mm ise 2,01 yazın.',
+    );
+    expect(check(row({ stock_m: '6000' }))).toContain('Stok: Boy 6000 m olamaz');
+  });
+
   it('refuses decimals in the whole-millimetre fields', () => {
     expect(check(row({ profile_height_mm: '40.5' }))).toBe(
       'Kesit tam sayı (mm) olmalı — 40.5 yerine 41 girin.',
