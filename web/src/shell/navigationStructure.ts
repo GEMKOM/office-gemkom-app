@@ -934,6 +934,12 @@ export const NAVIGATION_STRUCTURE: NavTree = {
         icon: 'fas fa-calendar-check',
         children: {},
       },
+      // manage_hr holders only (ROUTE_EXTRA_CODENAMES): it shows wages.
+      '/human_resources/reports/wages': {
+        label: 'Ücret ve Personel Analizi',
+        icon: 'fas fa-chart-pie',
+        children: {},
+      },
       '/human_resources/special-days': {
         label: 'Özel Günler',
         icon: 'fas fa-cake-candles',

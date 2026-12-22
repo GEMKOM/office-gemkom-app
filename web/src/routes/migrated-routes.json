@@ -74,6 +74,7 @@
   "/human_resources/attendance/pending-overrides",
   "/human_resources/attendance/shift-rules",
   "/human_resources/attendance/summary",
+  "/human_resources/reports/wages",
   "/accounting/subcontracting-statements",
   "/accounting/job-cost-by-period",
   "/design/revision-requests",

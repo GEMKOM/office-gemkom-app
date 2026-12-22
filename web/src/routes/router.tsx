@@ -555,6 +555,13 @@ export const appRoutes: RouteObject[] = [
     }),
   },
   {
+    path: '/human_resources/reports/wages',
+    lazy: async () => ({
+      Component: (await import('@/pages/human_resources/reports/wages/WageReportPage'))
+        .WageReportPage,
+    }),
+  },
+  {
     path: '/accounting/subcontracting-statements',
     lazy: async () => ({
       Component: (

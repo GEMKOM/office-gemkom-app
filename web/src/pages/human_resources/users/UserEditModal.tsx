@@ -26,7 +26,7 @@ import { AttendanceTab } from './tabs/AttendanceTab';
 import { LeaveTab } from './tabs/LeaveTab';
 import { PermissionsTab } from './tabs/PermissionsTab';
 import { WagesTab } from './tabs/WagesTab';
-import { EMAIL_RE, FIELD_HELP, REQUIRED, userDisplayName } from './userForm';
+import { EMAIL_RE, FIELD_HELP, REQUIRED, todayIso, userDisplayName } from './userForm';
 
 const schema = z.object({
   username: z.string().min(1, REQUIRED),
@@ -37,6 +37,8 @@ const schema = z.object({
   gender: z.string(),
   sigorta_yuzde_grubu: z.string(),
   birth_date: z.string(),
+  hire_date: z.string(),
+  leave_date: z.string(),
   shift_rule_id: z.string(),
   is_active: z.boolean(),
 });
@@ -57,13 +59,22 @@ function initialValues(user: HrUser): Values {
     gender: user.gender ? String(user.gender) : '',
     sigorta_yuzde_grubu: user.sigorta_yuzde_grubu ? String(user.sigorta_yuzde_grubu) : '',
     birth_date: user.birth_date || '',
+    hire_date: user.hire_date || '',
+    leave_date: user.leave_date || '',
     shift_rule_id: shift ? String(shift) : '',
     is_active: user.is_active !== false,
   };
 }
 
-/** The legacy update PATCH: blanks become null, unknown choices too. */
-export function updateUserPayload(values: Values): Record<string, unknown> {
+/**
+ * The legacy update PATCH: blanks become null, unknown choices too. The hire
+ * and leaving dates go only when changed here: the İzinler tab saves the hire
+ * date too, and the leaving date reads empty for whoever is not HR.
+ */
+export function updateUserPayload(
+  values: Values,
+  before: Pick<Values, 'hire_date' | 'leave_date'>,
+): Record<string, unknown> {
   const gender = values.gender.trim();
   const sigorta = values.sigorta_yuzde_grubu.trim();
   return {
@@ -76,6 +87,10 @@ export function updateUserPayload(values: Values): Record<string, unknown> {
     sigorta_yuzde_grubu: sigorta === 'normal' || sigorta === 'emekli' ? sigorta : null,
     birth_date: values.birth_date.trim() || null,
     is_active: values.is_active,
+    ...(values.hire_date !== before.hire_date ? { hire_date: values.hire_date || null } : {}),
+    ...(!values.is_active && values.leave_date !== before.leave_date
+      ? { leave_date: values.leave_date || null }
+      : {}),
   };
 }
 
@@ -124,7 +139,7 @@ export function UserEditModal({
   const save = async (values: Values) => {
     setSubmitting(true);
     try {
-      await patchUser(user.id, updateUserPayload(values));
+      await patchUser(user.id, updateUserPayload(values, initialValues(user)));
       const shiftRuleId = values.shift_rule_id.trim() ? Number(values.shift_rule_id) : null;
       try {
         await assignShiftRuleToUser(user.id, shiftRuleId);
@@ -262,10 +277,34 @@ export function UserEditModal({
                       {...optionalSelect('shift_rule_id')}
                     />
                   </Grid.Col>
+                  <Grid.Col span={{ base: 12, sm: 6 }}>
+                    <TextInput
+                      label="İşe Giriş Tarihi"
+                      type="date"
+                      {...form.getInputProps('hire_date')}
+                    />
+                  </Grid.Col>
+                  {form.values.is_active ? null : (
+                    <Grid.Col span={{ base: 12, sm: 6 }}>
+                      <TextInput
+                        label="İşten Ayrılış Tarihi"
+                        type="date"
+                        description="Çalışan ayrılmadıysa boş bırakın"
+                        {...form.getInputProps('leave_date')}
+                      />
+                    </Grid.Col>
+                  )}
                   <Grid.Col span={12}>
                     <Checkbox
                       label="Aktif"
-                      {...form.getInputProps('is_active', { type: 'checkbox' })}
+                      checked={form.values.is_active}
+                      onChange={(event) => {
+                        const active = event.currentTarget.checked;
+                        form.setFieldValue('is_active', active);
+                        // Closing an account usually means the person left today.
+                        if (!active && user.is_active !== false && !form.values.leave_date)
+                          form.setFieldValue('leave_date', todayIso());
+                      }}
                     />
                   </Grid.Col>
                 </Grid>

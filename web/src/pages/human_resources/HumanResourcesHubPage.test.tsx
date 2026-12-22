@@ -116,6 +116,7 @@ it('HR hub: one PDKS card opens the PDKS hub, with who is in and the approvals w
     'PDKS',
     'İzin Yönetimi',
     'Mesailer',
+    'Ücret ve Personel Analizi',
     'Özel Günler',
   ]);
   const card = screen.getByRole('link', { name: 'PDKS' });

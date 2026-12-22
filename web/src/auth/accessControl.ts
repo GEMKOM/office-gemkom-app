@@ -81,6 +81,8 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
   // Özel gün önizlemesi: the backend honours a previewed date for manage_hr
   // (and staff/superusers), so the page opens for the same people.
   '/human_resources/special-days': ['manage_hr'],
+  // Ücret ve Personel Analizi shows wages: manage_hr, which the API checks too.
+  '/human_resources/reports/wages': ['manage_hr'],
   // Bakım Deposu: the saha app's maintenance grant opens it too (the API admits both).
   '/manufacturing/maintenance/stock': ['access_maintenance'],
 };
