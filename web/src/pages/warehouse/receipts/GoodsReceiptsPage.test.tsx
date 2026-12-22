@@ -788,3 +788,124 @@ it('shows a bar line pieces first: in the pending list and in the receive window
   );
   expect(within(dialog).queryByTestId('size-note')).not.toBeInTheDocument();
 });
+
+describe('a bar line: the bars that came are the amount', () => {
+  const BAR = {
+    ...ORDER_LINES[0],
+    po_line: 601,
+    item: 21,
+    item_code: 'LAMA-40',
+    item_name: '40*10 LAMA',
+    item_unit: 'metre',
+    piece_kind: 'boy',
+    ordered: '60.000',
+    received: '0.000',
+    outstanding: '60.000',
+    receivable: '60.000',
+    reason: '',
+    note: '',
+    extra_to_hammadde: '0.000',
+    outstanding_pieces: { width_mm: null, length_mm: '6000.0', count: 10 },
+  };
+
+  const openForm = async (lines: object[]) => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) => {
+      const u = new URL(String(url), 'https://api.test');
+      if (u.pathname === '/warehouse/goods-receipts/order-lines/') return json(lines);
+      return base(url, init);
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Yeni Mal Kabul' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Yeni Mal Kabul' });
+    const order = within(dialog).getByLabelText(/Sipariş/);
+    order.focus();
+    fireEvent.change(order, { target: { value: 'Tedarik' } });
+    fireEvent.click(await screen.findByRole('option', { name: /#41 · Tedarikçi A/, hidden: true }));
+    fireEvent.change(within(dialog).getByLabelText(/İrsaliye No/), { target: { value: 'IRS-9' } });
+    await within(dialog).findByLabelText('LAMA-40 parça 1 adet');
+    return dialog;
+  };
+  const type = (dialog: HTMLElement, field: string, value: string) =>
+    fireEvent.change(within(dialog).getByLabelText(`LAMA-40 parça 1 ${field}`), {
+      target: { value },
+    });
+  const save = (dialog: HTMLElement) =>
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve İşle' }));
+  const posted = () =>
+    calls().find((c) => c.method === 'POST' && c.url.pathname === '/warehouse/goods-receipts/');
+
+  it('has no amount box; fewer bars leave the rest waiting', async () => {
+    const dialog = await openForm([BAR]);
+    expect(within(dialog).queryByLabelText('Bu teslimat LAMA-40')).toBeNull();
+    type(dialog, 'adet', '7');
+    expect(within(dialog).getByText('42 metre')).toBeInTheDocument();
+    expect(within(dialog).getByText('18 metre beklemede kalır')).toBeInTheDocument();
+    save(dialog);
+    await waitFor(() => expect(posted()).toBeDefined());
+    expect(posted()!.body).toMatchObject({
+      lines: [{ po_line: 601, quantity: '42', pieces: [{ length_mm: '6000', quantity: 7 }] }],
+    });
+  });
+
+  it('leaves a line out when 0 came, and still takes the others', async () => {
+    const dialog = await openForm([BAR, ORDER_LINES[1]!]);
+    type(dialog, 'adet', '0');
+    expect(within(dialog).getByText('Bu teslimatta yok')).toBeInTheDocument();
+    save(dialog);
+    await waitFor(() => expect(posted()).toBeDefined());
+    expect((posted()!.body as { lines: { po_line: number }[] }).lines.map((l) => l.po_line)).toEqual([302]);
+  });
+
+  it('asks for the bars of a line without a size instead of skipping it', async () => {
+    const dialog = await openForm([{ ...BAR, outstanding_pieces: null }, ORDER_LINES[1]!]);
+    save(dialog);
+    expect(notify.warning).toHaveBeenCalledWith(
+      'LAMA-40: gelen boyları girin; gelmediyse adet 0 yazın',
+    );
+    type(dialog, 'boy', '6');
+    save(dialog);
+    expect(notify.warning).toHaveBeenCalledWith(
+      'LAMA-40: her parça satırında boy ve adet girilmeli',
+    );
+    expect(posted()).toBeUndefined();
+  });
+
+  it('refuses more bars than the order waits for', async () => {
+    const dialog = await openForm([BAR]);
+    type(dialog, 'adet', '11');
+    const problem = 'Girilen boylar 66 metre, siparişte 60 metre kaldı; önce sipariş düzeltilmeli.';
+    expect(within(dialog).getByText(problem)).toBeInTheDocument();
+    save(dialog);
+    expect(notify.warning).toHaveBeenCalledWith(`LAMA-40: ${problem}`);
+    expect(posted()).toBeUndefined();
+  });
+
+  it('works out the amount: whole bars, short bushes, rounding, cards in adet', async () => {
+    const { amountFromBars, barsAmount, emptyPiece } = await import('./ReceiptPiecesEditor');
+    const bars = (length: string | number, quantity: number) => [
+      { ...emptyPiece(), length, quantity },
+    ];
+    const metre = (receivable: string) => ({ item_unit: 'metre', receivable });
+    // One 6 m bar for the 1.2 m still to come: the line is complete, the bar whole.
+    expect(barsAmount(metre('1.200'), bars(6, 1))).toEqual({
+      came: 6,
+      quantity: 1.2,
+      left: 0,
+      tooMany: false,
+    });
+    expect(barsAmount(metre('1.200'), bars(6, 2)).tooMany).toBe(true);
+    // 7 of 8 bushes of 50 mm: one is still to come, however small.
+    expect(barsAmount(metre('0.400'), bars('0,05', 7))).toMatchObject({ quantity: 0.35, left: 0.05 });
+    expect(barsAmount(metre('0.400'), bars('0,05', 9)).tooMany).toBe(true);
+    // Ordered with 2 decimals (0,33 for 0,333 m): nothing left over.
+    expect(barsAmount(metre('0.330'), bars('0,333', 1))).toMatchObject({ quantity: 0.33, left: 0 });
+    expect(barsAmount({ item_unit: 'adet', receivable: '4.000' }, bars(3, 3))).toMatchObject({
+      quantity: 3,
+      left: 1,
+    });
+    // An irsaliye in kg is its own fact, and so is a plate's.
+    expect(amountFromBars({ piece_kind: 'boy', item_unit: 'kg' })).toBe(false);
+    expect(amountFromBars({ piece_kind: 'plate', item_unit: 'kg' })).toBe(false);
+  });
+});

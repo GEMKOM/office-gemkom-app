@@ -54,10 +54,16 @@ import {
   type FilterConfig,
 } from '@/ui';
 import {
+  amountFromBars,
+  arrivedRows,
+  barsAmount,
+  BarsAmount,
+  barsNotEntered,
   isBlankPiece,
   pieceInput,
   ReceiptPiecesEditor,
   tooLongBar,
+  tooManyBarsText,
   startPieces,
   type PieceDraft,
 } from './ReceiptPiecesEditor';
@@ -202,7 +208,10 @@ function OrderLinesTable({
             );
           }
           const value = quantities[line.po_line] ?? line.receivable;
-          const takesPieces = !!line.piece_kind && max > 0 && num(value) > 0;
+          // A bar line's amount is its bars: no second box to keep in step with them.
+          const fromBars = amountFromBars(line);
+          const takesPieces = !!line.piece_kind && max > 0 && (fromBars || num(value) > 0);
+          const rows = pieces[line.po_line] ?? startPieces(line, fromBars ? max : num(value));
           return (
             <Fragment key={line.po_line}>
               <Table.Tr>
@@ -235,17 +244,21 @@ function OrderLinesTable({
                 <Table.Td>
                   {max > 0 ? (
                     <>
-                      <NumberInput
-                        size="xs"
-                        min={0}
-                        max={max}
-                        decimalScale={3}
-                        hideControls
-                        aria-label={`Bu teslimat ${line.item_code}`}
-                        error={num(value) > max ? `En fazla ${formatQuantity(max)}` : undefined}
-                        value={value}
-                        onChange={(v) => onChange(line.po_line, v)}
-                      />
+                      {fromBars ? (
+                        <BarsAmount line={line} rows={rows} />
+                      ) : (
+                        <NumberInput
+                          size="xs"
+                          min={0}
+                          max={max}
+                          decimalScale={3}
+                          hideControls
+                          aria-label={`Bu teslimat ${line.item_code}`}
+                          error={num(value) > max ? `En fazla ${formatQuantity(max)}` : undefined}
+                          value={value}
+                          onChange={(v) => onChange(line.po_line, v)}
+                        />
+                      )}
                       {line.note ? (
                         <Text size="xs" c="orange.8" mt={2}>
                           {line.note}
@@ -265,7 +278,7 @@ function OrderLinesTable({
                     <ReceiptPiecesEditor
                       line={line}
                       quantity={num(value)}
-                      rows={pieces[line.po_line] ?? startPieces(line, num(value))}
+                      rows={rows}
                       onChange={(rows) => onPiecesChange(line.po_line, rows)}
                     />
                   </Table.Td>
@@ -424,12 +437,38 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
       notify.warning(`${tooMany.item_code}: en fazla ${tooMany.receivable_sheets ?? 0} adet`);
       return;
     }
+    // Bar lines: the bars say the amount. A half-filled row would drop the line unnoticed.
+    const typedBars = (l: OrderLineState) => pieces[l.po_line] ?? startPieces(l, num(l.receivable));
+    const barRows = (l: OrderLineState) => arrivedRows(typedBars(l));
+    for (const l of lines.data.filter((x) => num(x.receivable) > 0 && amountFromBars(x))) {
+      if (barsNotEntered(typedBars(l))) {
+        notify.warning(`${l.item_code}: gelen boyları girin; gelmediyse adet 0 yazın`);
+        return;
+      }
+      const rows = barRows(l);
+      const tooLong = tooLongBar('boy', rows);
+      if (tooLong) {
+        notify.warning(`${l.item_code}: ${tooLong}`);
+        return;
+      }
+      if (rows.some((row) => pieceInput('boy', row) === null)) {
+        notify.warning(`${l.item_code}: her parça satırında boy ve adet girilmeli`);
+        return;
+      }
+      const { came, tooMany } = barsAmount(l, rows);
+      if (tooMany) {
+        notify.warning(`${l.item_code}: ${tooManyBarsText(l, came)}`);
+        return;
+      }
+    }
+    const quantityOf = (l: OrderLineState) => {
+      if (bySheets(l, detailed)) return sheetsQuantity(l, sheetCount(l));
+      if (amountFromBars(l)) return barsAmount(l, barRows(l)).quantity;
+      return num(quantities[l.po_line] ?? l.receivable);
+    };
     const picked = lines.data
       .filter((l) => num(l.receivable) > 0)
-      .map((l) => ({
-        line: l,
-        qty: bySheets(l, detailed) ? sheetsQuantity(l, sheetCount(l)) : num(quantities[l.po_line] ?? l.receivable),
-      }))
+      .map((l) => ({ line: l, qty: quantityOf(l) }))
       .filter((r) => r.qty > 0);
     if (picked.length === 0) {
       notify.warning('Teslim alınan en az bir satır girin');
@@ -453,9 +492,10 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
       }
       if (!line.piece_kind) continue;
       const kind = line.piece_kind;
-      const rows = (pieces[line.po_line] ?? startPieces(line, qty))
-        .filter((row) => !isBlankPiece(row))
-        .map((row) => pieceInput(kind, row));
+      const typed = amountFromBars(line)
+        ? barRows(line)
+        : (pieces[line.po_line] ?? startPieces(line, qty)).filter((row) => !isBlankPiece(row));
+      const rows = typed.map((row) => pieceInput(kind, row));
       if (rows.length === 0) {
         notify.warning(`${line.item_code}: gelen parçaları (ölçü ve adet) girin`);
         return;
