@@ -41,6 +41,7 @@ import {
   ReviewStatusBadge,
   ZERO_UNCOUNTED_TEXT,
 } from './countShared';
+import { TrialOutcome } from './TrialOutcome';
 
 const PAGE_SIZE = 50;
 const EMPTY: ReviewRow[] = [];
@@ -486,14 +487,17 @@ export function CountReview({
                   {selected.size ? `Tekrar Saydır (${selected.size})` : 'Tekrar Saydır'}
                 </Button>
                 <Button
-                  leftSection={<FaIcon icon="fas fa-check-double" />}
+                  leftSection={
+                    <FaIcon icon={count.trial ? 'fas fa-vial' : 'fas fa-check-double'} />
+                  }
                   loading={posting}
                   onClick={onPost}
                 >
-                  İşle
+                  {count.trial ? 'İşlemeyi Dene' : 'İşle'}
                 </Button>
               </Group>
             </Group>
+            {count.trial_result ? <TrialOutcome result={count.trial_result} /> : null}
           </Stack>
         </Paper>
       ) : null}
