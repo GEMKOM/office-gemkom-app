@@ -244,7 +244,9 @@ export function overtimeRequestQueryOptions(id: number | string) {
 }
 
 /** Port of getPendingOvertimeApprovalRequests. */
-export function pendingOvertimeQueryOptions(params: { page?: number; page_size?: number } = {}) {
+export function pendingOvertimeQueryOptions(
+  params: { page?: number; page_size?: number; scope?: 'all' } = {},
+) {
   return queryOptions({
     queryKey: keys.pending(params),
     queryFn: async ({ signal }) =>

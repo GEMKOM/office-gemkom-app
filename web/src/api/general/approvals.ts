@@ -14,6 +14,16 @@ const PENDING_APPROVAL = {
 
 export type PendingApprovalKind = keyof typeof PENDING_APPROVAL;
 
+/**
+ * Whose waiting requests a list shows: the ones the user is an approver of, or
+ * every one. The backend honours `all` for superusers only.
+ */
+export type ApprovalScope = 'mine' | 'all';
+
+/** The list parameter for a scope; none for the user's own. */
+export const scopeParams = (scope: ApprovalScope): { scope?: 'all' } =>
+  scope === 'all' ? { scope: 'all' } : {};
+
 /** A minute is fresh enough for a hub; the lists themselves load their own. */
 export const PENDING_APPROVAL_STALE_TIME = 60_000;
 

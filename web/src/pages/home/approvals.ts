@@ -1,6 +1,7 @@
 import { hasRouteAccess } from '@/auth/accessControl';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { listPageQueryOptions } from '@/api/counts';
+import { scopeParams, type ApprovalScope } from '@/api/general/approvals';
 import { approvalsInboxQueryOptions, type InboxItem } from '@/api/general/approvalsInbox';
 import type { AttentionItem, HubRecord } from '@/pages/hub/HubPanels';
 import type { StatusFamily } from '@/ui';
@@ -38,6 +39,8 @@ interface QueueSource {
 
 export interface ApprovalContext {
   departmentCode: string | null;
+  /** `all`: everything waiting, whoever it waits on (superusers, on Onaylar). */
+  scope?: ApprovalScope;
 }
 
 /** The user's department code, from their position or, failing that, their own record. */
@@ -172,7 +175,7 @@ export const QUEUES: QueueSource[] = [
     route: '/design/release-approvals',
     path: '/projects/drawing-releases/pending_approvals/',
     params: { page_size: 100 },
-    when: (ctx) => ctx.departmentCode === 'design',
+    when: (ctx) => ctx.departmentCode === 'design' || ctx.scope === 'all',
     mine: (row) => row.can_approve === true,
     toRecord: (row) => ({
       code: [str(row.job_order_no) || str(row.job_order), str(row.revision_code)]
@@ -310,24 +313,29 @@ export interface Approvals {
 
 /** Every queue at once, in parallel; nothing is fetched for a list the user cannot open. */
 export function useApprovals(ctx: ApprovalContext): Approvals {
+  const scope = ctx.scope ?? 'mine';
+  /** The rows of a queue that count: the user's own, unless everything is shown. */
+  const mineOf = (q: QueueSource) => (scope === 'all' ? undefined : q.mine);
   const queues = QUEUES.filter((q) => hasRouteAccess(q.route) && (q.when?.(ctx) ?? true));
   const pages = useQueries({
     queries: queues.map((q) => ({
       ...listPageQueryOptions<Row>(['home', 'approvals', q.id], q.path, {
         page_size: ROWS,
         ...q.params,
+        ...scopeParams(scope),
       }),
     })),
   });
-  const inbox = useQuery(approvalsInboxQueryOptions());
+  const inbox = useQuery(approvalsInboxQueryOptions(scope));
 
   const items: AttentionItem[] = queues.map((q, i) => {
     const page = pages[i]!;
+    const mine = mineOf(q);
     const count =
       page.data === undefined
         ? undefined
-        : q.mine
-          ? page.data.results.filter(q.mine).length
+        : mine
+          ? page.data.results.filter(mine).length
           : page.data.count;
     return {
       id: q.id,
@@ -340,7 +348,8 @@ export function useApprovals(ctx: ApprovalContext): Approvals {
   });
   const records: ApprovalRecord[] = queues.flatMap((q, i) => {
     const rows = pages[i]!.data?.results ?? [];
-    return (q.mine ? rows.filter(q.mine) : rows).map((row) => ({
+    const mine = mineOf(q);
+    return (mine ? rows.filter(mine) : rows).map((row) => ({
       key: `${q.id}-${row.id}`,
       ...q.toRecord(row),
     }));
