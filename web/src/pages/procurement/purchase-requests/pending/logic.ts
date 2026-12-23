@@ -16,6 +16,17 @@ export type ApprovalCellInfo =
   | { kind: 'done'; label: string }
   | { kind: 'waiting'; stage: string; remaining: number; names: string };
 
+/** The user decided on the stage the request waits on now (a superuser may decide each stage). */
+export function userHasDecidedCurrentStage(
+  request: PurchaseRequestDetail,
+  userId: number | undefined,
+): boolean {
+  const stage = (request.approval?.stage_instances ?? []).find(
+    (s) => !s.is_complete && !s.is_rejected,
+  );
+  return (stage?.decisions ?? []).some((d) => d.approver === userId);
+}
+
 /**
  * getApprovalInfo of the "Onayladığınız Talepler" table. Names are
  * `approvers.slice(approved_count)`: positional, as legacy did.

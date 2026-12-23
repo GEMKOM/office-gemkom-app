@@ -1,7 +1,7 @@
 import { keepPreviousData, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, isApiError, type QueryParams } from '../client';
 import { toPaginated } from '../types';
-import { pendingApprovalCountQueryOptions } from './approvals';
+import { pendingApprovalCountQueryOptions, scopeParams, type ApprovalScope } from './approvals';
 
 // Port of apis/vacationRequests.js, as far as the vacation pages (my
 // requests, pending approvals) use it; plus the PDKS monthly summary from
@@ -203,7 +203,7 @@ const keys = {
   all: ['vacationRequests'] as const,
   list: (params: QueryParams) => ['vacationRequests', 'list', params] as const,
   detail: (id: number | string) => ['vacationRequests', 'detail', String(id)] as const,
-  pending: () => ['vacationRequests', 'pendingApproval'] as const,
+  pending: (scope: ApprovalScope) => ['vacationRequests', 'pendingApproval', scope] as const,
   decisions: () => ['vacationRequests', 'decisionByMe'] as const,
   preview: (start: string, end: string) => ['vacationRequests', 'preview', start, end] as const,
   summary: () => ['vacationRequests', 'mySummary'] as const,
@@ -246,13 +246,16 @@ export function vacationRequestQueryOptions(id: number | string) {
 }
 
 /** fetchPendingVacationApprovalRequests, first page as legacy loaded it. */
-export function pendingVacationApprovalsQueryOptions() {
+export function pendingVacationApprovalsQueryOptions(scope: ApprovalScope = 'mine') {
   return queryOptions({
-    queryKey: keys.pending(),
+    queryKey: keys.pending(scope),
     queryFn: ({ signal }) =>
       withMessage('Bekleyen izin talepleri yüklenemedi.', async () =>
         toPaginated<VacationRequest>(
-          await apiFetch<unknown>(`${BASE}/requests/pending_approval/`, { signal }),
+          await apiFetch<unknown>(`${BASE}/requests/pending_approval/`, {
+            params: scopeParams(scope),
+            signal,
+          }),
         ),
       ),
   });

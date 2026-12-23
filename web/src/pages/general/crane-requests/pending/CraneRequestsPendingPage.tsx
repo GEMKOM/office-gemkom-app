@@ -60,11 +60,14 @@ const APPROVED_COLUMNS = [...SHARED_COLUMNS, createdAtColumn];
 const APPROVED_SOURCE_PARAMS = { page_size: 100 };
 
 /** Port of general/crane-requests/pending (pending.js): Onay Bekleyen Vinç Talepleri. */
-export function CraneRequestsPendingPage({ embedded = false }: EmbeddableProps = {}) {
+export function CraneRequestsPendingPage({
+  embedded = false,
+  scope = 'mine',
+}: EmbeddableProps = {}) {
   const { user } = useAuth();
   const { values, apply } = useUrlFilters(URL_DEFAULTS);
 
-  const pending = useQuery(pendingApprovalCraneRequestsQueryOptions());
+  const pending = useQuery(pendingApprovalCraneRequestsQueryOptions(scope));
   const pendingRows = pending.data?.results ?? EMPTY_ROWS;
 
   // Requests I approved: approved/completed ones where I am the approver.

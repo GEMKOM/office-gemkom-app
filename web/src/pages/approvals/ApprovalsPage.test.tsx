@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { useLocation } from 'react-router';
 import { renderWithProviders } from '@/test/render';
 import { ApprovalsPage } from './ApprovalsPage';
+import type { EmbeddableProps } from './embedded';
 
 vi.mock('@/auth/authService', () => ({ authedFetch: vi.fn() }));
 vi.mock('@/lib/backend', () => ({ backendBase: 'https://api.test' }));
@@ -10,15 +11,19 @@ const access = vi.hoisted(() => ({ open: new Set<string>() }));
 vi.mock('@/auth/accessControl', () => ({
   hasRouteAccess: (route: string) => access.open.has(route.replace(/[?#].*$/, '')),
 }));
+const me = vi.hoisted(() => ({ superuser: false }));
 vi.mock('@/auth/AuthProvider', () => ({
-  useAuth: () => ({ user: { id: 7, username: 'ayse', department_code: 'imalat' } }),
+  useAuth: () => ({
+    user: { id: 7, username: 'ayse', department_code: 'imalat', is_superuser: me.superuser },
+  }),
 }));
 
 // The pending pages have tests of their own; here each only says how it was opened.
-const page = (name: string) => ({ embedded }: { embedded?: boolean }) => (
+const page = (name: string) => ({ embedded, scope }: EmbeddableProps) => (
   <p data-testid="queue-page">
     {name}
     {embedded ? ' (gömülü)' : ''}
+    {scope === 'all' ? ' (tümü)' : ''}
   </p>
 );
 vi.mock('@/pages/procurement/purchase-requests/pending/PendingRequestsPage', () => ({
@@ -36,12 +41,18 @@ vi.mock('@/pages/general/department-requests/pending/PendingDepartmentRequestsPa
 vi.mock('@/pages/general/crane-requests/pending/CraneRequestsPendingPage', () => ({
   CraneRequestsPendingPage: page('Vinç sayfası'),
 }));
+vi.mock('@/pages/design/release-approvals/ReleaseApprovalsPage', () => ({
+  ReleaseApprovalsPage: page('Çizim sayfası'),
+}));
 
 const fetchMock = vi.mocked(authedFetch);
 
 /** Waiting rows per pending_approval list; anything else is empty. */
 let COUNTS: Record<string, number> = {};
 let INBOX: unknown[] = [];
+/** The same, asked with scope=all. */
+let ALL_COUNTS: Record<string, number> = {};
+let ALL_INBOX: unknown[] = [];
 
 function json(body: unknown) {
   return new Response(JSON.stringify(body), {
@@ -70,11 +81,15 @@ const tabs = () =>
 beforeEach(() => {
   COUNTS = {};
   INBOX = [];
+  ALL_COUNTS = {};
+  ALL_INBOX = [];
+  me.superuser = false;
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url) => {
-    const path = new URL(String(url)).pathname;
-    if (path === '/approvals/inbox/') return json(INBOX);
-    const count = COUNTS[path] ?? 0;
+    const { pathname: path, searchParams } = new URL(String(url));
+    const all = searchParams.get('scope') === 'all';
+    if (path === '/approvals/inbox/') return json(all ? ALL_INBOX : INBOX);
+    const count = (all ? ALL_COUNTS : COUNTS)[path] ?? 0;
     return json({ count, next: null, previous: null, results: [] });
   });
 });
@@ -188,4 +203,62 @@ it('follows a decision on a tab: the counts follow, and the tab stays when its q
   await waitFor(() => expect(tabs()).toEqual(['İzin talepleri', 'Mesai talepleri']));
   expect(tab(/Mesai talepleri/)).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByText('Mesai sayfası (gömülü)')).toBeInTheDocument();
+});
+
+it('shows a superuser everything that waits, and their own on the other side of the switch', async () => {
+  me.superuser = true;
+  access.open = new Set([
+    '/general/vacation/pending',
+    '/human_resources/overtime/pending',
+    '/design/release-approvals',
+    '/quality-control/ncrs',
+  ]);
+  COUNTS = { '/overtime/requests/pending_approval/': 1 };
+  ALL_COUNTS = {
+    '/vacation-requests/requests/pending_approval/': 10,
+    '/overtime/requests/pending_approval/': 3,
+    '/projects/drawing-releases/pending_approvals/': 2,
+  };
+  ALL_INBOX = [
+    {
+      workflow_id: 1,
+      subject_type: 'quality_control.ncr',
+      subject_id: 4,
+      snapshot: { ncr_number: 'NCR-4', title: 'Çatlak' },
+    },
+  ];
+  renderPage();
+
+  expect(await screen.findByText('İzin sayfası (gömülü) (tümü)')).toBeInTheDocument();
+  // Drawings too, though the user is not in the design department.
+  expect(tabs()).toEqual([
+    'İzin talepleri 10',
+    'Mesai talepleri 3',
+    'Çizim onayları 2',
+    'Uygunsuzluk raporları 1',
+  ]);
+  expect(document.getElementById('approvals-total')).toHaveTextContent('16');
+  fireEvent.click(tab(/Uygunsuzluk/));
+  expect(await screen.findByRole('link', { name: /Çatlak/ })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('radio', { name: 'Bana gelenler' }));
+  expect(await screen.findByText('Mesai sayfası (gömülü)')).toBeInTheDocument();
+  expect(tabs()).toEqual(['İzin talepleri', 'Mesai talepleri 1']);
+  expect(screen.getByLabelText('Adres')).toHaveTextContent(/^\?scope=mine$/);
+
+  // The side of the switch survives a tab change.
+  fireEvent.click(tab(/İzin talepleri/));
+  expect(await screen.findByText('İzin sayfası (gömülü)')).toBeInTheDocument();
+  expect(screen.getByLabelText('Adres')).toHaveTextContent('?scope=mine&queue=vacation');
+
+  fireEvent.click(screen.getByRole('radio', { name: 'Tüm onaylar' }));
+  expect(await screen.findByText('İzin sayfası (gömülü) (tümü)')).toBeInTheDocument();
+});
+
+it('never asks for everything on behalf of anyone else, whatever the URL says', async () => {
+  access.open = new Set(['/general/vacation/pending']);
+  renderPage('/approvals?scope=all');
+  expect(await screen.findByText('İzin sayfası (gömülü)')).toBeInTheDocument();
+  expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  expect(fetchMock.mock.calls.some(([url]) => String(url).includes('scope='))).toBe(false);
 });

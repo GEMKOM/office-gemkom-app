@@ -1,6 +1,7 @@
 import { Stack } from '@mantine/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
+import { scopeParams } from '@/api/general/approvals';
 import {
   decidedByMeOvertimeQueryOptions,
   pendingOvertimeQueryOptions,
@@ -32,11 +33,12 @@ function positiveInt(value: string, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
-// Every request in the pending list waits for this user, so a submitted one can be decided.
+// Every request in the pending list waits for this user (or is a superuser's to
+// decide), so a submitted one can be decided.
 const canDecide = () => true;
 
 /** Port of general/overtime/pending (pending.js + modals.js). */
-export function OvertimePendingPage({ embedded = false }: EmbeddableProps = {}) {
+export function OvertimePendingPage({ embedded = false, scope = 'mine' }: EmbeddableProps = {}) {
   const { values, apply } = useUrlFilters(URL_DEFAULTS);
   const invalidate = useInvalidateOvertime();
   const page = positiveInt(values.page, 1);
@@ -45,7 +47,7 @@ export function OvertimePendingPage({ embedded = false }: EmbeddableProps = {}) 
   const decidedPageSize = positiveInt(values.decided_page_size, PAGE_SIZE);
 
   const pending = useQuery({
-    ...pendingOvertimeQueryOptions({ page, page_size: pageSize }),
+    ...pendingOvertimeQueryOptions({ page, page_size: pageSize, ...scopeParams(scope) }),
     placeholderData: keepPreviousData,
   });
   const decided = useQuery({
