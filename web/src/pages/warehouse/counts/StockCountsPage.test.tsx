@@ -21,6 +21,7 @@ let status = 'draft';
 let canApprove = false;
 let warehouse = 'HAMMADDE';
 let submitError: string | null = null;
+let reviewError: Record<string, unknown> | null = null;
 // A Deneme count, what its next İşle finds, and what the last one found.
 let trial = false;
 let tryOutcome: Record<string, unknown> = {};
@@ -396,6 +397,7 @@ beforeEach(() => {
   canApprove = false;
   warehouse = 'HAMMADDE';
   submitError = null;
+  reviewError = null;
   trial = false;
   trialResult = null;
   sheets = [];
@@ -415,7 +417,22 @@ beforeEach(() => {
     if (method === 'GET' && path === `${base}lines/`) return json({ count: 1, results: [LINE()] });
     if (method === 'GET' && path === `${base}piece-lines/`) return json({ count: 0, results: [] });
     if (method === 'GET' && path === `${base}review/`) {
-      const rows = REVIEW_ROWS[u.searchParams.get('kind') ?? 'cards'] ?? [];
+      const filter = u.searchParams.get('status');
+      if (filter && reviewError) return json(reviewError, 400);
+      const all = (REVIEW_ROWS[u.searchParams.get('kind') ?? 'cards'] ?? []) as {
+        status: string;
+        over_limit?: boolean;
+      }[];
+      // Like the backend: Farklı is every row that is not as the system has it.
+      const rows = all.filter((r) =>
+        !filter
+          ? true
+          : filter === 'differs'
+            ? ['differs', 'missing', 'new', 'changed'].includes(r.status)
+            : filter === 'over_limit'
+              ? r.over_limit
+              : r.status === filter,
+      );
       return json({ count: rows.length, results: rows });
     }
     if (method === 'POST' && (path === `${base}lines/` || path === `${base}piece-lines/`)) {
@@ -824,6 +841,50 @@ it('an approver at review sends counted and missing rows of every kind back to c
     missing_pieces: [55],
     missing_bars: [{ item: 12, length_mm: '3000.0', job_no: '' }],
   });
+});
+
+it.each([
+  ['Kartlar', ['CİVATA M12x40 DIN 933 8.8', 'CİVATA M16'], ['CİVATA M16']],
+  ['Sac', ['S26-00042'], ['S26-00042']],
+  ['Boy', ['KUTU 80*50*5'], ['KUTU 80*50*5']],
+])(
+  'Kontrol · %s: Farklı, Sayılmadı and Hepsi each show their rows',
+  async (tab, every, missing) => {
+    status = 'review';
+    canApprove = true;
+    renderPage('/warehouse/counts?sayim=5');
+    fireEvent.click(await screen.findByRole('tab', { name: new RegExp(`^${tab} \\(1 farklı`) }));
+    await screen.findByText(every[0]!);
+    const filter = within(screen.getByRole('radiogroup', { name: 'Durum süzgeci' }));
+    const shows = (texts: string[]) =>
+      waitFor(() => {
+        const bodyRows = screen.getAllByRole('checkbox', { name: 'Satırı seç' });
+        expect(bodyRows).toHaveLength(texts.length);
+        for (const text of texts) expect(screen.getByText(text)).toBeInTheDocument();
+      });
+    await shows(every);
+    fireEvent.click(filter.getByText(/^Sayılmadı/));
+    await shows(missing);
+    fireEvent.click(filter.getByText(/^Farklı/));
+    await shows(every);
+    fireEvent.click(filter.getByText(/^Hepsi/));
+    await shows(every);
+  },
+);
+
+it('a filter the backend refuses says so instead of "no rows", and Hepsi still works', async () => {
+  status = 'review';
+  canApprove = true;
+  reviewError = { status: ['Select a valid choice.'] };
+  renderPage('/warehouse/counts?sayim=5');
+  await screen.findByText('CİVATA M16');
+  fireEvent.click(screen.getByText(/^Sayılmadı \(1\)$/));
+  expect(await screen.findByText(/Satırlar yüklenemedi/)).toBeInTheDocument();
+  expect(screen.queryByText('Bu süzgece uyan satır yok')).toBeNull();
+  expect(notify.error).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText(/^Hepsi \(2\)$/));
+  expect(await screen.findByText('CİVATA M16')).toBeInTheDocument();
+  expect(screen.queryByText(/Satırlar yüklenemedi/)).toBeNull();
 });
 
 it('an approver posts the count from Kontrol after the confirm', async () => {
