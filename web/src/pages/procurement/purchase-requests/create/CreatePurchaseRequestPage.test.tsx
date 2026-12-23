@@ -1,6 +1,7 @@
 import { authedFetch } from '@/auth/authService';
 import { ModalsProvider } from '@mantine/modals';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { utils, type WorkBook } from 'xlsx';
 import { renderWithProviders } from '@/test/render';
 import { downloadFilesAsZip, notify } from '@/ui';
 import { callsTo, json, page } from '../testUtils';
@@ -16,6 +17,12 @@ vi.mock('@/lib/backend', () => ({ backendBase: 'https://api.test' }));
 vi.mock('@/ui', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/ui')>()),
   downloadFilesAsZip: vi.fn(async (files: readonly unknown[]) => ({ status: 'done', count: files.length })),
+}));
+
+const writeFile = vi.fn<(book: WorkBook, name: string) => void>();
+vi.mock('xlsx', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('xlsx')>()),
+  writeFile: (book: WorkBook, name: string) => writeFile(book, name),
 }));
 
 const offer = (unitPrice: number, qty: number) => ({ unitPrice, totalPrice: unitPrice * qty, deliveryDays: 5, notes: '' });
@@ -309,6 +316,28 @@ describe('CreatePurchaseRequestPage', () => {
     expect(params.get('procurement_assignee')).toBe('me');
     expect(params.get('item_category')).toBe('0018');
     expect(params.get('is_critical')).toBe('true');
+  });
+
+  it('Dışa Aktar writes the page on screen, without asking for the other pages', async () => {
+    renderPage();
+    await screen.findByText('CİVATA M16x35');
+    const asked = callsTo('/planning/items/').length;
+    fireEvent.click(screen.getByRole('button', { name: /Dışa Aktar/ }));
+    await waitFor(() => expect(writeFile).toHaveBeenCalledTimes(1));
+    const [book, name] = writeFile.mock.calls[0]!;
+    expect(name).toMatch(/^planlama_talebi_kalemleri_sayfa_1_\d{4}-\d{2}-\d{2}\.xlsx$/);
+    const rows = utils.sheet_to_json<Record<string, unknown>>(book.Sheets.Kalemler!);
+    expect(rows).toHaveLength(LINES.length);
+    expect(rows[1]).toMatchObject({
+      'Planlama Talebi': 'PLR-2026-0005',
+      'Malzeme Kodu': '0003 0016 0000 000 001',
+      Malzeme: 'SOMUN M16',
+      Kalan: 25,
+      Birim: 'adet',
+      Sorumlu: 'Elvan Güneş',
+      Durum: 'Kısmen talepte',
+    });
+    expect(callsTo('/planning/items/')).toHaveLength(asked);
   });
 
   it('assigns a line from its Sorumlu cell', async () => {

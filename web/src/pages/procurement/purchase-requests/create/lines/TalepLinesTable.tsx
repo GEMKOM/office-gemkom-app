@@ -1,5 +1,6 @@
 import { SegmentedControl } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
+import dayjs from 'dayjs';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { DEPARTMENT_CODES } from '@/api/human_resources/organization';
 import { itemCategoriesQueryOptions } from '@/api/procurement/items';
@@ -7,7 +8,7 @@ import { talepLinesQueryOptions, type TalepLine } from '@/api/procurement/talepL
 import { useUsers } from '@/api/reference/users';
 import { DataTable, FilterBar, notify, useUrlFilters, type FilterConfig, type SortDir } from '@/ui';
 import { PlanningItemFilesModal, PlanningRequestModal } from '../dialogs/PlanningLineDialogs';
-import { lineColumns } from './lineColumns';
+import { exportLineColumns, lineColumns } from './lineColumns';
 import { LINE_FILTER_DEFAULTS, lineParams, PRIORITY_LABELS, STATUS_OPTIONS, type LineFilters } from './linesFilters';
 import { maxQty } from './lineQuantities';
 import { useAssignLines, useProcurementTeam } from './TalepLineActions';
@@ -209,6 +210,12 @@ export function TalepLinesTable({ talepIds, onTalepChange }: TalepLinesTableProp
           },
         }}
         rowStyle={rowStyle}
+        // The page on screen (the server sends one page), with the columns the user has.
+        exportable={{
+          fileName: `planlama_talebi_kalemleri_sayfa_${page}_${dayjs().format('YYYY-MM-DD')}`,
+          sheetName: 'Kalemler',
+          columns: exportLineColumns,
+        }}
         emptyMessage="Bu filtrelere uyan planlama talebi kalemi yok."
       />
       {filesOf ? <PlanningItemFilesModal {...filesOf} onClose={() => setFilesOf(null)} /> : null}

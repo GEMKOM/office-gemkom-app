@@ -245,10 +245,15 @@ export interface DataTableSelection<T> {
   isRowSelectable?: (row: T) => boolean;
 }
 
-export interface DataTableExport {
+export interface DataTableExport<T = unknown> {
   /** '.xlsx' is added when missing. */
   fileName: string;
   sheetName?: string;
+  /**
+   * What the file holds, given the columns on screen in the user's order (as
+   * the Sütunlar menu left them). Default: every column, shown or not.
+   */
+  columns?: (shown: readonly DataTableColumn<T>[]) => readonly DataTableColumn<T>[];
 }
 
 export interface DataTableFooterContext<T> {
@@ -300,7 +305,7 @@ export interface DataTableProps<T extends RowData> {
   /** Render only visible rows; for long unpaginated lists. Implies a sticky header. */
   virtualize?: boolean | { height?: string | number; rowHeight?: number; overscan?: number };
 
-  exportable?: DataTableExport;
+  exportable?: DataTableExport<T>;
   emptyMessage?: ReactNode;
   footer?: (ctx: DataTableFooterContext<T>) => ReactNode;
 

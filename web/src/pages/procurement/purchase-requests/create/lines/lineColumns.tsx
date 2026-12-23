@@ -3,7 +3,7 @@ import { departmentLabel } from '@/api/human_resources/organization';
 import { cutPartsText } from '@/api/manufacturing/cuttingPlans';
 import { downloadLinearSessionPdf } from '@/api/manufacturing/linearCuttingSessions';
 import type { ProcurementAssignee, TalepLine } from '@/api/procurement/talepLines';
-import { formatDate, formatDateTime, formatQuantity } from '@/lib/format';
+import { formatDate, formatDateTime, formatQuantity, toDate } from '@/lib/format';
 import { wholeBarParts } from '@/lib/sizeParts';
 import {
   SizedQuantity,
@@ -16,7 +16,14 @@ import { OpenQuestionBadge } from '../../../../shared/planning-questions/Plannin
 import { DueDate } from '../../../shared/dueDates';
 import { truncate } from '../../shared/columns';
 import { PRIORITY_LABELS } from './linesFilters';
-import { daysWaiting, maxQty, overNeedText, remainingParts, toBuyParts } from './lineQuantities';
+import {
+  daysWaiting,
+  maxQty,
+  overNeedText,
+  remainingParts,
+  startQty,
+  toBuyParts,
+} from './lineQuantities';
 import classes from './TalepLines.module.css';
 
 /** A cutting plan's line buys whole bars: "3 boy × 6 m". */
@@ -36,6 +43,24 @@ export interface LineColumnHandlers {
   assignees: readonly ProcurementAssignee[] | null;
   onAssign: (row: TalepLine, assignee: number | null) => void;
 }
+
+/** Durum in words, for Excel. */
+function lineStatusText(row: TalepLine): string {
+  if (row.open_question) return 'Planlama yanıtı bekleniyor';
+  if (row.on_plan_revision) return 'Kesim planı revize ediliyor';
+  if (maxQty(row) <= 0 || row.is_converted) return 'Talepte';
+  return row.is_partially_converted ? 'Kısmen talepte' : 'Bekliyor';
+}
+
+/** The priority as the table words it. */
+const priorityText = (row: TalepLine): string =>
+  row.request_priority
+    ? row.request_priority_label || PRIORITY_LABELS[row.request_priority] || row.request_priority
+    : '';
+
+/** Teknik Özellikler in full; a cutting plan's line reads as the parts its bars are cut into. */
+const specsText = (row: TalepLine) =>
+  row.linear_session ? cutPartsText(row.specifications) : row.specifications;
 
 function LineStatus({ row }: { row: TalepLine }) {
   if (row.open_question) {
@@ -226,6 +251,7 @@ export function lineColumns(handlers: LineColumnHandlers): DataTableColumn<Talep
       key: 'needed_date',
       header: 'İhtiyaç Tarihi',
       sortable: true,
+      exportValue: (row) => toDate(row.needed_date),
       render: (row) => <DueDate value={row.needed_date} lateTitle="İhtiyaç tarihi geçti" />,
     },
     {
@@ -258,27 +284,34 @@ export function lineColumns(handlers: LineColumnHandlers): DataTableColumn<Talep
       header: 'Sorumlu',
       sortKey: 'procurement_assignee_name',
       sortable: true,
+      exportValue: (row) => row.procurement_assignee_name || 'Atanmamış',
       render: (row) => <AssigneeCell row={row} handlers={handlers} />,
     },
     {
       key: 'request_priority',
       header: 'Öncelik',
+      exportValue: priorityText,
       render: (row) =>
         row.request_priority ? (
           <StatusBadge color={PRIORITY_COLORS[row.request_priority] ?? 'grey'}>
-            {row.request_priority_label ||
-              PRIORITY_LABELS[row.request_priority] ||
-              row.request_priority}
+            {priorityText(row)}
           </StatusBadge>
         ) : (
           '-'
         ),
     },
-    { key: 'status', header: 'Durum', hideBelow: 1600, render: (row) => <LineStatus row={row} /> },
+    {
+      key: 'status',
+      header: 'Durum',
+      hideBelow: 1600,
+      exportValue: lineStatusText,
+      render: (row) => <LineStatus row={row} />,
+    },
     {
       key: 'department',
       header: 'Talep Eden Birim',
       hideBelow: 1700,
+      exportValue: (row) => (row.department ? departmentLabel(row.department) : ''),
       render: (row) =>
         row.department ? (
           <span
@@ -298,6 +331,7 @@ export function lineColumns(handlers: LineColumnHandlers): DataTableColumn<Talep
       key: 'created_by_name',
       header: 'Talep Eden',
       hideBelow: 1800,
+      exportValue: (row) => row.requestor_name || row.created_by_name,
       render: (row) => row.requestor_name || row.created_by_name || '-',
     },
     {
@@ -305,6 +339,7 @@ export function lineColumns(handlers: LineColumnHandlers): DataTableColumn<Talep
       header: 'Talep Tarihi',
       sortable: true,
       hideBelow: 1900,
+      exportValue: (row) => toDate(row.request_created_at),
       render: (row) => (row.request_created_at ? formatDate(row.request_created_at) : '-'),
     },
     {
@@ -312,11 +347,14 @@ export function lineColumns(handlers: LineColumnHandlers): DataTableColumn<Talep
       header: 'Satın Almaya Hazır',
       sortable: true,
       hideBelow: 1900,
+      exportValue: (row) => toDate(row.ready_at),
       render: (row) => (row.ready_at ? formatDate(row.ready_at) : '-'),
     },
     {
       key: 'days_waiting',
       header: 'Bekleme',
+      exportHeader: 'Bekleme (gün)',
+      exportValue: (row) => daysWaiting(row),
       align: 'right',
       hideBelow: 1600,
       render: (row) => {
@@ -341,15 +379,16 @@ export function lineColumns(handlers: LineColumnHandlers): DataTableColumn<Talep
       key: 'specifications',
       header: 'Teknik Özellikler',
       hideBelow: 1900,
+      exportValue: specsText,
       render: (row) => {
-        // A cutting plan's line: the parts its bars are cut into, read cleanly.
-        const specs = row.linear_session ? cutPartsText(row.specifications) : row.specifications;
+        const specs = specsText(row);
         return specs ? truncate(specs, 50) : '';
       },
     },
     {
       key: 'files_count',
       header: 'Dosyalar',
+      exportHeader: 'Dosya Sayısı',
       render: (row) =>
         row.files_count ? (
           <Button
@@ -368,4 +407,68 @@ export function lineColumns(handlers: LineColumnHandlers): DataTableColumn<Talep
         ),
     },
   ];
+}
+
+const plain = (
+  key: string,
+  header: string,
+  exportValue: (row: TalepLine) => unknown,
+): DataTableColumn<TalepLine> => ({ key, header, exportValue });
+
+const unitOf = (row: TalepLine) => row.item_unit || 'adet';
+
+/** What the Malzeme cell says besides the name. */
+const materialNotes = (row: TalepLine) =>
+  [
+    row.is_critical ? 'Kritik' : '',
+    row.open_question ? 'Planlama yanıtı bekleniyor' : '',
+    row.on_plan_revision ? 'Kesim planı revize ediliyor' : '',
+    row.linear_session ? `Kesim planı ${row.linear_session}` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+
+/**
+ * Excel columns for the ones on screen, in the user's order. A cell that says several
+ * things gets a column for each, so the code can be filtered and quantities summed.
+ */
+export function exportLineColumns(
+  shown: readonly DataTableColumn<TalepLine>[],
+): DataTableColumn<TalepLine>[] {
+  const codeShown = shown.some((column) => column.key === 'item_code');
+  return shown.flatMap((column) => {
+    switch (column.key) {
+      case 'item_name':
+        return [
+          ...(codeShown ? [] : [plain('item_code', 'Malzeme Kodu', (row) => row.item_code)]),
+          plain('item_name', 'Malzeme', (row) => row.item_name),
+          plain('notes', 'Not', materialNotes),
+        ];
+      case 'quantity_remaining_for_purchase':
+        return [
+          plain('left', 'Kalan', (row) =>
+            // The whole pieces to buy where the cell shows them, else what is left.
+            remainingParts(row) ? startQty(row) : Number(row.quantity_remaining_for_purchase) || 0,
+          ),
+          plain('left_unit', 'Birim', unitOf),
+          plain(
+            'left_pieces',
+            'Kalan (parça)',
+            (row) => asBought(row, remainingParts(row))?.pieces ?? row.size_summary,
+          ),
+        ];
+      case 'quantity_to_purchase':
+        return [
+          plain('need', 'Toplam İhtiyaç', (row) => Number(row.quantity_to_purchase) || 0),
+          plain('need_unit', 'Toplam İhtiyaç Birimi', unitOf),
+          plain(
+            'need_pieces',
+            'Toplam İhtiyaç (parça)',
+            (row) => asBought(row, toBuyParts(row))?.pieces,
+          ),
+        ];
+      default:
+        return [column];
+    }
+  });
 }
