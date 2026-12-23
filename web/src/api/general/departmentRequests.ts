@@ -1,5 +1,6 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, type QueryParams } from '../client';
+import { scopeParams, type ApprovalScope } from './approvals';
 import { toPaginated } from '../types';
 
 // Port of apis/planning/departmentRequests.js, the parts the
@@ -181,8 +182,8 @@ const keys = {
   all: ['departmentRequests'] as const,
   list: (params: DepartmentRequestsParams) => ['departmentRequests', 'list', params] as const,
   detail: (id: number | string) => ['departmentRequests', 'detail', String(id)] as const,
-  pending: (kind?: DepartmentRequestKind) =>
-    ['departmentRequests', 'pendingApproval', kind ?? 'all'] as const,
+  pending: (kind: DepartmentRequestKind | undefined, scope: ApprovalScope) =>
+    ['departmentRequests', 'pendingApproval', kind ?? 'all', scope] as const,
   approved: (params: QueryParams) => ['departmentRequests', 'approved', params] as const,
   decidedByMe: (params: QueryParams) => ['departmentRequests', 'decidedByMe', params] as const,
 };
@@ -207,13 +208,16 @@ export function departmentRequestQueryOptions(id: number | string) {
 }
 
 /** Port of getPendingApprovalDepartmentRequests; `kind` keeps material and fason apart. */
-export function pendingDepartmentRequestsQueryOptions(kind?: DepartmentRequestKind) {
+export function pendingDepartmentRequestsQueryOptions(
+  kind?: DepartmentRequestKind,
+  scope: ApprovalScope = 'mine',
+) {
   return queryOptions({
-    queryKey: keys.pending(kind),
+    queryKey: keys.pending(kind, scope),
     queryFn: async ({ signal }) =>
       toPaginated<DepartmentRequest>(
         await apiFetch<unknown>(`${BASE}pending_approval/`, {
-          params: kind ? { kind } : undefined,
+          params: { ...(kind ? { kind } : {}), ...scopeParams(scope) },
           signal,
         }),
       ),

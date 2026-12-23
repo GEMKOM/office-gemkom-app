@@ -59,12 +59,13 @@ const WORDS: Record<
 /** Port of general/department-requests/pending (pending.js + modals.js). */
 export function PendingDepartmentRequestsPage({
   embedded = false,
+  scope = 'mine',
   kind = 'material',
 }: EmbeddableProps & { kind?: DepartmentRequestKind } = {}) {
   const words = WORDS[kind];
   const { values, apply } = useUrlFilters(URL_DEFAULTS);
 
-  const pending = useQuery(pendingDepartmentRequestsQueryOptions(kind));
+  const pending = useQuery(pendingDepartmentRequestsQueryOptions(kind, scope));
   const pendingRows = pending.data?.results ?? EMPTY_ROWS;
 
   const approvedPage = positiveInt(values.approved_page, 1);

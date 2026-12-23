@@ -140,8 +140,8 @@ function RejectModal({ request, onClose }: { request: VacationRequest; onClose: 
 }
 
 /** Port of general/vacation/pending (pending.js). */
-export function VacationPendingPage({ embedded = false }: EmbeddableProps = {}) {
-  const pending = useQuery(pendingVacationApprovalsQueryOptions());
+export function VacationPendingPage({ embedded = false, scope = 'mine' }: EmbeddableProps = {}) {
+  const pending = useQuery(pendingVacationApprovalsQueryOptions(scope));
   const decisions = useQuery(vacationDecisionsByMeQueryOptions());
   const pendingRows = pending.data?.results ?? EMPTY_ROWS;
   const decisionRows = decisions.data?.results ?? EMPTY_ROWS;
@@ -232,7 +232,7 @@ export function VacationPendingPage({ embedded = false }: EmbeddableProps = {}) 
 
       <DataTable
         columnsKey="vacation-pending"
-        title="Onayımı Bekleyen Talepler"
+        title={`${scope === 'all' ? 'Onay' : 'Onayımı'} Bekleyen Talepler`}
         icon="fas fa-clock"
         data={pendingRows}
         columns={pendingColumns}

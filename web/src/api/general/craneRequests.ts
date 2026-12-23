@@ -1,5 +1,6 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiFetch, isApiError, type QueryParams } from '../client';
+import { scopeParams, type ApprovalScope } from './approvals';
 import { extractResults, toPaginated } from '../types';
 
 // Port of apis/craneRequests.js (Vinç / Platform Kiralama Talepleri).
@@ -344,7 +345,7 @@ const keys = {
   all: ['craneRequests'] as const,
   list: (params: CraneRequestsParams) => ['craneRequests', 'list', params] as const,
   detail: (id: number | string) => ['craneRequests', 'detail', String(id)] as const,
-  pending: () => ['craneRequests', 'pendingApproval'] as const,
+  pending: (scope: ApprovalScope) => ['craneRequests', 'pendingApproval', scope] as const,
   permissions: () => ['craneRequests', 'myPermissions'] as const,
   types: (params: QueryParams) => ['craneTypes', params] as const,
   typesAll: ['craneTypes'] as const,
@@ -369,10 +370,10 @@ export function craneRequestQueryOptions(id: number | string) {
   });
 }
 
-export function pendingApprovalCraneRequestsQueryOptions() {
+export function pendingApprovalCraneRequestsQueryOptions(scope: ApprovalScope = 'mine') {
   return queryOptions({
-    queryKey: keys.pending(),
-    queryFn: ({ signal }) => fetchPendingApprovalCraneRequests({}, signal),
+    queryKey: keys.pending(scope),
+    queryFn: ({ signal }) => fetchPendingApprovalCraneRequests(scopeParams(scope), signal),
     staleTime: CRANE_STALE_TIME,
   });
 }
