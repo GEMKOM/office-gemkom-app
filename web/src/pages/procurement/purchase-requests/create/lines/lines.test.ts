@@ -1,4 +1,6 @@
+import type { TalepLine } from '@/api/procurement/talepLines';
 import { daysBetween } from '../../../shared/dueDates';
+import { exportLineColumns, lineColumns } from './lineColumns';
 import { LINE_FILTER_DEFAULTS, lineParams, type LineFilters } from './linesFilters';
 import { daysWaiting, overNeedText, piecesToBuy, startQty } from './lineQuantities';
 
@@ -103,5 +105,43 @@ describe('line quantities', () => {
     expect(daysWaiting({ id: 1, ready_at: '2026-11-02T23:00:00', request_created_at: '2026-10-01T09:00:00' }, now)).toBe(7);
     expect(daysWaiting({ id: 1, ready_at: null, request_created_at: '2026-11-08T09:00:00' }, now)).toBe(1);
     expect(daysWaiting({ id: 1 }, now)).toBeNull();
+  });
+});
+
+describe('exportLineColumns', () => {
+  const all = lineColumns({ onRequest: vi.fn(), onFiles: vi.fn(), assignees: null, onAssign: vi.fn() });
+  const pick = (...keys: string[]) => keys.map((key) => all.find((column) => column.key === key)!);
+  const headers = (...keys: string[]) => exportLineColumns(pick(...keys)).map((c) => c.exportHeader ?? c.header);
+
+  it("keeps the shown columns in the user's order, the code in a column of its own once", () => {
+    expect(headers('job_no', 'item_name')).toEqual(['İş No', 'Malzeme Kodu', 'Malzeme', 'Not']);
+    expect(headers('item_name', 'item_code')).toEqual(['Malzeme', 'Not', 'Malzeme Kodu']);
+  });
+
+  it('writes the bars to buy as a number, a unit and pieces', () => {
+    const row = {
+      id: 1,
+      item_name: 'IPE 140',
+      item_unit: 'metre',
+      quantity: '10',
+      quantity_to_purchase: '10',
+      quantity_remaining_for_purchase: '10',
+      piece_length_mm: '6000',
+      piece_quantity: '6',
+      piece_count: 2,
+      size_parts: { pieces: '2 adet × 6 m', total: 'toplam 12 m' },
+      linear_session: 'LC-0001',
+      is_critical: true,
+    } as unknown as TalepLine;
+    const cells = exportLineColumns(pick('item_name', 'quantity_remaining_for_purchase')).map((c) => [
+      c.header,
+      c.exportValue?.(row),
+    ]);
+    expect(Object.fromEntries(cells)).toMatchObject({
+      Not: 'Kritik, Kesim planı LC-0001',
+      Kalan: 12,
+      Birim: 'metre',
+      'Kalan (parça)': '2 boy × 6 m',
+    });
   });
 });
