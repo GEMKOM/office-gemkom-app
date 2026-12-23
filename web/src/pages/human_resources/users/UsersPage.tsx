@@ -1,5 +1,5 @@
 import { isSuperuser } from '@/auth/authService';
-import { Alert, Button, Text } from '@mantine/core';
+import { Alert, Button, Text, TextInput } from '@mantine/core';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { qk } from '@/api';
@@ -9,6 +9,7 @@ import {
   impersonateUser,
   orgPositionsQueryOptions,
   positionLabel,
+  userErrorMessage,
   type HrUser,
   type HrUsersParams,
 } from '@/api/human_resources/users';
@@ -29,6 +30,7 @@ import { useUserIssues, userIssue, visibleUserIssues } from '../dataQuality';
 import { userColumns } from './columns';
 import { UserCreateModal } from './UserCreateModal';
 import { UserEditModal } from './UserEditModal';
+import { todayIso } from './userForm';
 
 // Filter keys follow the legacy request params. is_active starts at 'true'
 // (legacy's default pick); cleared, it is left out and the backend lists the
@@ -175,21 +177,35 @@ export function UsersPage() {
   const [editing, setEditing] = useState<HrUser | null>(null);
 
   const removeUser = async (row: HrUser) => {
+    let leaveDate = row.is_active === false ? '' : todayIso();
     const ok = await confirm({
       title: 'Çalışan Silme Onayı',
       icon: 'fas fa-exclamation-triangle',
       message: `"${row.username}" kullanıcısını silmek istediğinize emin misiniz?`,
+      description: 'Hesap kapatılır; ücret, izin ve mesai geçmişi silinmez.',
+      details:
+        row.is_active === false ? undefined : (
+          <TextInput
+            label="İşten Ayrılış Tarihi"
+            type="date"
+            description="Çalışan ayrılmadıysa (ör. yanlış açılan hesap) boş bırakın"
+            defaultValue={leaveDate}
+            onChange={(event) => {
+              leaveDate = event.currentTarget.value;
+            }}
+          />
+        ),
       confirmLabel: 'Sil',
       cancelLabel: 'İptal',
       danger: true,
     });
     if (!ok) return;
     try {
-      await deleteUser(row.id);
+      await deleteUser(row.id, leaveDate);
       notify.success('Çalışan silindi');
       void queryClient.invalidateQueries({ queryKey: qk.users.all });
-    } catch {
-      notify.error('Çalışan silinirken hata oluştu');
+    } catch (error) {
+      notify.error(userErrorMessage(error, 'Çalışan silinirken hata oluştu'));
     }
   };
 

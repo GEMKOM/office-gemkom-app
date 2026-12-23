@@ -91,6 +91,13 @@ export function HumanResourcesHubPage() {
       link: '/human_resources/overtime',
     },
     {
+      title: 'Ücret ve Personel Analizi',
+      description: 'Net ücretler, zamlar, kıdem ve kadro değişimi',
+      icon: 'fas fa-chart-pie',
+      iconColor: 'dark',
+      link: '/human_resources/reports/wages',
+    },
+    {
       title: 'Özel Günler',
       description: 'Uygulamanın bayramlarda ve özel günlerde nasıl görüneceğini önizleyin',
       icon: 'fas fa-cake-candles',
