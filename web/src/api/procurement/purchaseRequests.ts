@@ -683,6 +683,8 @@ export interface ProcurementPlanningItem {
   department_request_number?: string | null;
   /** Satın Alma asked planning about the line; it waits for the answer. */
   open_question?: OpenQuestion | null;
+  /** Its cutting plan is being revised: it can't be bought meanwhile. */
+  on_plan_revision?: boolean;
   [key: string]: unknown;
 }
 

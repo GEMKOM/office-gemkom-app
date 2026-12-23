@@ -22,6 +22,7 @@ import {
   type DataTableColumn,
   type DetailSection,
 } from '@/ui';
+import { RevisionChanges } from '../../manufacturing/linear-cutting/shared/RevisionChanges';
 import { barsText, cutText, piecesText } from './planCells';
 
 // One cutting plan on Kesim Planı Çıkışı: the bars per length in one line
@@ -243,6 +244,11 @@ function Reviews({ reviews }: { reviews: readonly PlanReview[] }) {
             <Badge color={r.decision === 'approved' ? 'teal' : 'red'} variant="light" tt="none">
               {r.decision_label}
             </Badge>
+            {r.revision_no ? (
+              <Badge color="gray" variant="light" tt="none">
+                Revizyon {r.revision_no}
+              </Badge>
+            ) : null}
             <Text size="xs" c="dimmed">
               {`${r.decided_by || '-'} · ${formatDateTime(r.decided_at)}`}
             </Text>
@@ -252,6 +258,7 @@ function Reviews({ reviews }: { reviews: readonly PlanReview[] }) {
               {r.note}
             </Text>
           ) : null}
+          {r.changes?.length ? <RevisionChanges changes={r.changes} /> : null}
           {r.files.length ? (
             <Group gap="xs">
               {r.files.map((f) =>
@@ -290,13 +297,18 @@ function ReviewModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const approve = decision === 'approved';
+  const revision = row.revision ?? null;
   const save = async () => {
     setSaving(true);
     setError(null);
     try {
       await reviewCuttingPlan(row.key, decision, note.trim(), files);
       notify.success(
-        approve
+        revision
+          ? approve
+            ? `${row.key} revizyonu onaylandı; plan güncellendi.`
+            : `${row.key} revizyonu reddedildi; notla planlamaya döndü. Onaylı plan değişmedi.`
+          : approve
           ? `${row.key} onaylandı; planlama talebi satın almaya geçti.`
           : `${row.key} reddedildi; plan notla planlamaya döndü.`,
       );
@@ -311,7 +323,15 @@ function ReviewModal({
     <FormModal
       opened
       onClose={onClose}
-      title={approve ? 'Kesim Planını Onayla' : 'Kesim Planını Reddet'}
+      title={
+        revision
+          ? approve
+            ? 'Revizyonu Onayla'
+            : 'Revizyonu Reddet'
+          : approve
+            ? 'Kesim Planını Onayla'
+            : 'Kesim Planını Reddet'
+      }
       subtitle={`${row.key} · ${row.title}`}
       icon={approve ? 'fas fa-check' : 'fas fa-times'}
       size="md"
@@ -324,7 +344,11 @@ function ReviewModal({
     >
       <Stack gap="sm">
         <Text size="sm" c="dimmed">
-          {approve
+          {revision
+            ? approve
+              ? 'Değişen boylar kontrol edildi. Onaylayınca plan güncellenir: yeni stok boyları plana ayrılır, çıkarılanlar serbest kalır, planlama talebinin açık kalemleri değişir.'
+              : 'Revizyon bu notla planlamaya döner. Onaylı plan ve planlama talebi olduğu gibi kalır; planlama düzeltip yeniden gönderir ya da vazgeçer.'
+            : approve
             ? 'Planın boyları kontrol edildi. Onaylayınca planlama talebi satın almaya geçer (her şey stoktansa talep tamamlanır).'
             : 'Planın onayı geri alınır, ayrılan stok boyları serbest kalır ve plan bu notla planlamaya döner. Planlama düzeltip yeniden onaylar.'}
         </Text>
@@ -389,7 +413,9 @@ export function PlanDetailModal({
   // Nothing ticked, or every bar in hand ticked on a plan whose bars are all
   // here: the whole plan; else the ticked bars only.
   const giveAll = ready && (ticked.length === 0 || ticked.length === inHand.length);
-  const canGive = !readiness?.request_cancelled && (giveAll || ticked.length > 0);
+  const revision = row.revision ?? null;
+  // A plan being revised waits: its bars may change.
+  const canGive = !readiness?.request_cancelled && !revision && (giveAll || ticked.length > 0);
   const missing = missingText(items);
 
   const handOut = async () => {
@@ -427,6 +453,24 @@ export function PlanDetailModal({
   };
 
   const sections: DetailSection[] = [
+    {
+      title: revision ? `Revizyon ${revision.number}: Değişen Boylar` : 'Revizyon',
+      icon: 'fas fa-exchange-alt',
+      hidden: !revision,
+      content:
+        revision?.state === 'review' ? (
+          <Stack gap={6}>
+            <Text size="sm" c="dimmed">
+              {`${[revision.started_by, 'onaylı planı revize etti'].filter(Boolean).join(' ')}. Yalnız aşağıdaki değişiklikleri onaylıyorsunuz; planın diğer boyları onaylı kaldı.`}
+            </Text>
+            <RevisionChanges changes={revision.changes} />
+          </Stack>
+        ) : (
+          <Text size="sm">
+            {`Planlama bu planı revize ediyor${revision?.started_by ? ` (${revision.started_by})` : ''}. Revizyon onaylanana ya da planlama vazgeçene kadar imalata verilemez.`}
+          </Text>
+        ),
+    },
     {
       title: 'Plan',
       icon: 'fas fa-info-circle',
@@ -471,7 +515,7 @@ export function PlanDetailModal({
       ],
     },
     {
-      title: 'Kontrol Listesi',
+      title: revision ? 'Kontrol Listesi (revizyondan önceki plan)' : 'Kontrol Listesi',
       icon: 'fas fa-clipboard-check',
       hidden: checks.length === 0,
       content: (
@@ -488,7 +532,7 @@ export function PlanDetailModal({
             depodaki boylar işaretlenir. Yerinde saymak için Excel&apos;e de aktarabilirsiniz (dışarıdaki
             borular dahil).
           </Text>
-          {stage === 'waiting' && !ready && !readiness?.request_cancelled ? (
+          {stage === 'waiting' && !ready && !readiness?.request_cancelled && !revision ? (
             <Text size="xs" c="orange.8">
               Planın tamamı için tüm boylar depoda olmalı; depodaki boyları işaretleyip şimdi imalata
               verebilirsiniz, kalanlar geldikçe verilir.

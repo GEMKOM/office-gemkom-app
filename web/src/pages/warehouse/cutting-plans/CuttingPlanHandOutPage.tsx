@@ -71,7 +71,11 @@ function StateCell({ row, stage }: { row: PlanRow; stage: PlanStage }) {
     <Group gap={4}>
       {stage === 'review' ? (
         <Badge color="orange" variant="light" tt="none">
-          Depo onayı bekliyor
+          {row.revision ? `Revizyon ${row.revision.number} · onay bekliyor` : 'Depo onayı bekliyor'}
+        </Badge>
+      ) : row.revision ? (
+        <Badge color="orange" variant="light" tt="none">
+          Planlama revize ediyor
         </Badge>
       ) : st.ready ? (
         <Badge color="teal" variant="light" tt="none">

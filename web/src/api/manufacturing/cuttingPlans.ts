@@ -47,9 +47,50 @@ export interface PlanNewLine {
   specs: string;
 }
 
+/** One difference between the approved plan and its revision. */
+export interface PlanRevisionChange {
+  /** buy: a line to purchase; stock: a bar taken from stock. */
+  source: 'buy' | 'stock';
+  kind: 'added' | 'removed' | 'changed';
+  item_id: number;
+  item_code: string;
+  item_name: string;
+  length_mm: number;
+  length_label: string;
+  job_no: string;
+  piece_id: number | null;
+  expected_from: string | null;
+  /** Where the stock bar is ("Hammadde · R-03"), or whose fire it is. */
+  place: string;
+  old_count: number;
+  new_count: number;
+  old_specs: string;
+  new_specs: string;
+}
+
+/**
+ * Planı Revize Et (backend linear_cutting/revision.py, 2026-12-23): an approved
+ * plan's bars not bought, received or given are open again; the rest are fixed.
+ */
+export interface PlanRevision {
+  /** draft: planning works on it; review: waits for the warehouse's approval. */
+  state: 'draft' | 'review';
+  number: number;
+  started_at: string | null;
+  started_by: string | null;
+  locked_bars: { bar_index: number; reason: string }[];
+  /** Part id -> pieces of it on fixed bars. */
+  locked_parts: Record<string, number>;
+  /** Request lines procurement can't buy until the revision is over. */
+  held_lines: number;
+  changes: PlanRevisionChange[];
+}
+
 export interface PlanSummary {
   stock: PlanStockUse[];
   lines: PlanNewLine[];
+  /** The plan's open revision: what it changes. */
+  revision?: PlanRevision | null;
   /** The stock lot choice changed since the last optimize: confirm refuses until it is run again. */
   stock_choice_changed?: boolean;
 }
@@ -136,8 +177,10 @@ export interface PlanReadiness {
   min_remnant_mm?: number;
   /** Remnants of other approved plans this plan counts on. */
   claims?: PlanRemnantClaim[];
-  /** One of them won't come or came too short: undo the confirm and optimize again. */
+  /** One of them won't come or came too short: revise the plan and optimize again. */
   claims_broken?: boolean;
+  /** The plan is being revised: nothing is given until it is over (ready is false). */
+  revising?: boolean;
 }
 
 export interface PlanRow {
@@ -161,6 +204,10 @@ export interface PlanRow {
   warehouse_review_label?: string | null;
   /** The warehouse's decisions on the plan, newest first. */
   reviews?: PlanReview[];
+  /** Approved revisions so far. */
+  revision_no?: number;
+  /** The open revision; readiness is the approved plan's until it is approved. */
+  revision?: PlanRevision | null;
 }
 
 /** Depo onayı of a confirmed plan (backend LinearCuttingSession.warehouse_review). */
@@ -175,6 +222,9 @@ export interface PlanReview {
   decided_by: string | null;
   decided_at: string;
   files: { id: number; name: string; url: string | null }[];
+  /** The revision decided on (0: the plan itself) and what it changed. */
+  revision_no?: number;
+  changes?: PlanRevisionChange[];
 }
 
 /** Planning's choice for a stock lot: offered as usual, left out, or used first. */

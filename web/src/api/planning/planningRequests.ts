@@ -68,6 +68,8 @@ export interface PlanningRequestItem {
   [key: string]: unknown;
   /** Satın Alma's open question to planning about the line ("Planlamaya Sor"). */
   open_question?: OpenQuestion | null;
+  /** Its cutting plan is being revised: it can't be bought meanwhile. */
+  on_plan_revision?: boolean;
 }
 
 export interface StockSwitchState {

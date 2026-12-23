@@ -45,6 +45,13 @@ function LineStatus({ row }: { row: TalepLine }) {
       </span>
     );
   }
+  if (row.on_plan_revision) {
+    return (
+      <span title="Planlama kesim planını revize ediyor; revizyon bitene kadar talebe eklenemez">
+        <StatusBadge color="orange">Kesim planı revize ediliyor</StatusBadge>
+      </span>
+    );
+  }
   if (maxQty(row) <= 0 || row.is_converted) {
     return (
       <span title={row.purchase_request_number || undefined}>
@@ -155,6 +162,15 @@ export function lineColumns(handlers: LineColumnHandlers): DataTableColumn<Talep
             {row.open_question ? (
               <span style={{ marginRight: 4 }}>
                 <OpenQuestionBadge question={row.open_question} />
+              </span>
+            ) : null}
+            {row.on_plan_revision ? (
+              // Durum is hidden by default; the row says itself why it can't be ticked.
+              <span
+                title="Planlama kesim planını revize ediyor; revizyon bitene kadar talebe eklenemez"
+                style={{ marginRight: 4 }}
+              >
+                <StatusBadge color="orange">Kesim planı revize ediliyor</StatusBadge>
               </span>
             ) : null}
             {row.is_critical ? (

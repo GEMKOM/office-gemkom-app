@@ -415,3 +415,103 @@ it('shows the remnants already settled', async () => {
   expect(within(row).getByText('Hurdaya gitti')).toBeInTheDocument();
   expect(within(row).getByText('Depo Ali')).toBeInTheDocument();
 });
+
+// Planı Revize Et (backend linear_cutting/revision.py, 2026-12-23).
+const revision = (state: 'draft' | 'review') => ({
+  state,
+  number: 1,
+  started_at: '2026-12-23T09:00:00Z',
+  started_by: 'Planlama Ayşe',
+  locked_bars: [{ bar_index: 1, reason: 'teslim alındı' }],
+  locked_parts: {},
+  held_lines: 1,
+  changes: [
+    {
+      source: 'buy',
+      kind: 'changed',
+      item_id: 5,
+      item_code: 'BR-40',
+      item_name: 'Boru 40x40',
+      length_mm: 6000,
+      length_label: '6 m',
+      job_no: '293-17',
+      piece_id: null,
+      expected_from: null,
+      place: '',
+      old_count: 3,
+      new_count: 2,
+      old_specs: 'Dikme 1000.00mm ×12',
+      new_specs: 'Dikme 1000.00mm ×8',
+    },
+  ],
+});
+
+/** The review and waiting lists with one plan each, being revised. */
+function withRevisions(reviews: object[] = []) {
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) => {
+    const u = new URL(String(url));
+    if (u.pathname === '/linear_cutting/plans/hand-out/' && !u.searchParams.get('done')) {
+      return u.searchParams.get('stage') === 'review'
+        ? json({
+            results: [
+              {
+                ...plan('LC-0020', 0),
+                warehouse_review: 'pending',
+                revision: revision('review'),
+                reviews,
+              },
+            ],
+          })
+        : json({ results: [{ ...plan('LC-0021', 0), revision: revision('draft') }] });
+    }
+    return base(url, init);
+  });
+}
+
+it("approves only a revision's changes", async () => {
+  withRevisions([
+    {
+      id: 1,
+      decision: 'approved',
+      decision_label: 'Onaylandı',
+      note: '',
+      decided_by: 'Depo Ali',
+      decided_at: '2026-12-11T09:00:00Z',
+      files: [],
+      revision_no: 0,
+      changes: [],
+    },
+  ]);
+  renderPage();
+  const row = (await screen.findByText('LC-0020')).closest('tr')!;
+  expect(within(row).getByText('Revizyon 1 · onay bekliyor')).toBeInTheDocument();
+  const dialog = await openPlan('LC-0020');
+  expect(within(dialog).getByText('Revizyon 1: Değişen Boylar')).toBeInTheDocument();
+  const change = within(dialog).getByText('Değişti').closest('tr')!;
+  expect(within(change).getByText('Satın alınacak')).toBeInTheDocument();
+  expect(within(change).getByText('Dikme 1000 mm ×12')).toBeInTheDocument();
+  expect(within(change).getByText('Dikme 1000 mm ×8')).toBeInTheDocument();
+  expect(
+    within(dialog).getByText('Kontrol Listesi (revizyondan önceki plan)'),
+  ).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Onayla' }));
+  const form = await screen.findByRole('dialog', { name: /Revizyonu Onayla/ });
+  fireEvent.click(within(form).getByRole('button', { name: 'Onayla' }));
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith('LC-0020 revizyonu onaylandı; plan güncellendi.'),
+  );
+});
+
+it('does not hand out a plan being revised', async () => {
+  withRevisions();
+  renderPage();
+  await screen.findByText('LC-0020');
+  fireEvent.click(screen.getByText('Çıkış Bekleyen'));
+  const row = (await screen.findByText('LC-0021')).closest('tr')!;
+  expect(within(row).getByText('Planlama revize ediyor')).toBeInTheDocument();
+  expect(within(row).queryByText('Hazır: tüm boylar depoda')).not.toBeInTheDocument();
+  const dialog = await openPlan('LC-0021');
+  expect(within(dialog).getByText(/Planlama bu planı revize ediyor/)).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'İmalata Ver' })).toBeDisabled();
+});

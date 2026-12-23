@@ -79,6 +79,17 @@ function BarCard({
           Bar #{bar.global_bar_index ?? bar.bar_index}
         </div>
         <div className={classes.barMeta}>
+          {bar.locked ? (
+            <Badge
+              color="gray"
+              variant="light"
+              tt="none"
+              leftSection={<FaIcon icon="fas fa-lock" />}
+              title="Revizyonda değişmez"
+            >
+              Sabit · {bar.locked}
+            </Badge>
+          ) : null}
           {bar.is_remnant ? (
             <Badge
               color="blue"

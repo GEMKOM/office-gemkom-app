@@ -847,4 +847,185 @@ describe('cutting plan flow (bars from stock, backend linear_cutting/plans.py)',
     expect(screen.getByText(/yeniden onaylamak için/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Onayı Geri Al' })).toBeEnabled();
   });
+
+  // Planı Revize Et (backend linear_cutting/revision.py, 2026-12-23).
+  const APPROVED = {
+    ...PLAN,
+    confirmed_at: '2026-12-10T10:00:00Z',
+    tasks_created: true,
+    planning_request_number: 'GR-0099',
+    warehouse_review: 'approved',
+    revision_no: 0,
+    revision: null,
+  };
+  const CHANGE = {
+    source: 'stock',
+    kind: 'added',
+    item_id: 5,
+    item_code: 'BR-40',
+    item_name: 'Boru 40x40',
+    length_mm: 3000,
+    length_label: '3 m',
+    job_no: '254-01',
+    piece_id: 9,
+    expected_from: null,
+    place: 'Hammadde · R-03',
+    old_count: 0,
+    new_count: 1,
+    old_specs: '',
+    new_specs: 'Dikme 1000.00mm ×2',
+  };
+  const REVISION = {
+    state: 'draft',
+    number: 1,
+    started_at: '2026-12-23T09:00:00Z',
+    started_by: 'Planlama Ayşe',
+    locked_bars: [
+      { bar_index: 1, reason: 'satın almada (PR-2026-0101)' },
+      { bar_index: 3, reason: 'satın almada (PR-2026-0101)' },
+      { bar_index: 4, reason: 'teslim alındı' },
+    ],
+    locked_parts: { '11': 2 },
+    held_lines: 2,
+    changes: [] as object[],
+  };
+  const DRAFT = { ...APPROVED, revision: REVISION };
+  const revisionCalls = () =>
+    callsTo('POST', '/linear_cutting/sessions/LC-0001/revision/').map((c) => c.body);
+
+  /** The plan as `first`, then whatever the revision endpoint made of it. */
+  function revisable(first: object, after: Record<string, object>) {
+    let current = first;
+    plan(first);
+    const base = extra;
+    extra = (call) => {
+      if (call.path === '/linear_cutting/sessions/LC-0001/revision/') {
+        current = after[(call.body as { action: string }).action]!;
+        return json(current);
+      }
+      if (call.method === 'GET' && call.path === '/linear_cutting/sessions/LC-0001/') {
+        return json(current);
+      }
+      return base(call);
+    };
+  }
+
+  it('revises an approved plan: fixed bars and parts stay, the rest opens', async () => {
+    revisable(APPROVED, { start: DRAFT, cancel: APPROVED });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Planı Revize Et' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revizyonu Başlat' }));
+    expect(await screen.findByText('Revizyon 1 · Düzenleniyor')).toBeInTheDocument();
+    expect(revisionCalls()).toEqual([{ action: 'start' }]);
+    expect(screen.getByText(/Sabit kalan 3 boy/)).toBeInTheDocument();
+    expect(screen.getByText('Boy 1, 3: satın almada (PR-2026-0101)')).toBeInTheDocument();
+    expect(screen.getByText('Boy 4: teslim alındı')).toBeInTheDocument();
+    expect(screen.getByText(/açık 2 kalemini revizyon bitene kadar alamaz/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Optimize Et' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Onayı Geri Al' })).not.toBeInTheDocument();
+
+    // The part with pieces on fixed bars: only its order and quantity; it can't be deleted.
+    const fixed = screen.getByText('2 sabit').closest('tr')!;
+    const open = [...document.querySelectorAll<HTMLElement>('tr[data-row-id]')].find(
+      (row) => row !== fixed,
+    )!;
+    expect(within(fixed).queryByRole('button', { name: 'Sil' })).not.toBeInTheDocument();
+    expect(within(open).getByRole('button', { name: 'Sil' })).toBeInTheDocument();
+    fireEvent.click(within(fixed).getByRole('button', { name: 'Düzenle' }));
+    expect(within(fixed).getByLabelText('Adet')).toHaveAttribute('min', '2');
+    expect(within(fixed).queryByLabelText('Uzunluk (m)')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Revizyondan Vazgeç' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Evet, Vazgeç' }));
+    expect(await screen.findByRole('button', { name: 'Planı Revize Et' })).toBeInTheDocument();
+    expect(revisionCalls()).toEqual([{ action: 'start' }, { action: 'cancel' }]);
+    expect(screen.getByRole('button', { name: 'Optimize Et' })).toBeDisabled();
+  });
+
+  it('shows what the revision changes before sending it to the warehouse', async () => {
+    plan(DRAFT);
+    const base = extra;
+    extra = (call) => {
+      if (call.method === 'POST' && call.path === '/linear_cutting/sessions/LC-0001/confirm/') {
+        return json({
+          ...PREVIEW,
+          planning_request_number: 'GR-0099',
+          created_tasks: [],
+          revision: { ...REVISION, changes: [CHANGE] },
+        });
+      }
+      return base(call);
+    };
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Revizyonu Gönder' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Eklendi')).toBeInTheDocument();
+    expect(within(dialog).getByText('Stoktan · Hammadde · R-03')).toBeInTheDocument();
+    expect(within(dialog).getByText('Dikme 1000 mm ×2')).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('İhtiyaç Tarihi')).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Depoya Gönder' }));
+    await waitFor(() =>
+      expect(notify.success).toHaveBeenCalledWith('Revizyon depo onayına gönderildi.'),
+    );
+    expect(screen.queryByText('Onay Sonucu')).not.toBeInTheDocument();
+  });
+
+  it('does not send a revision that changes nothing', async () => {
+    plan(DRAFT);
+    const base = extra;
+    extra = (call) =>
+      call.method === 'POST' && call.path === '/linear_cutting/sessions/LC-0001/confirm/'
+        ? json({ ...PREVIEW, revision: REVISION })
+        : base(call);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Revizyonu Gönder' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Onaylı plandan farkı yok.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Depoya Gönder' })).toBeDisabled();
+  });
+
+  it('shows a revision waiting for the warehouse and takes it back', async () => {
+    revisable(
+      {
+        ...DRAFT,
+        warehouse_review: 'pending',
+        revision: { ...REVISION, state: 'review', changes: [CHANGE] },
+      },
+      { withdraw: DRAFT },
+    );
+    renderPage();
+    expect(await screen.findByText('Revizyon 1 · Depo onayı bekliyor')).toBeInTheDocument();
+    expect(screen.getByText('Stoktan · Hammadde · R-03')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Optimize Et' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Geri Çek' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Evet, Geri Çek' }));
+    expect(await screen.findByText('Revizyon 1 · Düzenleniyor')).toBeInTheDocument();
+    expect(revisionCalls()).toEqual([{ action: 'withdraw' }]);
+  });
+
+  it("shows the warehouse's note on a rejected revision", async () => {
+    plan({
+      ...DRAFT,
+      warehouse_review: 'rejected',
+      last_review: {
+        decision: 'rejected',
+        decision_label: 'Reddedildi',
+        note: '3 m boy eğri',
+        decided_by: 'Depo Ali',
+        decided_at: '2026-12-23T11:00:00Z',
+      },
+    });
+    renderPage();
+    expect(await screen.findByText('Depo revizyonu reddetti')).toBeInTheDocument();
+    expect(screen.getByText('3 m boy eğri')).toBeInTheDocument();
+    expect(screen.getByText(/onaylı plan değişmedi/)).toBeInTheDocument();
+  });
+
+  it('offers no revision while the plan waits for its first approval', async () => {
+    plan({ ...APPROVED, warehouse_review: 'pending' });
+    renderPage();
+    expect(await screen.findByText('Onaylandı · Depo onayı bekliyor')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Planı Revize Et' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Onayı Geri Al' })).toBeInTheDocument();
+  });
 });

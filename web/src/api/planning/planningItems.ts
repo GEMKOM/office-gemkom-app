@@ -126,6 +126,8 @@ export interface PlanningItem {
   line_status_label?: string | null;
   /** Satın Alma's open question to planning about the line ("Planlamaya Sor"). */
   open_question?: OpenQuestion | null;
+  /** Its cutting plan is being revised: it can't be bought meanwhile. */
+  on_plan_revision?: boolean;
 }
 
 /** planning.line_status.LINE_STATUS_CHOICES keys. */
@@ -134,6 +136,7 @@ export type PlanningLineStatus =
   | 'stock_check'
   | 'erp'
   | 'question'
+  | 'revising'
   | 'from_stock'
   | 'received'
   | 'partially_received'
