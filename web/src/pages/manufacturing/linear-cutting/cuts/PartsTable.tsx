@@ -47,6 +47,9 @@ export interface PartsTableProps {
   kerfMm?: number;
   /** After optimizing: what each card's Tam boy rows buy ("6 m + 1,2 m"), by item pk. */
   exactBuys?: ReadonlyMap<number, string>;
+  /** In a revision: pieces of each saved part on bars that can't change. Such a part
+   * keeps its measures and at least that many pieces. */
+  fixedPieces?: Record<string, number>;
   onChange: (row: PartRow) => void;
   onEdit: (row: PartRow) => void;
   onSave: (row: PartRow) => void;
@@ -324,6 +327,7 @@ export function PartsTable({
   sessionStockMm,
   kerfMm = 0,
   exactBuys,
+  fixedPieces,
   onChange,
   onEdit,
   onSave,
@@ -477,7 +481,10 @@ export function PartsTable({
             </Table.Tr>
           ) : null}
           {rows.map((row) => {
-            const editable = isEditable(row);
+            const fixed = (row.id && fixedPieces?.[String(row.id)]) || 0;
+            const inEdit = isEditable(row);
+            // A part with fixed pieces: only its order and quantity can change.
+            const editable = inEdit && !fixed;
             const geomOpen = openGeom.has(row.rowId);
             const derived = row.setback_left_mm != null || row.setback_right_mm != null;
             const saving = savingId === row.rowId;
@@ -486,7 +493,7 @@ export function PartsTable({
               <Fragment key={row.rowId}>
                 <Table.Tr data-row-id={row.rowId}>
                   <Table.Td>
-                    {editable ? (
+                    {inEdit ? (
                       input(row, 'order', { min: 0 })
                     ) : (
                       <Text ta="center" c="dimmed" fw={700} size="sm">
@@ -614,13 +621,23 @@ export function PartsTable({
                     )}
                   </Table.Td>
                   <Table.Td>
-                    {editable ? (
-                      input(row, 'quantity', { min: 1 })
+                    {inEdit ? (
+                      input(row, 'quantity', { min: fixed || 1 })
                     ) : row.quantity !== '' ? (
                       center(row.quantity)
                     ) : (
                       <Dash center />
                     )}
+                    {fixed ? (
+                      <Text
+                        size="xs"
+                        c="dimmed"
+                        ta="center"
+                        title="Bu parçalar satın alınmış ya da verilmiş boylarda; ölçüleri değişmez, adet bunun altına inemez. Farklı ölçü için yeni satır ekleyin."
+                      >
+                        <FaIcon icon="fas fa-lock" /> {fixed} sabit
+                      </Text>
+                    ) : null}
                   </Table.Td>
                   {SIDES.map((cfg) => (
                     <Table.Td key={cfg.side}>
@@ -727,12 +744,14 @@ export function PartsTable({
                             color="blue"
                             onClick={() => onEdit(row)}
                           />
-                          <RowButton
-                            icon="fas fa-trash"
-                            label="Sil"
-                            color="red"
-                            onClick={() => onDelete(row)}
-                          />
+                          {fixed ? null : (
+                            <RowButton
+                              icon="fas fa-trash"
+                              label="Sil"
+                              color="red"
+                              onClick={() => onDelete(row)}
+                            />
+                          )}
                         </>
                       )}
                     </Group>

@@ -28,6 +28,13 @@ export type CuttingPlanLink = 'planning' | 'warehouse';
 
 const WAREHOUSE_HREF = '/warehouse/cutting-plans';
 
+/** A revision waits with only its changes (the counts are the approved plan's). */
+function stateText(r: PlanRow) {
+  return r.revision
+    ? `Revizyon ${r.revision.number} depo onayında · ${r.revision.changes.length} değişiklik`
+    : 'Depo stok kontrolünde';
+}
+
 function columns(link: CuttingPlanLink): DataTableColumn<PlanRow>[] {
   return [
     {
@@ -71,12 +78,12 @@ function columns(link: CuttingPlanLink): DataTableColumn<PlanRow>[] {
     {
       key: 'state',
       header: 'Durum',
-      render: () => (
+      render: (r) => (
         <Badge color="orange" variant="light" tt="none">
-          Depo stok kontrolünde
+          {stateText(r)}
         </Badge>
       ),
-      exportValue: () => 'Depo stok kontrolünde',
+      exportValue: stateText,
     },
     { key: 'confirmed_by', header: 'Planlayan', render: (r) => r.confirmed_by || '-' },
     {

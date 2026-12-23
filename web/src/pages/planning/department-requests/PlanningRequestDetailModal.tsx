@@ -246,6 +246,11 @@ function ItemsTable({
                       <OpenQuestionBadge question={item.open_question} />
                     </div>
                   ) : null}
+                  {item.on_plan_revision ? (
+                    <span title="Kesim planı revize ediliyor; revizyon bitene kadar satın alınamaz">
+                      <StatusBadge color="orange">Kesim planı revize ediliyor</StatusBadge>
+                    </span>
+                  ) : null}
                 </Table.Td>
                 <Table.Td style={nowrap}>{item.job_no || '-'}</Table.Td>
                 <Table.Td ta="right">
