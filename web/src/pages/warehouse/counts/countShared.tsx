@@ -118,9 +118,13 @@ export function countMode(count: StockCount | undefined): CountMode {
 }
 
 /** "Tam sayım" (stock nobody counted is booked to 0) or "Kısmi sayım". */
-export function scopeText(count: Pick<StockCount, 'zero_uncounted'>): string {
-  return count.zero_uncounted ? 'Tam sayım' : 'Kısmi sayım';
+export function scopeText(count: Pick<StockCount, 'zero_uncounted' | 'trial'>): string {
+  const scope = count.zero_uncounted ? 'Tam sayım' : 'Kısmi sayım';
+  return count.trial ? `Deneme · ${scope}` : scope;
 }
+
+export const TRIAL_TEXT =
+  'Deneme sayımı: gerçek sayım gibi ilerler ama stok hiçbir adımda değişmez. En sondaki "İşlemeyi Dene" sonucu hesaplayıp gösterir ve hemen geri alır.';
 
 export const ZERO_UNCOUNTED_TEXT =
   'Tam sayım: sayılmayan stok işlendiğinde sıfırlanır (kesime / talebe ayrılan parçalar hariç).';

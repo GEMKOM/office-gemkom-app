@@ -28,6 +28,8 @@ const COUNT: StockCount = {
   status: 'posted',
   status_label: 'İşlendi',
   zero_uncounted: true,
+  trial: false,
+  trial_result: null,
   counted_on: '2026-12-04',
   note: '',
   created_by_name: 'Depo',

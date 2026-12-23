@@ -21,6 +21,10 @@ let status = 'draft';
 let canApprove = false;
 let warehouse = 'HAMMADDE';
 let submitError: string | null = null;
+// A Deneme count, what its next İşle finds, and what the last one found.
+let trial = false;
+let tryOutcome: Record<string, unknown> = {};
+let trialResult: Record<string, unknown> | null = null;
 let sheets: Record<string, unknown>[] = [];
 // R-01's card line is counted (it can go to approval), and the parts sent so far.
 let shelfDone = false;
@@ -120,7 +124,7 @@ const REVIEW = { rows: 2, differs: 1, over_limit: 1, missing: 1, new: 0 };
 
 const COUNT = () => ({
   id: 5,
-  number: 'SAY-2026-0005',
+  number: trial ? 'DENEME-2026-0001' : 'SAY-2026-0005',
   warehouse: 1,
   warehouse_code: warehouse,
   warehouse_name: warehouse === 'IS_EMRI' ? 'İş Emri Deposu' : 'Hammadde Deposu',
@@ -128,6 +132,8 @@ const COUNT = () => ({
   status,
   status_label: LABELS[status],
   zero_uncounted: true,
+  trial,
+  trial_result: trialResult,
   counted_on: '2026-12-04',
   note: '',
   created_by_name: 'Depo',
@@ -390,6 +396,8 @@ beforeEach(() => {
   canApprove = false;
   warehouse = 'HAMMADDE';
   submitError = null;
+  trial = false;
+  trialResult = null;
   sheets = [];
   shelfDone = false;
   parts = [];
@@ -471,6 +479,10 @@ beforeEach(() => {
       return json(COUNT());
     }
     if (method === 'POST' && path === `${base}post/`) {
+      if (trial) {
+        trialResult = tryOutcome;
+        return json(COUNT());
+      }
       status = 'posted';
       return json(COUNT());
     }
@@ -514,6 +526,7 @@ it('lists the counts and creates a full count (Tam sayım on by default)', async
   expect(posts('/warehouse/stock-counts/')[0]!.body).toMatchObject({
     warehouse_code: 'HAMMADDE',
     zero_uncounted: true,
+    trial: false,
   });
   await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('sayim=5'));
 });
@@ -829,6 +842,85 @@ it('an approver posts the count from Kontrol after the confirm', async () => {
   await waitFor(() => expect(screen.queryByRole('button', { name: 'İşle' })).toBeNull());
   expect(screen.getByRole('tab', { name: 'Kontrol' })).toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: 'Satırı seç' })).toBeNull();
+});
+
+it('a trial is made by ticking Deneme sayımı, and is marked in the list and on its page', async () => {
+  trial = true;
+  renderPage();
+  const row = (await screen.findByText('DENEME-2026-0001')).closest('tr')!;
+  expect(within(row).getByText('Deneme · Tam sayım')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Yeni Sayım' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Yeni Sayım' });
+  const box = within(dialog).getByRole('checkbox', { name: 'Deneme sayımı' });
+  expect(box).not.toBeChecked();
+  fireEvent.click(box);
+  expect(dialog).toHaveTextContent('stok hiçbir adımda değişmez');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Oluştur' }));
+  await waitFor(() => expect(posts('/warehouse/stock-counts/')).toHaveLength(1));
+  expect(posts('/warehouse/stock-counts/')[0]!.body).toMatchObject({ trial: true });
+  expect(await screen.findByText('DENEME SAYIMI')).toBeInTheDocument();
+});
+
+it('a trial is tried from Kontrol: it stays there and says what would change', async () => {
+  trial = true;
+  status = 'review';
+  canApprove = true;
+  const kind = { before: 0, after: 0, zeroed: 0, increased: 0, decreased: 0, new: 0 };
+  tryOutcome = {
+    ok: true,
+    error: '',
+    seconds: 95.4,
+    at: '2026-12-23T18:00:00Z',
+    by: 'Şef',
+    cards: { ...kind, before: 4729, after: 31, zeroed: 4698 },
+    plate: { ...kind, before: 702, after: 5 },
+    boy: { ...kind, before: 360, after: 4 },
+  };
+  renderPage('/warehouse/counts?sayim=5');
+  await screen.findByText('CİVATA M16');
+  expect(screen.queryByRole('button', { name: 'İşle' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'İşlemeyi Dene' }));
+  const dialog = await screen.findByRole('dialog', { name: 'İşlemeyi Dene' });
+  expect(dialog).toHaveTextContent('stok değişmez');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Evet, Dene' }));
+  const table = await screen.findByRole('table', { name: 'Deneme sonucu' });
+  expect(within(table).getByText('Stoklu kart').closest('tr')).toHaveTextContent('4.729314.698');
+  expect(screen.getByText(/1 dk 35 sn sürdü/)).toBeInTheDocument();
+  expect(notify.success).toHaveBeenCalledWith('DENEME-2026-0001 denendi, stok değişmedi');
+  expect(screen.getByRole('button', { name: 'İşlemeyi Dene' })).toBeInTheDocument();
+});
+
+it('a trial that could not be posted says why', async () => {
+  trial = true;
+  status = 'review';
+  canApprove = true;
+  tryOutcome = {
+    ok: false,
+    error: 'S-01 pasif; başka konum seçin.',
+    seconds: 3,
+    at: '2026-12-23T18:00:00Z',
+    by: 'Şef',
+  };
+  renderPage('/warehouse/counts?sayim=5');
+  await screen.findByText('CİVATA M16');
+  fireEvent.click(screen.getByRole('button', { name: 'İşlemeyi Dene' }));
+  const dialog = await screen.findByRole('dialog', { name: 'İşlemeyi Dene' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Evet, Dene' }));
+  expect(await screen.findByText('Son deneme: gerçek sayım işlenemezdi')).toBeInTheDocument();
+  expect(notify.error).toHaveBeenCalledWith('S-01 pasif; başka konum seçin.');
+  expect(screen.queryByRole('table', { name: 'Deneme sonucu' })).toBeNull();
+});
+
+it("a trial's föy says so and does not tell anyone to write its codes on sheets", async () => {
+  trial = true;
+  sheets = [sheet({})];
+  vi.spyOn(window, 'print').mockImplementation(() => {});
+  renderPage('/warehouse/counts?sayim=5&sekme=plate');
+  fireEvent.click(await screen.findByRole('button', { name: 'Föy 1 yazdır' }));
+  const paper = await screen.findByTestId('count-sheet-print');
+  expect(paper).toHaveTextContent('DENEME · Sac Sayım Föyü');
+  expect(paper).toHaveTextContent('kodları sacların üzerine yazmayın');
+  expect(paper).not.toHaveTextContent('satırdaki kodu sacın üzerine yazın');
 });
 
 it('İş Emri is counted box by box: a job is opened, filled, its föy printed', async () => {

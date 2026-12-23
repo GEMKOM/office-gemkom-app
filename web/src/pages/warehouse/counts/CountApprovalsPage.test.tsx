@@ -41,6 +41,8 @@ const COUNT = () => ({
   status: 'draft',
   status_label: 'Sayımda',
   zero_uncounted: false,
+  trial: false,
+  trial_result: null,
   counted_on: '2026-12-08',
   note: '',
   created_by_name: 'Depo',

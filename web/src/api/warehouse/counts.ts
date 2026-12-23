@@ -152,6 +152,26 @@ export interface ReviewKindSummary {
 
 export type ReviewKind = 'cards' | 'plate' | 'boy';
 
+/** What a trial's İşle did to one kind of stock before it was undone. */
+export interface TrialKindResult {
+  /** Cards with stock / sheets / bars, before and after. */
+  before: number;
+  after: number;
+  /** How many cards / sheets / bar lots went to 0, up, down, or were new. */
+  zeroed: number;
+  increased: number;
+  decreased: number;
+  new: number;
+}
+
+export type TrialResult = {
+  seconds: number;
+  at: string;
+  by: string | null;
+} & (
+  ({ ok: true; error: '' } & Record<ReviewKind, TrialKindResult>) | { ok: false; error: string }
+);
+
 export interface StockCount {
   id: number;
   number: string;
@@ -164,6 +184,10 @@ export interface StockCount {
   status_label: string;
   /** Tam sayım: stock nobody counted is booked to 0 at posting (except pieces held for a cut / talep). */
   zero_uncounted: boolean;
+  /** Deneme: its İşle is undone at once, so it never changes stock. Fixed when the count is made. */
+  trial: boolean;
+  /** The last İşle of a trial, for whoever sees the system side. */
+  trial_result: TrialResult | null;
   counted_on: string;
   note: string;
   created_by_name: string | null;
@@ -327,6 +351,8 @@ export interface CreateStockCountInput {
   location_ids?: number[];
   /** Tam sayım (default): stock nobody counted is booked to 0 at posting. */
   zero_uncounted?: boolean;
+  /** Deneme: a rehearsal that never changes stock. */
+  trial?: boolean;
 }
 
 export interface UpdateStockCountInput {
@@ -710,7 +736,7 @@ export function recountStockCount(id: number, data: RecountInput) {
   return apiFetch<StockCount>(`${detail(id)}recount/`, { method: 'POST', body: data });
 }
 
-/** Kontrolde → İşlendi (approver only). */
+/** Kontrolde → İşlendi (approver only); a trial stays Kontrolde and gets its trial_result. */
 export function postStockCount(id: number) {
   return apiFetch<StockCount>(`${detail(id)}post/`, { method: 'POST' });
 }

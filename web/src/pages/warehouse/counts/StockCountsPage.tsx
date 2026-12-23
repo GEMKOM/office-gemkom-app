@@ -28,6 +28,7 @@ import {
   scopeText,
   STATUS_COLOR,
   STATUS_OPTIONS,
+  TRIAL_TEXT,
   ZERO_UNCOUNTED_TEXT,
 } from './countShared';
 import { StockCountDetail } from './StockCountDetail';
@@ -128,6 +129,7 @@ function NewCountModal({
   const [countedOn, setCountedOn] = useState(() => new Date().toISOString().slice(0, 10));
   const [note, setNote] = useState('');
   const [zeroUncounted, setZeroUncounted] = useState(true);
+  const [trial, setTrial] = useState(false);
   const create = useCountMutation(createStockCount);
 
   const save = async () => {
@@ -138,6 +140,7 @@ function NewCountModal({
         counted_on: countedOn,
         note,
         zero_uncounted: zeroUncounted,
+        trial,
       });
       notify.success(`${count.number} oluşturuldu`);
       onCreated(count);
@@ -178,6 +181,16 @@ function NewCountModal({
           description={zeroUncounted ? ZERO_UNCOUNTED_TEXT : PARTIAL_TEXT}
           checked={zeroUncounted}
           onChange={(e) => setZeroUncounted(e.currentTarget.checked)}
+        />
+        <Checkbox
+          label="Deneme sayımı"
+          description={
+            trial
+              ? `${TRIAL_TEXT} Sonradan gerçek sayıma çevrilemez.`
+              : 'Yalnız denemek için işaretleyin; gerçek sayımda boş bırakın'
+          }
+          checked={trial}
+          onChange={(e) => setTrial(e.currentTarget.checked)}
         />
         <TextInput
           type="date"

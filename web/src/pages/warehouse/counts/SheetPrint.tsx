@@ -30,6 +30,12 @@ const cell: CSSProperties = { height: 26 };
 export const PLATE_SHEET_HELP =
   "Sacın üzerinde kod yoksa bu satırdaki kodu sacın üzerine yazın. Kodu varsa o kodu 'Mevcut kod' sütununa yazın (bu satırın kodu kullanılmaz).";
 
+const TRIAL_PLATE_HELP =
+  "Sacın üzerinde kod yoksa bu satıra yazın; satırdaki kodu sacın üzerine yazmayın. Kodu varsa o kodu 'Mevcut kod' sütununa yazın.";
+
+const TRIAL_SHEET_TEXT =
+  'DENEME SAYIMI: stok değişmez. Bu föydeki kodları sacların üzerine yazmayın.';
+
 const BAR_SHEET_HELP =
   'Her satıra bir malzeme ve boy yazın: aynı malzemenin farklı boyları ya da farklı rafları ayrı satırdır. Boyu metre olarak yazın (ör. 6 ya da 2,5).';
 
@@ -95,8 +101,9 @@ function SheetFrame({
   return (
     <PaperForm
       org="GEMKOM · Depo · Sayım"
-      title={title}
+      title={count.trial ? `DENEME · ${title}` : title}
       subtitle={sheet.note || undefined}
+      banner={count.trial ? TRIAL_SHEET_TEXT : undefined}
       meta={[
         { label: 'Sayım No', value: count.number, mono: true },
         { label: 'Föy No', value: String(sheet.number), mono: true },
@@ -134,7 +141,7 @@ export function PlateSheetReport({
   return (
     <SheetFrame count={count} sheet={sheet} title="Sac Sayım Föyü" printedAt={printedAt}>
       <PaperSection number={1} title="Nasıl doldurulur">
-        <PaperNarrative value={PLATE_SHEET_HELP} emptyText="" />
+        <PaperNarrative value={count.trial ? TRIAL_PLATE_HELP : PLATE_SHEET_HELP} emptyText="" />
       </PaperSection>
       <PaperSection number={2} title={`Saclar (${sheet.codes.length})`}>
         <PaperTable>

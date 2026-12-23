@@ -47,6 +47,7 @@ import {
   PARTIAL_TEXT,
   scopeText,
   STATUS_COLOR,
+  TRIAL_TEXT,
   ZERO_UNCOUNTED_TEXT,
 } from './countShared';
 
@@ -160,7 +161,7 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
     const ok = await confirm({
       title: 'Kontrole Gönder',
       icon: 'fas fa-paper-plane',
-      message: `${c.number} son kontrole alınacak: bütün raflar, föyler ve kutular onaylanmış olmalı. Kontrolde toplamlar${c.zero_uncounted ? ' ve kimsenin saymadığı stok' : ''} görülür; onaylayan işler ya da tekrar saydırır. Devam edilsin mi?`,
+      message: `${c.number} son kontrole alınacak: bütün raflar, föyler ve kutular onaylanmış olmalı. Kontrolde toplamlar${c.zero_uncounted ? ' ve kimsenin saymadığı stok' : ''} görülür; onaylayan ${c.trial ? 'dener' : 'işler'} ya da tekrar saydırır. Devam edilsin mi?`,
       confirmLabel: 'Evet, Gönder',
       cancelLabel: 'Vazgeç',
     });
@@ -173,8 +174,28 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
     }
   };
 
+  /** A trial's İşle: booked and undone by the server, the outcome shown on Kontrol. */
+  const doTry = async (c: StockCount) => {
+    const ok = await confirm({
+      title: 'İşlemeyi Dene',
+      icon: 'fas fa-vial',
+      message: `${c.number}: işleme, bugünkü ${c.warehouse_name} stoğu üzerinde baştan sona denenecek ve hemen geri alınacak; stok değişmez. Birkaç dakika sürebilir ve bu sırada aynı kartlarda yapılan depo işlemleri bekler, bu yüzden mesai dışında deneyin. Devam edilsin mi?`,
+      confirmLabel: 'Evet, Dene',
+      cancelLabel: 'Vazgeç',
+    });
+    if (!ok) return;
+    try {
+      const { trial_result: result } = await post.mutateAsync(undefined);
+      if (result?.ok) notify.success(`${c.number} denendi, stok değişmedi`);
+      else notify.error(result?.error || 'Sayım denenemedi');
+    } catch (error) {
+      notify.error(countErrorMessage(error, 'Sayım denenemedi'));
+    }
+  };
+
   const doPost = async () => {
     if (!c) return;
+    if (c.trial) return doTry(c);
     const over = c.over_limit_count ?? 0;
     const ok = await confirm({
       title: 'Sayımı İşle',
@@ -322,6 +343,17 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
       />
 
       <Stack gap="md">
+        {c?.trial ? (
+          <Alert
+            color="orange"
+            variant="filled"
+            title="DENEME SAYIMI"
+            icon={<FaIcon icon="fas fa-vial" />}
+          >
+            {TRIAL_TEXT} Gerçek sayımı buradan yapmayın; föylerdeki kodları sacların üzerine
+            yazmayın.
+          </Alert>
+        ) : null}
         {c ? (
           <Paper withBorder p="sm">
             <Stack gap="xs">
