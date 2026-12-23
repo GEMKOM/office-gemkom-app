@@ -1,7 +1,8 @@
-import { Center, Loader, Stack, Tabs, Text } from '@mantine/core';
+import { Center, Loader, SegmentedControl, Stack, Tabs, Text } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useMemo, useState, type ComponentType } from 'react';
 import { useSearchParams } from 'react-router';
+import type { ApprovalScope } from '@/api/general/approvals';
 import { approvalsInboxQueryOptions } from '@/api/general/approvalsInbox';
 import { useAuth } from '@/auth/AuthProvider';
 import { daysWaiting, rowDate, waitingMeta } from '@/pages/home/homeFormat';
@@ -17,9 +18,17 @@ import type { EmbeddableProps } from './embedded';
 // A queue with a pending page shows that page, its past decisions included;
 // the cross-domain inbox kinds list their waiting records, each opening on
 // its own page. The old pending URLs still open their pages on their own.
+// A superuser may decide any stage, so theirs opens on everything that waits,
+// whoever it waits on; the menu badge keeps counting only their own.
 
 /** The tab in the URL; `tab` is taken (Çizim İncelemesi keeps its own tabs there). */
 const QUEUE_PARAM = 'queue';
+const SCOPE_PARAM = 'scope';
+
+const SCOPES: { value: ApprovalScope; label: string }[] = [
+  { value: 'mine', label: 'Bana gelenler' },
+  { value: 'all', label: 'Tüm onaylar' },
+];
 
 // A queue's pending page (pages/home/approvals.ts QUEUES ids), loaded when its tab opens.
 const PAGES: Record<string, ComponentType<EmbeddableProps>> = {
@@ -77,10 +86,10 @@ const loading = (
 );
 
 /** The waiting records of an inbox kind: its page lists everything, not just what waits. */
-function InboxQueue({ type }: { type: string }) {
+function InboxQueue({ type, scope }: { type: string; scope: ApprovalScope }) {
   const kind = INBOX_KINDS[type]!;
   // The query useApprovals already holds: read from the cache, not asked again.
-  const inbox = useQuery(approvalsInboxQueryOptions());
+  const inbox = useQuery(approvalsInboxQueryOptions(scope));
   const records = useMemo<HubRecord[] | undefined>(
     () =>
       inbox.data
@@ -99,7 +108,7 @@ function InboxQueue({ type }: { type: string }) {
       more={kind.route}
       moreLabel="Sayfasına git"
       noun={kind.label}
-      empty="Onayınızı bekleyen kayıt kalmadı."
+      empty={`${scope === 'all' ? 'Onay' : 'Onayınızı'} bekleyen kayıt kalmadı.`}
       query={{
         data: records,
         isPending: inbox.isPending,
@@ -110,11 +119,11 @@ function InboxQueue({ type }: { type: string }) {
   );
 }
 
-function QueueContent({ id }: { id: string }) {
+function QueueContent({ id, scope }: { id: string; scope: ApprovalScope }) {
   const Page = PAGES[id];
-  if (Page) return <Page embedded />;
+  if (Page) return <Page embedded scope={scope} />;
   const type = INBOX_TYPE_BY_ID[id];
-  return type ? <InboxQueue type={type} /> : null;
+  return type ? <InboxQueue type={type} scope={scope} /> : null;
 }
 
 /**
@@ -139,8 +148,12 @@ function useCountsFollowDecisions() {
 
 export function ApprovalsPage() {
   const { user } = useAuth();
-  const approvals = useApprovals({ departmentCode: userDepartment(user) });
   const [searchParams, setSearchParams] = useSearchParams();
+  const canSeeAll = user.is_superuser === true;
+  const scope: ApprovalScope =
+    canSeeAll && searchParams.get(SCOPE_PARAM) !== 'mine' ? 'all' : 'mine';
+  const all = scope === 'all';
+  const approvals = useApprovals({ departmentCode: userDepartment(user), scope });
   useCountsFollowDecisions();
 
   const tabs = approvals.items;
@@ -156,7 +169,16 @@ export function ApprovalsPage() {
   // Another tab starts clean: the page state of the last one (filters, pages, a
   // detail modal) means nothing there.
   const openTab = (id: string | null) => {
-    if (id && id !== active?.id) setSearchParams({ [QUEUE_PARAM]: id }, { replace: true });
+    if (id && id !== active?.id)
+      setSearchParams(
+        { ...(canSeeAll && !all ? { [SCOPE_PARAM]: 'mine' } : {}), [QUEUE_PARAM]: id },
+        { replace: true },
+      );
+  };
+  // The other scope starts on its own first queue with something waiting.
+  const openScope = (next: string) => {
+    setPinned(null);
+    setSearchParams(next === 'mine' ? { [SCOPE_PARAM]: 'mine' } : {}, { replace: true });
   };
 
   let body;
@@ -164,7 +186,7 @@ export function ApprovalsPage() {
     body = (
       <Panel>
         <Text c="dimmed" ta="center" py="lg">
-          Onay verdiğiniz bir süreç yok.
+          {all ? 'Onay bekleyen kayıt yok.' : 'Onay verdiğiniz bir süreç yok.'}
         </Text>
       </Panel>
     );
@@ -191,7 +213,7 @@ export function ApprovalsPage() {
           {tabs.map((tab) => (
             <Tabs.Panel key={tab.id} value={tab.id}>
               <Suspense fallback={<Panel>{loading}</Panel>}>
-                <QueueContent id={tab.id} />
+                <QueueContent key={scope} id={tab.id} scope={scope} />
               </Suspense>
             </Tabs.Panel>
           ))}
@@ -204,15 +226,30 @@ export function ApprovalsPage() {
     <>
       <PageHeader
         title="Onaylar"
-        subtitle="Onayınızı bekleyen her şey tek yerde; her sekmenin altında verdiğiniz kararlar"
+        subtitle={
+          all
+            ? 'Kimin onayında olursa olsun bekleyen her şey; her sekmenin altında verdiğiniz kararlar'
+            : 'Onayınızı bekleyen her şey tek yerde; her sekmenin altında verdiğiniz kararlar'
+        }
         icon="fas fa-check-double"
         stats={[
           {
             id: 'approvals-total',
-            label: 'Onayınızı Bekleyen',
+            label: all ? 'Onay Bekleyen' : 'Onayınızı Bekleyen',
             value: settled ? approvals.total!.toLocaleString('tr-TR') : '–',
           },
         ]}
+        actions={
+          canSeeAll ? (
+            <SegmentedControl
+              size="xs"
+              aria-label="Listelenen onaylar"
+              value={scope}
+              onChange={openScope}
+              data={SCOPES}
+            />
+          ) : undefined
+        }
       />
       {body}
     </>

@@ -36,16 +36,17 @@ import {
 const VAT_RATE = 0.2;
 const KG_3 = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
-/** May the user approve / reject: an approver of the workflow's current stage. */
+/** May the user approve / reject: an approver of the workflow's current stage, or a superuser. */
 export function canDecideStatement(
   statement: Statement,
-  userId: number | null | undefined,
+  user: { id?: number | null; is_superuser?: boolean } | null | undefined,
 ): boolean {
+  if (user?.is_superuser) return true;
   const wf = statement.approval_workflow;
   const stages = Array.isArray(wf?.stage_instances) ? wf.stage_instances : [];
   const current = stages.find((s) => s?.order === wf?.current_stage_order);
   const approverIds = Array.isArray(current?.approver_user_ids) ? current.approver_user_ids : [];
-  return Boolean(userId && approverIds.includes(userId));
+  return Boolean(user?.id && approverIds.includes(user.id));
 }
 
 function InfoField({
@@ -495,7 +496,7 @@ export function StatementDetailModal({
         </>
       );
     } else if (status === 'submitted') {
-      footer = canDecideStatement(statement, user?.id) ? (
+      footer = canDecideStatement(statement, user) ? (
         <>
           <Button
             color="red"
