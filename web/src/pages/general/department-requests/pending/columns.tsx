@@ -1,6 +1,6 @@
-import { Group, Text } from '@mantine/core';
+import { Badge, Group, Text } from '@mantine/core';
 import type { DepartmentRequest } from '@/api/general/departmentRequests';
-import { formatDate } from '@/lib/format';
+import { formatDate, formatDateTime } from '@/lib/format';
 import { FaIcon, type DataTableColumn } from '@/ui';
 import {
   departmentLabel,
@@ -63,12 +63,25 @@ export const pendingColumns: DataTableColumn<DepartmentRequest>[] = [
   },
 ];
 
-export const approvedColumns: DataTableColumn<DepartmentRequest>[] = [
+/** What the user decided, and where the request stands since (Durum). */
+export const decidedColumns: DataTableColumn<DepartmentRequest>[] = [
   ...pendingColumns,
   {
-    key: 'created_at',
-    header: 'Oluşturulma',
+    key: 'my_decision',
+    header: 'Kararım',
+    render: (row) =>
+      row.my_decision ? (
+        <Badge color={row.my_decision === 'approve' ? 'teal' : 'red'} variant="light" tt="none">
+          {row.my_decision === 'approve' ? 'Onayladım' : 'Reddettim'}
+        </Badge>
+      ) : (
+        '-'
+      ),
+  },
+  {
+    key: 'my_decided_at',
+    header: 'Karar Tarihi',
     sortable: true,
-    render: (row) => dateCell(row.created_at),
+    render: (row) => (row.my_decided_at ? formatDateTime(row.my_decided_at) : '-'),
   },
 ];

@@ -29,14 +29,17 @@ const PENDING = [
     needed_date: '2026-11-20',
   },
 ];
-const APPROVED = [
+const DECIDED = [
   {
     id: 7,
     requestor_username: 'mehmet',
     department: 'it',
     priority: 'normal',
-    status: 'approved',
-    status_label: 'Onaylandı',
+    // Planning took it over: it stays on the approver's list.
+    status: 'transferred',
+    status_label: 'Aktarıldı',
+    my_decision: 'approve',
+    my_decided_at: '2026-10-02T09:00:00Z',
     items_count: 1,
     created_at: '2026-10-01T09:00:00Z',
   },
@@ -112,8 +115,8 @@ beforeEach(() => {
     const method = init?.method ?? 'GET';
     const path = new URL(String(url)).pathname;
     if (path === '/planning/department-requests/pending_approval/') return json(PENDING);
-    if (path === '/planning/department-requests/approved_requests/') {
-      return json({ count: 1, next: null, previous: null, results: APPROVED });
+    if (path === '/planning/department-requests/decided_by_me/') {
+      return json({ count: 1, next: null, previous: null, results: DECIDED });
     }
     if (path === '/planning/department-requests/21/') return json(DETAIL);
     if (method === 'POST') return json({ status: 'ok' });
@@ -127,7 +130,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('lists pending and approved requests with the legacy requests', async () => {
+it('lists pending requests and what the user decided with the legacy requests', async () => {
   renderPage();
   expect(await screen.findByText('ayse')).toBeInTheDocument();
   expect(await screen.findByText('mehmet')).toBeInTheDocument();
@@ -138,18 +141,20 @@ it('lists pending and approved requests with the legacy requests', async () => {
   const pendingCall = calls().find((c) => c.url.pathname.endsWith('/pending_approval/'))!;
   // Material requests only: fason requests are approved on their own Onaylar tab.
   expect(pendingCall.url.search).toBe('?kind=material');
-  const approvedCall = calls().find((c) => c.url.pathname.endsWith('/approved_requests/'))!;
-  expect(Object.fromEntries(approvedCall.url.searchParams)).toEqual({
+  const decidedCall = calls().find((c) => c.url.pathname.endsWith('/decided_by_me/'))!;
+  expect(Object.fromEntries(decidedCall.url.searchParams)).toEqual({
     page: '1',
     page_size: '20',
     kind: 'material',
   });
 
   // Approve / reject only on the pending table.
-  const approvedRow = screen.getByText('mehmet').closest('tr')!;
-  expect(within(approvedRow).queryByRole('button', { name: 'Onayla' })).toBeNull();
+  const decidedRow = screen.getByText('mehmet').closest('tr')!;
+  expect(within(decidedRow).queryByRole('button', { name: 'Onayla' })).toBeNull();
+  expect(within(decidedRow).getByText('Onayladım')).toBeInTheDocument();
+  expect(within(decidedRow).getByText('Aktarıldı')).toBeInTheDocument();
   expect(
-    within(approvedRow).getByRole('button', { name: 'Detayları Görüntüle' }),
+    within(decidedRow).getByRole('button', { name: 'Detayları Görüntüle' }),
   ).toBeInTheDocument();
 });
 
@@ -235,6 +240,6 @@ it('is the Onaylar tab of fason requests: the fason kind only, in its own words'
   expect(screen.getByText('Onay Bekleyen Fason Talepleri')).toBeInTheDocument();
   const pendingCall = calls().find((c) => c.url.pathname.endsWith('/pending_approval/'))!;
   expect(pendingCall.url.searchParams.get('kind')).toBe('fason');
-  const approvedCall = calls().find((c) => c.url.pathname.endsWith('/approved_requests/'))!;
-  expect(approvedCall.url.searchParams.get('kind')).toBe('fason');
+  const decidedCall = calls().find((c) => c.url.pathname.endsWith('/decided_by_me/'))!;
+  expect(decidedCall.url.searchParams.get('kind')).toBe('fason');
 });

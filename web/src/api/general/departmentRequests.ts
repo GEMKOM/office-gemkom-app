@@ -86,6 +86,9 @@ export interface DepartmentRequest {
   purchase_request_keys?: string[] | null;
   /** A workshop fason request: its job on the Fason page (/general/fason?job=). */
   fason_job_id?: number | null;
+  /** The user's own decision and when (decided_by_me only). */
+  my_decision?: 'approve' | 'reject' | null;
+  my_decided_at?: string | null;
   approvals?: ApprovalWorkflow[];
   [key: string]: unknown;
 }
@@ -182,6 +185,7 @@ const keys = {
   pending: (kind: DepartmentRequestKind | undefined, scope: ApprovalScope) =>
     ['departmentRequests', 'pendingApproval', kind ?? 'all', scope] as const,
   approved: (params: QueryParams) => ['departmentRequests', 'approved', params] as const,
+  decidedByMe: (params: QueryParams) => ['departmentRequests', 'decidedByMe', params] as const,
 };
 
 export const departmentRequestKeys = keys;
@@ -220,7 +224,22 @@ export function pendingDepartmentRequestsQueryOptions(
   });
 }
 
-/** Port of getApprovedDepartmentRequests. */
+/**
+ * Requests the user approved or rejected, whatever became of them since, latest
+ * first. (approved_requests is planning's queue: a request leaves it once planning
+ * takes it over, so approvers could never see what they had approved.)
+ */
+export function decidedDepartmentRequestsQueryOptions(params: QueryParams) {
+  return queryOptions({
+    queryKey: keys.decidedByMe(params),
+    queryFn: async ({ signal }) =>
+      toPaginated<DepartmentRequest>(
+        await apiFetch<unknown>(`${BASE}decided_by_me/`, { params, signal }),
+      ),
+  });
+}
+
+/** Port of getApprovedDepartmentRequests: approved, waiting for planning. */
 export function approvedDepartmentRequestsQueryOptions(params: QueryParams) {
   return queryOptions({
     queryKey: keys.approved(params),
