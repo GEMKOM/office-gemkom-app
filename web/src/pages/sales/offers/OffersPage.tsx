@@ -358,7 +358,8 @@ function OffersTable({
       label: 'Karar Ver',
       icon: 'fas fa-check-double',
       color: 'success',
-      hidden: row.status !== 'pending_approval',
+      // The server says who may decide now: the current stage's approvers and superusers.
+      hidden: row.status !== 'pending_approval' || row.current_user_can_decide !== true,
       onClick: () => openDialog({ kind: 'decision', offerId: row.id }),
     },
     {
