@@ -49,6 +49,11 @@ export interface GoodsReceiptLine {
   pieces: ReceiptPiece[];
   /** Weight of the pieces that arrived; null when none, or some weigh nothing. */
   pieces_kg: string | null;
+  /** Sheets (kg) and bars (metres): the irsaliye's figure as the warehouse entered it. */
+  irsaliye_quantity?: string | null;
+  /** What the supplier bills; null while procurement has to confirm it, or none was entered. */
+  billed_quantity?: string | null;
+  billed_status?: '' | 'auto' | 'pending' | 'confirmed' | string;
 }
 
 export interface GoodsReceipt {
@@ -121,6 +126,9 @@ export interface OrderLineState {
   sheet_quantity?: string | null;
   /** The whole sheets still to come on such a line (null on other lines). */
   receivable_sheets?: number | null;
+  /** Billed by what arrives: the irsaliye's kg (sheets) or metres (bars) are entered
+   * too. Null on other lines, missing on older backends. */
+  billed_unit?: 'kg' | 'metre' | null;
 }
 
 /** The kg of `count` sheets on a sheet-count line: the rest of the line when they
@@ -147,7 +155,13 @@ export interface GoodsReceiptInput {
   irsaliye_no: string;
   irsaliye_date: string | null;
   note?: string;
-  lines: { po_line: number; quantity: string; pieces?: ReceiptPieceInput[] }[];
+  lines: {
+    po_line: number;
+    quantity: string;
+    pieces?: ReceiptPieceInput[];
+    /** What the irsaliye says, on lines with a `billed_unit`. */
+    irsaliye_quantity?: string;
+  }[];
 }
 
 /** Bekleyen Siparişler: a PO line still to arrive. Quantities are decimal strings. */

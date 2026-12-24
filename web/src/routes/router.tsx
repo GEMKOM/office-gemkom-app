@@ -1165,6 +1165,13 @@ export const appRoutes: RouteObject[] = [
     }),
   },
   {
+    path: '/procurement/delivery-differences',
+    lazy: async () => ({
+      Component: (await import('@/pages/procurement/delivery-differences/DeliveryDifferencesPage'))
+        .DeliveryDifferencesPage,
+    }),
+  },
+  {
     path: '/planning/task-templates',
     lazy: async () => ({
       Component: (await import('@/pages/planning/task-templates/TaskTemplatesPage'))

@@ -144,6 +144,11 @@ export interface PurchaseOrderRef {
   status?: string;
   status_label?: string;
   is_evaluated?: boolean;
+  currency?: string;
+  /** What the supplier bills (net); missing on older backends. */
+  total_amount?: string | null;
+  /** Of it, what the deliveries changed: approved = total_amount − delivery_difference. */
+  delivery_difference?: string | null;
 }
 
 /** GET /procurement/purchase-requests/{id}/ */

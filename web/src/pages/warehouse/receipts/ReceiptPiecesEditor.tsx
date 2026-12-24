@@ -372,8 +372,9 @@ export function ReceiptPiecesEditor({
       ) : null}
       {mismatch ? (
         <Text size="xs" c="orange.8">
-          İrsaliyedeki miktar ({formatQuantity(quantity)} kg) parçaların ağırlığından (
-          {formatNumber(totalKg, 2)} kg) farklı; ölçüleri ve adedi kontrol edin.
+          {line.billed_unit ? 'Bu teslimat' : 'İrsaliyedeki miktar'} ({formatQuantity(quantity)} kg)
+          parçaların ağırlığından ({formatNumber(totalKg, 2)} kg) farklı; ölçüleri ve adedi kontrol
+          edin.
         </Text>
       ) : null}
     </Stack>
