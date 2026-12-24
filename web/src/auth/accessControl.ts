@@ -55,6 +55,9 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
   // Dönemsel iş maliyeti reads the cost table's data; the endpoint needs
   // view_job_costs, so holders of it can open the page.
   '/accounting/job-cost-by-period': ['view_job_costs'],
+  // Stock value and its costs: whoever sees costs, or loads them (the API checks the same two).
+  '/accounting/stock-value': ['view_job_costs', 'manage_stock_costs'],
+  '/accounting/stock-costs': ['view_job_costs', 'manage_stock_costs'],
   // Sayım Onayları: whoever approves counts (approve_stock_count), besides the warehouse.
   '/warehouse/count-approvals': ['approve_stock_count'],
   // Stok Kontrolü replaces blue-app's inventory-allocation page: its grant, or the warehouse.

@@ -77,6 +77,8 @@
   "/human_resources/reports/wages",
   "/accounting/subcontracting-statements",
   "/accounting/job-cost-by-period",
+  "/accounting/stock-costs",
+  "/accounting/stock-value",
   "/design/revision-requests",
   "/logistics/cost-lines",
   "/finance/reports/projects",
