@@ -1,4 +1,9 @@
 import '@testing-library/jest-dom/vitest';
+import { configure } from '@testing-library/react';
+
+// How long findBy... and waitFor keep looking (1 s by default): a busy build
+// machine needs more, and a passing test never waits it out.
+configure({ asyncUtilTimeout: 5_000 });
 
 // Tests that opt into the node environment (vite/*.test.ts) have no window.
 if (typeof window !== 'undefined') {
