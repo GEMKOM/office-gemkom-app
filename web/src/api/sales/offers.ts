@@ -33,6 +33,8 @@ export interface Offer {
   created_at?: string;
   /** Planning's check before conversion; null until sales asks. */
   conversion_review?: ConversionReviewSummary | null;
+  /** List only: the signed-in user may approve or reject this offer now. */
+  current_user_can_decide?: boolean;
   [key: string]: unknown;
 }
 

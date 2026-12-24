@@ -245,6 +245,27 @@ it('marks an offer won only after the confirm', async () => {
   expect(notify.success).toHaveBeenCalledWith('Kazanıldı olarak işaretlendi');
 });
 
+it('"Karar Ver" shows only on the offers this user can decide now', async () => {
+  const waiting = { status: 'pending_approval', created_at: '2026-12-01T09:00:00Z' };
+  const rows = [
+    { ...waiting, id: 1, offer_no: 'TKL-011', current_user_can_decide: true },
+    { ...waiting, id: 2, offer_no: 'TKL-012', current_user_can_decide: false },
+    { ...waiting, id: 3, offer_no: 'TKL-013' },
+    { ...waiting, id: 4, offer_no: 'TKL-014', status: 'approved', current_user_can_decide: true },
+  ];
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) =>
+    new URL(String(url)).pathname === '/sales/offers/'
+      ? json({ count: rows.length, results: rows })
+      : base(url, init),
+  );
+  renderPage();
+  const own = (await screen.findByText('TKL-011')).closest('tr')!;
+  expect(within(own).getByRole('button', { name: 'Karar Ver' })).toBeInTheDocument();
+  expect(screen.getByText('TKL-014')).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: 'Karar Ver' })).toHaveLength(1);
+});
+
 it('paymentTermFieldValue keeps a nested term id for the edit form', () => {
   expect(paymentTermFieldValue({ id: 3, name: 'Peşin' })).toBe('3');
   expect(paymentTermFieldValue(3)).toBe('3');
