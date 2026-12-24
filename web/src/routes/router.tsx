@@ -570,6 +570,18 @@ export const appRoutes: RouteObject[] = [
     }),
   },
   {
+    path: '/accounting/stock-value',
+    lazy: async () => ({
+      Component: (await import('@/pages/accounting/stock-value/StockValuePage')).StockValuePage,
+    }),
+  },
+  {
+    path: '/accounting/stock-costs',
+    lazy: async () => ({
+      Component: (await import('@/pages/accounting/stock-costs/StockCostsPage')).StockCostsPage,
+    }),
+  },
+  {
     path: '/accounting/job-cost-by-period',
     lazy: async () => ({
       Component: (await import('@/pages/accounting/period-cost/PeriodCostPage')).PeriodCostPage,
