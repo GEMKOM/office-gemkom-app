@@ -67,3 +67,39 @@ it('shows a bar line pieces first under Miktar; an older line keeps its figure a
   expect(within(old).getByText('12 metre')).toBeInTheDocument();
   expect(within(old).getByTestId('size-note')).toHaveTextContent('6 m × 2 adet · 12 m');
 });
+
+it('shows what the delivery changed: ordered, billed and to get back', async () => {
+  vi.mocked(authedFetch).mockImplementation(() =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify({
+          ...ORDER,
+          total_amount: '4600.00',
+          delivery_difference: '-400.00',
+          refund_due: '400.00',
+          refund_received: '0.00',
+          payment_schedules: [
+            { id: 1, label: 'Peşin', percentage: '100.00', amount: '5000.00', currency: 'EUR', is_paid: true },
+            { id: 2, label: 'Teslimat farkı', percentage: '0.00', amount: '10.00', currency: 'EUR', is_paid: false, is_delivery_difference: true },
+          ],
+          lines: [
+            { id: 3, item_code: 'SAC-10', item_name: '10 mm SAC', item_unit: 'kg', quantity: '5000.000', billed_difference: '-400.000', unit_price: '1.00', total_price: '4600.00', ordered_total: '5000.00' },
+          ],
+        }),
+      ),
+    ),
+  );
+  renderWithProviders(
+    <PurchaseOrderDetailModal orderId={8} onClose={() => {}} onMarkPaid={() => {}} />,
+  );
+  const row = (await screen.findByText('10 mm SAC')).closest('tr')!;
+  expect(row).toHaveTextContent('Faturalanan 4.600 kg');
+  expect(row).toHaveTextContent('sipariş €5.000,00');
+  expect(screen.getByText('Teslimat Farkı')).toBeInTheDocument();
+  expect(screen.getByText('-€400,00')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: '€400,00 + KDV' })).toHaveAttribute(
+    'href',
+    '/procurement/delivery-differences?durum=iade',
+  );
+  expect(screen.getByText('Teslimat farkı').closest('tr')).not.toHaveTextContent('0.00%');
+});

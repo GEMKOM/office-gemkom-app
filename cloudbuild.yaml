@@ -1,0 +1,87 @@
+# Releases ofis.gemcore.com.tr to Firebase Hosting (site gemcore-ofis).
+#
+# The Cloud Build trigger starts this on a push to main and holds it until it is
+# approved in Google Cloud. Every check runs before the last step: if one fails,
+# nothing is published and the site stays as it is. Older versions can be put
+# back in the Firebase console (Hosting -> Release history).
+
+substitutions:
+  _HISTORY: 'gs://gemkom-web-asset-history/ofis'
+
+steps:
+  - id: 'install'
+    name: 'node:22'
+    dir: 'web'
+    entrypoint: 'npm'
+    args: ['ci', '--no-audit', '--no-fund']
+
+  - id: 'types-and-lint'
+    name: 'node:22'
+    dir: 'web'
+    entrypoint: 'bash'
+    args: ['-c', 'npm run typecheck && npm run lint']
+    waitFor: ['install']
+
+  - id: 'tests'
+    name: 'node:22'
+    dir: 'web'
+    entrypoint: 'npm'
+    args: ['run', 'test']
+    waitFor: ['install']
+
+  - id: 'site'
+    name: 'node:22'
+    dir: 'web'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        set -e
+        npm run build
+        npm run assemble
+        test -s ../_site/index.html
+        cmp ../_site/index.html ../_site/404.html
+        cmp ../_site/index.html ../_site/sales/customers/index.html
+    waitFor: ['install']
+
+  # The pages opened in a real Chrome, against the assembled site.
+  # After the unit tests, so it has the machine to itself.
+  - id: 'browser-tests'
+    name: 'node:22'
+    dir: 'web'
+    entrypoint: 'bash'
+    env: ['CI=true']
+    args: ['-c', 'npx playwright install --with-deps chrome >/dev/null && npx playwright test --workers=6']
+    waitFor: ['site', 'tests']
+
+  # Recent releases' asset files stay published (web/scripts/keep-old-assets.mjs),
+  # so a tab opened before this release keeps working. The history lives in a bucket.
+  - id: 'earlier-files'
+    name: 'gcr.io/google.com/cloudsdktool/google-cloud-cli:slim'
+    entrypoint: 'bash'
+    args: ['-c', 'mkdir -p .asset-history && (gcloud storage rsync -r "$_HISTORY" .asset-history || echo "no history yet")']
+    waitFor: ['site']
+
+  - id: 'keep-earlier-files'
+    name: 'node:22'
+    dir: 'web'
+    entrypoint: 'node'
+    args: ['scripts/keep-old-assets.mjs', '--site', '../_site', '--history', '../.asset-history', '--days', '14', '--live', 'https://ofis.gemcore.com.tr']
+    waitFor: ['types-and-lint', 'tests', 'browser-tests', 'earlier-files']
+
+  - id: 'save-history'
+    name: 'gcr.io/google.com/cloudsdktool/google-cloud-cli:slim'
+    entrypoint: 'bash'
+    args: ['-c', 'gcloud storage rsync -r --delete-unmatched-destination-objects .asset-history "$_HISTORY"']
+    waitFor: ['keep-earlier-files']
+
+  - id: 'publish'
+    name: 'us-docker.pkg.dev/firebase-cli/us/firebase'
+    args: ['deploy', '--project', '$PROJECT_ID', '--only', 'hosting', '--message', 'main $SHORT_SHA']
+    waitFor: ['save-history']
+
+timeout: '1800s'
+options:
+  logging: CLOUD_LOGGING_ONLY
+  # The free 2-core machine is slow enough to fail tests that wait for the page.
+  machineType: 'E2_HIGHCPU_8'

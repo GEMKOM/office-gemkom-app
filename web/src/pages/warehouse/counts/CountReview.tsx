@@ -10,7 +10,7 @@ import {
   TextInput,
 } from '@mantine/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   countErrorMessage,
   fetchAllReviewRows,
@@ -41,6 +41,7 @@ import {
   ReviewStatusBadge,
   ZERO_UNCOUNTED_TEXT,
 } from './countShared';
+import { TrialOutcome } from './TrialOutcome';
 
 const PAGE_SIZE = 50;
 const EMPTY: ReviewRow[] = [];
@@ -328,6 +329,11 @@ export function CountReview({
     ...stockCountReviewQueryOptions(count.id, { kind, status, search, page, page_size: pageSize }),
     placeholderData: keepPreviousData,
   });
+  useEffect(() => {
+    if (review.isError) {
+      notify.error(countErrorMessage(review.error, 'Kontrol satırları yüklenemedi'));
+    }
+  }, [review.isError, review.error]);
   const recount = useCountMutation((data: RecountInput) => recountStockCount(count.id, data));
   const rows = review.data?.results ?? EMPTY;
   // A page of another kind may still show while the new one loads.
@@ -417,7 +423,14 @@ export function CountReview({
         onPageChange: setPage,
         onPageSizeChange: setPageSize,
       }}
-      emptyMessage={status ? 'Bu süzgece uyan satır yok' : 'Satır yok'}
+      // A failed request must not read as "nothing differs": İşle is decided on this table.
+      emptyMessage={
+        review.isError
+          ? 'Satırlar yüklenemedi, satır olmadığı anlamına gelmez. Sayfayı yenileyip tekrar deneyin.'
+          : status
+            ? 'Bu süzgece uyan satır yok'
+            : 'Satır yok'
+      }
       title={`Kontrol · ${KINDS.find((k) => k.value === kind)!.label}`}
       icon="fas fa-balance-scale"
       toolbar={
@@ -486,14 +499,17 @@ export function CountReview({
                   {selected.size ? `Tekrar Saydır (${selected.size})` : 'Tekrar Saydır'}
                 </Button>
                 <Button
-                  leftSection={<FaIcon icon="fas fa-check-double" />}
+                  leftSection={
+                    <FaIcon icon={count.trial ? 'fas fa-vial' : 'fas fa-check-double'} />
+                  }
                   loading={posting}
                   onClick={onPost}
                 >
-                  İşle
+                  {count.trial ? 'İşlemeyi Dene' : 'İşle'}
                 </Button>
               </Group>
             </Group>
+            {count.trial_result ? <TrialOutcome result={count.trial_result} /> : null}
           </Stack>
         </Paper>
       ) : null}

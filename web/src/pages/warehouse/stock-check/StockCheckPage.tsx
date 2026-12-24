@@ -28,6 +28,7 @@ import {
 import {
   BAR_METRES_INPUT,
   barMetres,
+  barMetresProblem,
   formatDate,
   formatQuantity,
   metresToMm,
@@ -805,6 +806,7 @@ function FoundBarsModal({
         <NumberInput
           label="Boy (m)"
           {...BAR_METRES_INPUT}
+          error={barMetresProblem(length)}
           data-autofocus
           value={length}
           onChange={setLength}

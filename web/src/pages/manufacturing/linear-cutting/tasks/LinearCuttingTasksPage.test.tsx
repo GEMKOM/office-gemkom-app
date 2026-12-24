@@ -226,7 +226,7 @@ it('shows the bar layout, cut order and cut list in the details', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Detaylar' }));
   const dialog = await screen.findByRole('dialog', { name: 'Görev Detayı - LC-0004-01' });
   expect(within(dialog).getByText('LC-0004 — Korkuluk')).toBeInTheDocument();
-  expect(within(dialog).getByText('Artık Bar')).toBeInTheDocument();
+  expect(within(dialog).getByText('Fire Boy')).toBeInTheDocument();
   expect(within(dialog).getByLabelText('Bar görseli')).toBeInTheDocument();
   expect(within(dialog).getByText('Parça ayırma')).toBeInTheDocument();
   expect(within(dialog).getByText('Kesim Listesi')).toBeInTheDocument();

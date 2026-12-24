@@ -55,6 +55,9 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
   // Dönemsel iş maliyeti reads the cost table's data; the endpoint needs
   // view_job_costs, so holders of it can open the page.
   '/accounting/job-cost-by-period': ['view_job_costs'],
+  // Stock value and its costs: whoever sees costs, or loads them (the API checks the same two).
+  '/accounting/stock-value': ['view_job_costs', 'manage_stock_costs'],
+  '/accounting/stock-costs': ['view_job_costs', 'manage_stock_costs'],
   // Sayım Onayları: whoever approves counts (approve_stock_count), besides the warehouse.
   '/warehouse/count-approvals': ['approve_stock_count'],
   // Stok Kontrolü replaces blue-app's inventory-allocation page: its grant, or the warehouse.
@@ -81,6 +84,8 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
   // Özel gün önizlemesi: the backend honours a previewed date for manage_hr
   // (and staff/superusers), so the page opens for the same people.
   '/human_resources/special-days': ['manage_hr'],
+  // Ücret ve Personel Analizi shows wages: manage_hr, which the API checks too.
+  '/human_resources/reports/wages': ['manage_hr'],
   // Bakım Deposu: the saha app's maintenance grant opens it too (the API admits both).
   '/manufacturing/maintenance/stock': ['access_maintenance'],
 };
@@ -103,6 +108,14 @@ const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
   '/procurement/critical-items': [
     '/manufacturing/material-tracking',
     '/procurement/purchase-requests/create',
+  ],
+  // Teslimat Farkları: procurement confirms what the supplier bills, finance corrects it
+  // from the fatura and follows refunds (the API checks the same grants).
+  '/procurement/delivery-differences': [
+    '/procurement',
+    '/procurement/purchase-requests/create',
+    '/procurement/purchase-requests/registry',
+    '/finance/purchase-orders',
   ],
   // Satın Alma Kalemleri tracks the planning lines procurement buys: whoever
   // creates purchase requests can follow them.

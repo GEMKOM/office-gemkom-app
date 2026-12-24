@@ -144,6 +144,11 @@ export interface PurchaseOrderRef {
   status?: string;
   status_label?: string;
   is_evaluated?: boolean;
+  currency?: string;
+  /** What the supplier bills (net); missing on older backends. */
+  total_amount?: string | null;
+  /** Of it, what the deliveries changed: approved = total_amount − delivery_difference. */
+  delivery_difference?: string | null;
 }
 
 /** GET /procurement/purchase-requests/{id}/ */
@@ -683,6 +688,8 @@ export interface ProcurementPlanningItem {
   department_request_number?: string | null;
   /** Satın Alma asked planning about the line; it waits for the answer. */
   open_question?: OpenQuestion | null;
+  /** Its cutting plan is being revised: it can't be bought meanwhile. */
+  on_plan_revision?: boolean;
   [key: string]: unknown;
 }
 

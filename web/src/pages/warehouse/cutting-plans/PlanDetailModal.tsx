@@ -22,6 +22,7 @@ import {
   type DataTableColumn,
   type DetailSection,
 } from '@/ui';
+import { RevisionChanges } from '../../manufacturing/linear-cutting/shared/RevisionChanges';
 import { barsText, cutText, piecesText } from './planCells';
 
 // One cutting plan on Kesim Planı Çıkışı: the bars per length in one line
@@ -30,6 +31,10 @@ import { barsText, cutText, piecesText } from './planCells';
 // counting by hand (the ones outside too), the warehouse's decisions, and the
 // step the plan is at: Depo onayı (approve / reject) or İmalata Ver. (The
 // separate Boylar table went, 2026-12-18: the check list says it all.)
+//
+// Only bars in hand can be ticked; İmalata Ver gives the ticked ones now and
+// the rest when they come (user report on LC-0033, 2026-12-21: a bar given
+// from stock could not go to the workshop while the others were still to buy).
 
 /** One row of the check list: a held lot, or bars still to buy. */
 export interface CheckRow {
@@ -47,6 +52,8 @@ export interface CheckRow {
   pieces: string;
   /** "Kesilecek 1,4 m · 4,195 m fire depoya döner" ('' for bars not in hand). */
   use: string;
+  /** A held lot in the warehouse: can be ticked and given now. */
+  selectable: boolean;
 }
 
 /** "Satın alınacak · Sipariş Verildi": where the bars still to come stand in
@@ -105,6 +112,21 @@ export function checkRows(
         heat_number: l.heat_number || '',
         piece_id: l.piece_id,
         use: cutText(l.cut_mm, l.remnants_mm),
+        selectable: true,
+      });
+    }
+    if (i.given) {
+      rows.push({
+        ...base,
+        id: `${i.item_id}-${i.length_mm}-given`,
+        count: i.given,
+        source: 'İmalata verildi',
+        warehouse: '',
+        location: '',
+        heat_number: '',
+        piece_id: null,
+        use: '',
+        selectable: false,
       });
     }
     // Bars not in hand yet: stock bars no longer found, bought bars not received.
@@ -118,13 +140,14 @@ export function checkRows(
         count: 1,
         source:
           c.status === 'broken'
-            ? `${c.source_session} artığı: ${c.reason}`
-            : `${c.source_session} artığı (kesimden sonra gelir)`,
+            ? `${c.source_session} firesi: ${c.reason}`
+            : `${c.source_session} firesi (${c.source_session} imalata verilince gelir)`,
         warehouse: '',
         location: '',
         heat_number: '',
         piece_id: null,
         use: '',
+        selectable: false,
       });
     }
     if (missingStock > 0) {
@@ -138,6 +161,7 @@ export function checkRows(
         heat_number: '',
         piece_id: null,
         use: '',
+        selectable: false,
       });
     }
     const toCome = (i.to_buy ?? 0) - (i.to_buy_received ?? 0);
@@ -152,10 +176,19 @@ export function checkRows(
         heat_number: '',
         piece_id: null,
         use: '',
+        selectable: false,
       });
     }
   }
   return rows;
+}
+
+/** "BR-40 0,6 m × 1, BR-50 4,5 m × 2 ve 3 boy daha": the bars not in hand yet. */
+export function missingText(items: readonly PlanReadinessItem[], max = 4): string {
+  const open = items.filter((i) => i.missing > 0);
+  const shown = open.slice(0, max).map((i) => `${i.item_code} ${i.length_label} × ${i.missing}`);
+  const rest = open.slice(max).reduce((n, i) => n + i.missing, 0);
+  return rest ? `${shown.join(', ')} ve ${rest} boy daha` : shown.join(', ');
 }
 
 const CHECK_COLUMNS: DataTableColumn<CheckRow>[] = [
@@ -175,7 +208,8 @@ const CHECK_COLUMNS: DataTableColumn<CheckRow>[] = [
 /**
  * The check list's columns. Kontrol is ticked on screen as the bars are found
  * (kept in this browser per plan) and exported as ✓ (user request, 2026-12-17:
- * there was only an empty column to tick on the printed list).
+ * there was only an empty column to tick on the printed list). Only bars in
+ * hand can be ticked; the Kaynak column says why the others can't.
  */
 function checkColumns(
   checked: ReadonlySet<string>,
@@ -188,12 +222,14 @@ function checkColumns(
       render: (r) => (
         <Checkbox
           aria-label={`${r.item_code} ${r.length} ${r.source} kontrol edildi`}
-          checked={checked.has(r.id)}
+          title={r.selectable ? undefined : 'Depoda değil'}
+          checked={r.selectable && checked.has(r.id)}
+          disabled={!r.selectable}
           onChange={() => toggle(r.id)}
           onClick={(e) => e.stopPropagation()}
         />
       ),
-      exportValue: (r) => (checked.has(r.id) ? '✓' : ''),
+      exportValue: (r) => (r.selectable && checked.has(r.id) ? '✓' : ''),
     },
     ...CHECK_COLUMNS,
   ];
@@ -208,6 +244,11 @@ function Reviews({ reviews }: { reviews: readonly PlanReview[] }) {
             <Badge color={r.decision === 'approved' ? 'teal' : 'red'} variant="light" tt="none">
               {r.decision_label}
             </Badge>
+            {r.revision_no ? (
+              <Badge color="gray" variant="light" tt="none">
+                Revizyon {r.revision_no}
+              </Badge>
+            ) : null}
             <Text size="xs" c="dimmed">
               {`${r.decided_by || '-'} · ${formatDateTime(r.decided_at)}`}
             </Text>
@@ -217,6 +258,7 @@ function Reviews({ reviews }: { reviews: readonly PlanReview[] }) {
               {r.note}
             </Text>
           ) : null}
+          {r.changes?.length ? <RevisionChanges changes={r.changes} /> : null}
           {r.files.length ? (
             <Group gap="xs">
               {r.files.map((f) =>
@@ -255,13 +297,18 @@ function ReviewModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const approve = decision === 'approved';
+  const revision = row.revision ?? null;
   const save = async () => {
     setSaving(true);
     setError(null);
     try {
       await reviewCuttingPlan(row.key, decision, note.trim(), files);
       notify.success(
-        approve
+        revision
+          ? approve
+            ? `${row.key} revizyonu onaylandı; plan güncellendi.`
+            : `${row.key} revizyonu reddedildi; notla planlamaya döndü. Onaylı plan değişmedi.`
+          : approve
           ? `${row.key} onaylandı; planlama talebi satın almaya geçti.`
           : `${row.key} reddedildi; plan notla planlamaya döndü.`,
       );
@@ -276,7 +323,15 @@ function ReviewModal({
     <FormModal
       opened
       onClose={onClose}
-      title={approve ? 'Kesim Planını Onayla' : 'Kesim Planını Reddet'}
+      title={
+        revision
+          ? approve
+            ? 'Revizyonu Onayla'
+            : 'Revizyonu Reddet'
+          : approve
+            ? 'Kesim Planını Onayla'
+            : 'Kesim Planını Reddet'
+      }
       subtitle={`${row.key} · ${row.title}`}
       icon={approve ? 'fas fa-check' : 'fas fa-times'}
       size="md"
@@ -289,7 +344,11 @@ function ReviewModal({
     >
       <Stack gap="sm">
         <Text size="sm" c="dimmed">
-          {approve
+          {revision
+            ? approve
+              ? 'Değişen boylar kontrol edildi. Onaylayınca plan güncellenir: yeni stok boyları plana ayrılır, çıkarılanlar serbest kalır, planlama talebinin açık kalemleri değişir.'
+              : 'Revizyon bu notla planlamaya döner. Onaylı plan ve planlama talebi olduğu gibi kalır; planlama düzeltip yeniden gönderir ya da vazgeçer.'
+            : approve
             ? 'Planın boyları kontrol edildi. Onaylayınca planlama talebi satın almaya geçer (her şey stoktansa talep tamamlanır).'
             : 'Planın onayı geri alınır, ayrılan stok boyları serbest kalır ve plan bu notla planlamaya döner. Planlama düzeltip yeniden onaylar.'}
         </Text>
@@ -346,21 +405,44 @@ export function PlanDetailModal({
       setCheckedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id])),
     );
   }, [checkedIds, setCheckedIds]);
-  const checkedCount = checks.filter((c) => checkedIds.includes(c.id)).length;
+  const inHand = checks.filter((c) => c.selectable);
+  const ticked = inHand.filter((c) => checkedIds.includes(c.id));
+  const tickedBars = ticked.reduce((n, c) => n + c.count, 0);
+  const ready = Boolean(readiness?.ready);
+  const left = (readiness?.bars ?? 0) - (readiness?.bars_given ?? 0);
+  // Nothing ticked, or every bar in hand ticked on a plan whose bars are all
+  // here: the whole plan; else the ticked bars only.
+  const giveAll = ready && (ticked.length === 0 || ticked.length === inHand.length);
+  const revision = row.revision ?? null;
+  // A plan being revised waits: its bars may change.
+  const canGive = !readiness?.request_cancelled && !revision && (giveAll || ticked.length > 0);
+  const missing = missingText(items);
 
   const handOut = async () => {
+    const message = giveAll
+      ? `${row.key} planının ${left} boyu stoktan düşülecek; kullanılabilir fireler ` +
+        'Kesim Fireleri sekmesinde teslim alınmayı bekleyecek. Bu işlem geri alınamaz.'
+      : `${row.key} planının işaretlenen ${tickedBars} boyu stoktan düşülecek; kalan ${left - tickedBars} ` +
+        'boy depoya geldikçe verilir. Kullanılabilir fireler Kesim Fireleri sekmesinde teslim alınmayı ' +
+        'bekleyecek. Bu işlem geri alınamaz.';
     const ok = await confirm({
       title: 'Kesim Planını İmalata Ver',
-      message:
-        `${row.key} planının ${readiness?.bars ?? ''} boyu stoktan düşülecek; kullanılabilir fireler ` +
-        'Kesim Fireleri sekmesinde teslim alınmayı bekleyecek. Bu işlem geri alınamaz.',
+      message,
       confirmLabel: 'Evet, İmalata Ver',
     });
     if (!ok) return;
     setBusy(true);
     try {
-      await handOutCuttingPlan(row.key);
-      notify.success(`${row.key} imalata verildi.`);
+      if (giveAll) {
+        await handOutCuttingPlan(row.key);
+        notify.success(`${row.key} imalata verildi.`);
+      } else {
+        await handOutCuttingPlan(row.key, [...new Set(ticked.map((c) => c.piece_id!))]);
+        notify.success(
+          `${row.key}: ${tickedBars} boy imalata verildi; kalan ${left - tickedBars} boy bekleniyor.`,
+        );
+      }
+      setCheckedIds([]);
       onChanged();
       onClose();
     } catch (e) {
@@ -371,6 +453,24 @@ export function PlanDetailModal({
   };
 
   const sections: DetailSection[] = [
+    {
+      title: revision ? `Revizyon ${revision.number}: Değişen Boylar` : 'Revizyon',
+      icon: 'fas fa-exchange-alt',
+      hidden: !revision,
+      content:
+        revision?.state === 'review' ? (
+          <Stack gap={6}>
+            <Text size="sm" c="dimmed">
+              {`${[revision.started_by, 'onaylı planı revize etti'].filter(Boolean).join(' ')}. Yalnız aşağıdaki değişiklikleri onaylıyorsunuz; planın diğer boyları onaylı kaldı.`}
+            </Text>
+            <RevisionChanges changes={revision.changes} />
+          </Stack>
+        ) : (
+          <Text size="sm">
+            {`Planlama bu planı revize ediyor${revision?.started_by ? ` (${revision.started_by})` : ''}. Revizyon onaylanana ya da planlama vazgeçene kadar imalata verilemez.`}
+          </Text>
+        ),
+    },
     {
       title: 'Plan',
       icon: 'fas fa-info-circle',
@@ -406,10 +506,16 @@ export function PlanDetailModal({
           hidden: !row.handed_out_at,
         },
         { label: 'Veren', value: row.handed_out_by, span: 4, hidden: !row.handed_out_at },
+        {
+          label: 'Verilen',
+          value: `${readiness?.bars_given ?? 0} / ${readiness?.bars ?? 0} boy`,
+          span: 4,
+          hidden: Boolean(row.handed_out_at) || !readiness?.bars_given,
+        },
       ],
     },
     {
-      title: 'Kontrol Listesi',
+      title: revision ? 'Kontrol Listesi (revizyondan önceki plan)' : 'Kontrol Listesi',
       icon: 'fas fa-clipboard-check',
       hidden: checks.length === 0,
       content: (
@@ -422,9 +528,17 @@ export function PlanDetailModal({
             ))}
           </Stack>
           <Text size="xs" c="dimmed">
-            Bulduğunuz boyları Kontrol sütununda işaretleyin ({checkedCount}/{checks.length}). Yerinde
-            saymak için Excel&apos;e de aktarabilirsiniz (dışarıdaki borular dahil).
+            Bulduğunuz boyları Kontrol sütununda işaretleyin ({ticked.length}/{inHand.length}); yalnız
+            depodaki boylar işaretlenir. Yerinde saymak için Excel&apos;e de aktarabilirsiniz (dışarıdaki
+            borular dahil).
           </Text>
+          {stage === 'waiting' && !ready && !readiness?.request_cancelled && !revision ? (
+            <Text size="xs" c="orange.8">
+              Planın tamamı için tüm boylar depoda olmalı; depodaki boyları işaretleyip şimdi imalata
+              verebilirsiniz, kalanlar geldikçe verilir.
+              {missing ? ` Henüz depoda olmayan: ${missing}.` : ''}
+            </Text>
+          ) : null}
           <DataTable
             data={checks}
             columns={columns}
@@ -476,11 +590,11 @@ export function PlanDetailModal({
             <Button
               color="green"
               leftSection={<FaIcon icon="fas fa-dolly" />}
-              disabled={!readiness?.ready}
+              disabled={!canGive}
               loading={busy}
               onClick={() => void handOut()}
             >
-              İmalata Ver
+              {giveAll || !ticked.length ? 'İmalata Ver' : `Seçilenleri İmalata Ver (${tickedBars} boy)`}
             </Button>
           ) : null
         }
@@ -508,6 +622,8 @@ export function planState(row: PlanRow) {
   const missingStock = items.reduce((n, i) => n + (i.from_stock ?? 0) - (i.from_stock_ready ?? 0), 0);
   const fromStock = items.reduce((n, i) => n + (i.from_stock ?? 0), 0);
   const toBuy = items.reduce((n, i) => n + (i.to_buy ?? 0), 0);
-  return { waitingBought, missingStock, fromStock, toBuy, ready: Boolean(row.readiness?.ready) };
+  const given = row.readiness?.bars_given ?? 0;
+  const bars = row.readiness?.bars ?? 0;
+  return { waitingBought, missingStock, fromStock, toBuy, given, bars, ready: Boolean(row.readiness?.ready) };
 }
 

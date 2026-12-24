@@ -3,6 +3,7 @@ import { queryOptions } from '@tanstack/react-query';
 import { saveBlob } from '@/ui/files';
 import { ApiError, apiFetch, buildUrl, errorMessage } from '../client';
 import { extractResults } from '../types';
+import type { PlanRevision } from './cuttingPlans';
 import type { LinearCut, LinearPass } from './linearCutting';
 
 // Port of apis/linear_cutting/sessions.js and parts.js (cutting plans and
@@ -57,6 +58,8 @@ export interface LinearOptimizedBar {
   stock_length_mm?: number | null;
   waste_mm?: number | null;
   is_remnant?: boolean;
+  /** In a revision: why the bar can't change ("satın almada (PR-…)"). */
+  locked?: string | null;
   /** A cutting plan's bar taken from stock: the lot and where it is. */
   stock_piece?: {
     id: number;
@@ -125,6 +128,12 @@ export interface LinearCuttingSession {
     decided_by: string | null;
     decided_at: string;
   } | null;
+  /** Approved revisions so far. */
+  revision_no?: number;
+  /** The open revision (detail); undefined on a backend without revisions. */
+  revision?: PlanRevision | null;
+  /** A revision is open (list). */
+  revising?: boolean;
   [key: string]: unknown;
 }
 
@@ -184,6 +193,18 @@ export function linearSessionsQueryOptions() {
           signal,
         }),
       ),
+  });
+}
+
+/**
+ * Planı Revize Et: start opens the bars not committed yet, withdraw takes the
+ * revision back from the warehouse, cancel leaves the plan as it was. It is sent
+ * to the warehouse with confirmCuttingPlan. Returns the plan.
+ */
+export function reviseLinearSession(key: string, action: 'start' | 'withdraw' | 'cancel') {
+  return apiFetch<LinearCuttingSession>(`${sessionPath(key)}revision/`, {
+    method: 'POST',
+    body: { action },
   });
 }
 

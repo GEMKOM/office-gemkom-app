@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { standardSizesQueryOptions } from '@/api/planning/planningRequests';
 import { missingWeightText, previewWeight } from '@/api/warehouse/pieces';
-import { formatNumber, formatQuantity, round3 } from '@/lib/format';
+import { barMetresProblem, formatNumber, formatQuantity, round3 } from '@/lib/format';
 import { FaIcon } from '@/ui';
 import { startSizeMode, type ItemRow } from './logic';
 
@@ -231,6 +231,8 @@ export function RowSizeEditor({
                   m
                 </Text>
               }
+              error={Boolean(barMetresProblem(length / 1000))}
+              title={barMetresProblem(length / 1000)}
               value={length > 0 ? length / 1000 : ''}
               onChange={(value) =>
                 onChange({

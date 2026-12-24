@@ -739,6 +739,12 @@ export const NAVIGATION_STRUCTURE: NavTree = {
         icon: 'fas fa-money-check-dollar',
         children: {},
       },
+      // Sheets and bars billed by another kg / metre than ordered.
+      '/procurement/delivery-differences': {
+        label: 'Teslimat Farkları',
+        icon: 'fas fa-scale-unbalanced',
+        children: {},
+      },
       // Where each fason job's purchasing and material stand; procurement may send.
       '/procurement/fason': {
         label: 'Fason Takibi',
@@ -807,6 +813,16 @@ export const NAVIGATION_STRUCTURE: NavTree = {
       '/accounting/job-cost-by-period': {
         label: 'Dönemsel İş Maliyeti',
         icon: 'fas fa-calendar-alt',
+        children: {},
+      },
+      '/accounting/stock-value': {
+        label: 'Stok Değer Raporu',
+        icon: 'fas fa-balance-scale',
+        children: {},
+      },
+      '/accounting/stock-costs': {
+        label: 'Stok Maliyetleri',
+        icon: 'fas fa-coins',
         children: {},
       },
     },
@@ -932,6 +948,12 @@ export const NAVIGATION_STRUCTURE: NavTree = {
       '/human_resources/vacation': {
         label: 'İzin Yönetimi',
         icon: 'fas fa-calendar-check',
+        children: {},
+      },
+      // manage_hr holders only (ROUTE_EXTRA_CODENAMES): it shows wages.
+      '/human_resources/reports/wages': {
+        label: 'Ücret ve Personel Analizi',
+        icon: 'fas fa-chart-pie',
         children: {},
       },
       '/human_resources/special-days': {

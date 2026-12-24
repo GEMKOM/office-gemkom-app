@@ -1714,7 +1714,8 @@ export function DataTable<T extends RowData>(props: DataTableProps<T>) {
     setExporting(true);
     try {
       const { exportToExcel } = await import('./exportExcel');
-      await exportToExcel(exportRows, exportColumns, exportable);
+      const written = exportable.columns ? exportable.columns(visibleColumns) : exportColumns;
+      await exportToExcel(exportRows, written, exportable);
     } catch (error) {
       notify.error(error, { fallback: 'Dışa aktarma sırasında hata oluştu' });
     } finally {

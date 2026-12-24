@@ -47,9 +47,50 @@ export interface PlanNewLine {
   specs: string;
 }
 
+/** One difference between the approved plan and its revision. */
+export interface PlanRevisionChange {
+  /** buy: a line to purchase; stock: a bar taken from stock. */
+  source: 'buy' | 'stock';
+  kind: 'added' | 'removed' | 'changed';
+  item_id: number;
+  item_code: string;
+  item_name: string;
+  length_mm: number;
+  length_label: string;
+  job_no: string;
+  piece_id: number | null;
+  expected_from: string | null;
+  /** Where the stock bar is ("Hammadde · R-03"), or whose fire it is. */
+  place: string;
+  old_count: number;
+  new_count: number;
+  old_specs: string;
+  new_specs: string;
+}
+
+/**
+ * Planı Revize Et (backend linear_cutting/revision.py, 2026-12-23): an approved
+ * plan's bars not bought, received or given are open again; the rest are fixed.
+ */
+export interface PlanRevision {
+  /** draft: planning works on it; review: waits for the warehouse's approval. */
+  state: 'draft' | 'review';
+  number: number;
+  started_at: string | null;
+  started_by: string | null;
+  locked_bars: { bar_index: number; reason: string }[];
+  /** Part id -> pieces of it on fixed bars. */
+  locked_parts: Record<string, number>;
+  /** Request lines procurement can't buy until the revision is over. */
+  held_lines: number;
+  changes: PlanRevisionChange[];
+}
+
 export interface PlanSummary {
   stock: PlanStockUse[];
   lines: PlanNewLine[];
+  /** The plan's open revision: what it changes. */
+  revision?: PlanRevision | null;
   /** The stock lot choice changed since the last optimize: confirm refuses until it is run again. */
   stock_choice_changed?: boolean;
 }
@@ -74,7 +115,7 @@ export interface PlanReadinessLot {
   count: number;
   /** Parts cut from these bars at the hand-out, in mm (missing on older backends). */
   cut_mm?: number;
-  /** Remnants that come back to stock (Kesim Artıkları), one per bar, in mm. */
+  /** Fire that comes back to stock (Kesim Fireleri), one per bar, in mm. */
   remnants_mm?: number[];
 }
 
@@ -110,8 +151,11 @@ export interface PlanReadinessItem {
   /** New bars bought through the plan's planning request, and how many arrived. */
   to_buy?: number;
   to_buy_received?: number;
+  /** Held lots of the bars still to give: the warehouse can give these now. */
   lots?: PlanReadinessLot[];
   purchase?: PlanPurchaseState[];
+  /** Bars of this length already handed out (a plan may be given in parts); counted as in hand. */
+  given?: number;
   /** All bars of this length: parts cut, remnants back to stock, loss (mm). */
   cut_mm?: number;
   remnant_mm?: number;
@@ -123,15 +167,20 @@ export interface PlanReadinessItem {
 export interface PlanReadiness {
   /** False also when the plan's planning request was cancelled. */
   ready: boolean;
+  /** All bars of the plan, the ones already given included. */
   bars: number;
+  /** Bars already handed out (İmalata Ver of the bars in hand, 2026-12-21). */
+  bars_given?: number;
   items: PlanReadinessItem[];
   request_cancelled?: boolean;
   /** Shorter ends are loss, not remnants. */
   min_remnant_mm?: number;
   /** Remnants of other approved plans this plan counts on. */
   claims?: PlanRemnantClaim[];
-  /** One of them won't come or came too short: undo the confirm and optimize again. */
+  /** One of them won't come or came too short: revise the plan and optimize again. */
   claims_broken?: boolean;
+  /** The plan is being revised: nothing is given until it is over (ready is false). */
+  revising?: boolean;
 }
 
 export interface PlanRow {
@@ -155,6 +204,10 @@ export interface PlanRow {
   warehouse_review_label?: string | null;
   /** The warehouse's decisions on the plan, newest first. */
   reviews?: PlanReview[];
+  /** Approved revisions so far. */
+  revision_no?: number;
+  /** The open revision; readiness is the approved plan's until it is approved. */
+  revision?: PlanRevision | null;
 }
 
 /** Depo onayı of a confirmed plan (backend LinearCuttingSession.warehouse_review). */
@@ -169,6 +222,9 @@ export interface PlanReview {
   decided_by: string | null;
   decided_at: string;
   files: { id: number; name: string; url: string | null }[];
+  /** The revision decided on (0: the plan itself) and what it changed. */
+  revision_no?: number;
+  changes?: PlanRevisionChange[];
 }
 
 /** Planning's choice for a stock lot: offered as usual, left out, or used first. */
@@ -358,8 +414,15 @@ export function reviewCuttingPlan(
   return apiUpload<PlanRow>(`${sessionPath(key)}warehouse-review/`, form);
 }
 
-export function handOutCuttingPlan(key: string) {
-  return apiFetch<PlanRow>(`${sessionPath(key)}hand-out/`, { method: 'POST', body: {} });
+/**
+ * İmalata Ver: every bar of the plan, or (pieceIds) only the bars cut from these
+ * held lots, the rows the warehouse ticked; the rest are given when they come.
+ */
+export function handOutCuttingPlan(key: string, pieceIds?: readonly number[]) {
+  return apiFetch<PlanRow>(`${sessionPath(key)}hand-out/`, {
+    method: 'POST',
+    body: pieceIds ? { piece_ids: pieceIds } : {},
+  });
 }
 
 export interface CuttingSettings {
@@ -398,7 +461,7 @@ export function setCuttingPlanStockLots(key: string, lots: { id: number; state: 
   });
 }
 
-/** Remnants of handed-out plans for Depo → Kesim Planı Çıkışı → Kesim Artıkları. */
+/** Fire of handed-out bars for Depo → Kesim Planı Çıkışı → Kesim Fireleri. */
 export function cuttingRemnantsQueryOptions(status: RemnantFilter) {
   return queryOptions({
     queryKey: cuttingPlanKeys.remnants(status),

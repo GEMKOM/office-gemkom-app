@@ -1,6 +1,7 @@
 import { Badge, Button, Group, Modal, Stack, Text, Textarea } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { scopeParams, type ApprovalScope } from '@/api/general/approvals';
 import { useAuth } from '@/auth/AuthProvider';
 import {
   approvePurchaseRequest,
@@ -34,7 +35,7 @@ import { baseColumns, listOrdering } from '../shared/columns';
 import { DeadlineBadge } from '../shared/deadline';
 import { RequestDetailsModal } from '../shared/RequestDetailsModal';
 import { useTalepDeepLink } from '../shared/useTalepDeepLink';
-import { approvalInfo, userHasDecided } from './logic';
+import { approvalInfo, userHasDecided, userHasDecidedCurrentStage } from './logic';
 import type { EmbeddableProps } from '@/pages/approvals/embedded';
 
 // Port of procurement/purchase-requests/pending/pending.js.
@@ -56,21 +57,27 @@ const ITEM_TYPE: Record<
   expenditure: { color: 'grey', icon: 'fas fa-receipt', label: 'Gider' },
 };
 
-function useList(kind: 'pendingApproval' | 'approvedByMe', state: TableState) {
+function useList(
+  kind: 'pendingApproval' | 'approvedByMe',
+  state: TableState,
+  scope: ApprovalScope = 'mine',
+) {
   const params = {
     ordering: listOrdering(state.sortBy, state.sortDir),
     page: state.page,
     page_size: state.pageSize,
+    ...scopeParams(scope),
   };
   return useQuery(purchaseRequestListQueryOptions(kind, params));
 }
 
-export function PendingRequestsPage({ embedded = false }: EmbeddableProps = {}) {
+export function PendingRequestsPage({ embedded = false, scope = 'mine' }: EmbeddableProps = {}) {
+  const all = scope === 'all';
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const [pendingState, setPendingState] = useState(INITIAL);
   const [approvedState, setApprovedState] = useState(INITIAL);
-  const pending = useList('pendingApproval', pendingState);
+  const pending = useList('pendingApproval', pendingState, scope);
   const approved = useList('approvedByMe', approvedState);
   const deepLink = useTalepDeepLink((talep) => `Talep ${talep} bulunamadı`);
   const [rejectId, setRejectId] = useState<number | null>(null);
@@ -104,6 +111,17 @@ export function PendingRequestsPage({ embedded = false }: EmbeddableProps = {}) 
   const pendingColumns = useMemo<DataTableColumn<PurchaseRequestRow>[]>(
     () => [
       ...baseColumns({ fit: false }),
+      // Among everyone's requests the stage says who each one waits on.
+      ...(all
+        ? [
+            {
+              key: 'approval_stage_name',
+              header: 'Aşama',
+              sortable: false,
+              render: (row: PurchaseRequestRow) => row.approval_stage_name || '-',
+            },
+          ]
+        : []),
       {
         key: 'approval_due_at',
         header: 'Son Gün',
@@ -155,7 +173,7 @@ export function PendingRequestsPage({ embedded = false }: EmbeddableProps = {}) 
         },
       },
     ],
-    [],
+    [all],
   );
 
   const approvedColumns = useMemo<DataTableColumn<PurchaseRequestRow>[]>(
@@ -215,7 +233,8 @@ export function PendingRequestsPage({ embedded = false }: EmbeddableProps = {}) 
   );
 
   const footerActions = (request: PurchaseRequestDetail) =>
-    request.status === 'submitted' && !userHasDecided(request, user?.id) ? (
+    request.status === 'submitted' &&
+    !(all ? userHasDecidedCurrentStage : userHasDecided)(request, user?.id) ? (
       <>
         <Button
           color="red"
@@ -255,7 +274,7 @@ export function PendingRequestsPage({ embedded = false }: EmbeddableProps = {}) 
           setState={setPendingState}
           columns={pendingColumns}
           rowActions={pendingActions}
-          emptyMessage="Onayınızı bekleyen satın alma talebi bulunmamaktadır."
+          emptyMessage={`${all ? 'Onay' : 'Onayınızı'} bekleyen satın alma talebi bulunmamaktadır.`}
           errorPrefix="Onay bekleyen talepler yüklenirken hata oluştu"
           rowStyle={(row) => (row.item_type === 'subcontracting' ? SUBCONTRACTING_ROW : undefined)}
         />

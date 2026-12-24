@@ -67,6 +67,7 @@ import { hasPerm, isAdmin } from '@/auth/authService';
 import {
   BAR_METRES_INPUT,
   barMetres,
+  barMetresProblem,
   formatDateTime,
   formatNumber,
   metresToMm,
@@ -687,7 +688,10 @@ function pieceSize(
   lengthMm: number | string,
 ): SizeInput | string {
   if (card.kind === 'plate') return plateSizeError(plate) ?? plateSizeInput(plate);
-  return Number(lengthMm) > 0 ? { width_mm: null, length_mm: String(lengthMm) } : 'Boy (m) girin';
+  if (!(Number(lengthMm) > 0)) return 'Boy (m) girin';
+  return (
+    barMetresProblem(Number(lengthMm) / 1000) ?? { width_mm: null, length_mm: String(lengthMm) }
+  );
 }
 
 function WeightPreviewLine({
@@ -829,6 +833,7 @@ function NewPiecesModal({ onClose, kind }: { onClose: () => void; kind: PieceKin
                 <NumberInput
                   label="Boy (m)"
                   {...BAR_METRES_INPUT}
+                  error={barMetresProblem(length)}
                   value={length}
                   onChange={setLength}
                 />
@@ -1006,7 +1011,7 @@ function LotEditModal({ piece, onClose }: { piece: MaterialPiece; onClose: () =>
       const wrong = plate
         ? plateSizeError(plateSize)
         : Number(metresToMm(length)) > 0
-          ? null
+          ? barMetresProblem(length)
           : 'Boy (m) girin';
       if (wrong) return notify.warning(wrong);
       if (!changeNote.trim()) return notify.warning('Ölçü düzeltmesi için açıklama girin');
@@ -1072,6 +1077,7 @@ function LotEditModal({ piece, onClose }: { piece: MaterialPiece; onClose: () =>
           <NumberInput
             label="Boy (m)"
             {...BAR_METRES_INPUT}
+            error={barMetresProblem(length)}
             disabled={Boolean(sizeLock)}
             value={length}
             onChange={setLength}

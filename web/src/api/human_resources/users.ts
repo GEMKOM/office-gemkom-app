@@ -17,6 +17,9 @@ export interface HrUser {
   email?: string;
   personel_kodu?: string | null;
   birth_date?: string | null;
+  hire_date?: string | null;
+  /** HR (manage_hr) only; null for everyone else. */
+  leave_date?: string | null;
   tc_kimlik_no?: string | null;
   gender?: string | null;
   sigorta_yuzde_grubu?: string | null;
@@ -56,8 +59,12 @@ export function patchUser(id: number, data: Record<string, unknown>): Promise<un
   return apiFetch<unknown>(`/users/${id}/`, { method: 'PATCH', body: data });
 }
 
-export function deleteUser(id: number): Promise<void> {
-  return apiFetch<void>(`/users/${id}/`, { method: 'DELETE' });
+/** Closes the account (its history stays); `leaveDate` is when the person left. */
+export function deleteUser(id: number, leaveDate?: string): Promise<void> {
+  return apiFetch<void>(`/users/${id}/`, {
+    method: 'DELETE',
+    ...(leaveDate ? { body: { leave_date: leaveDate } } : {}),
+  });
 }
 
 /** Port of assignUserToPosition: null removes the position. */

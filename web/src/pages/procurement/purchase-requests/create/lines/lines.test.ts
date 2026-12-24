@@ -1,6 +1,8 @@
+import type { TalepLine } from '@/api/procurement/talepLines';
 import { daysBetween } from '../../../shared/dueDates';
+import { exportLineColumns, lineColumns } from './lineColumns';
 import { LINE_FILTER_DEFAULTS, lineParams, type LineFilters } from './linesFilters';
-import { daysWaiting, maxPieces, startQty } from './lineQuantities';
+import { daysWaiting, overNeedText, piecesToBuy, startQty } from './lineQuantities';
 
 const filters = (over: Partial<LineFilters>): LineFilters => ({ ...(LINE_FILTER_DEFAULTS as LineFilters), ...over });
 
@@ -62,25 +64,37 @@ describe('lineParams', () => {
 
 describe('line quantities', () => {
   const line = (remaining: string) =>
-    ({ id: 1, quantity_to_purchase: remaining, quantity_remaining_for_purchase: remaining }) as Parameters<typeof maxPieces>[0];
+    ({ id: 1, quantity_to_purchase: remaining, quantity_remaining_for_purchase: remaining }) as Parameters<typeof piecesToBuy>[0];
 
   it('counts a piece stored a little under its size, like the backend pieces_for', () => {
     // One 45 mm bar piece saved as 0.04 m when quantities had 2 decimals.
-    expect(maxPieces(line('0.040'), 0.045)).toBe(1);
-    expect(maxPieces(line('0.045'), 0.045)).toBe(1);
-    expect(maxPieces(line('0.090'), 0.045)).toBe(2);
-    expect(maxPieces(line('0.13'), 0.045)).toBe(3);
+    expect(piecesToBuy(line('0.040'), 0.045)).toBe(1);
+    expect(piecesToBuy(line('0.045'), 0.045)).toBe(1);
+    expect(piecesToBuy(line('0.090'), 0.045)).toBe(2);
+    expect(piecesToBuy(line('0.13'), 0.045)).toBe(3);
   });
 
-  it('takes only the whole pieces that fit when the rest is more than rounding', () => {
-    expect(maxPieces(line('2900.000'), 706.5)).toBe(4);
-    expect(maxPieces(line('0.030'), 0.045)).toBe(0);
-    expect(maxPieces(line('0.065'), 0.045)).toBe(1);
+  it('rounds up when the rest is more than rounding, so the need is always covered', () => {
+    expect(piecesToBuy(line('24.000'), 5)).toBe(5);
+    expect(piecesToBuy(line('24.000'), 6)).toBe(4);
+    expect(piecesToBuy(line('4.000'), 6)).toBe(1);
+    expect(piecesToBuy(line('2900.000'), 706.5)).toBe(5);
+    expect(piecesToBuy(line('0.030'), 0.045)).toBe(1);
+    expect(piecesToBuy(line('0.065'), 0.045)).toBe(2);
+    expect(piecesToBuy(line('0'), 5)).toBe(0);
+  });
+
+  it('24 m in 5 m bars goes on the talep as 25 m, and says what was needed', () => {
+    const bars = { ...line('24.000'), piece_quantity: '5', item_unit: 'metre' };
+    expect(startQty(bars)).toBe(25);
+    expect(overNeedText(bars)).toBe('ihtiyaç 24 metre');
+    expect(overNeedText({ ...bars, piece_quantity: '6' })).toBe('');
+    expect(overNeedText(line('24.000'))).toBe('');
   });
 
   it('a line starts with all that is left, whole pieces on a sized line', () => {
     expect(startQty(line('12.5'))).toBe(12.5);
-    expect(startQty({ ...line('2900.000'), piece_quantity: '706.5' })).toBe(2826);
+    expect(startQty({ ...line('2900.000'), piece_quantity: '706.5' })).toBe(3532.5);
     // A bronze bar stored as 0.04 m: its one 0.045 m piece, never more than is left.
     expect(startQty({ ...line('0.040'), piece_quantity: '0.045' })).toBe(0.04);
   });
@@ -91,5 +105,43 @@ describe('line quantities', () => {
     expect(daysWaiting({ id: 1, ready_at: '2026-11-02T23:00:00', request_created_at: '2026-10-01T09:00:00' }, now)).toBe(7);
     expect(daysWaiting({ id: 1, ready_at: null, request_created_at: '2026-11-08T09:00:00' }, now)).toBe(1);
     expect(daysWaiting({ id: 1 }, now)).toBeNull();
+  });
+});
+
+describe('exportLineColumns', () => {
+  const all = lineColumns({ onRequest: vi.fn(), onFiles: vi.fn(), assignees: null, onAssign: vi.fn() });
+  const pick = (...keys: string[]) => keys.map((key) => all.find((column) => column.key === key)!);
+  const headers = (...keys: string[]) => exportLineColumns(pick(...keys)).map((c) => c.exportHeader ?? c.header);
+
+  it("keeps the shown columns in the user's order, the code in a column of its own once", () => {
+    expect(headers('job_no', 'item_name')).toEqual(['İş No', 'Malzeme Kodu', 'Malzeme', 'Not']);
+    expect(headers('item_name', 'item_code')).toEqual(['Malzeme', 'Not', 'Malzeme Kodu']);
+  });
+
+  it('writes the bars to buy as a number, a unit and pieces', () => {
+    const row = {
+      id: 1,
+      item_name: 'IPE 140',
+      item_unit: 'metre',
+      quantity: '10',
+      quantity_to_purchase: '10',
+      quantity_remaining_for_purchase: '10',
+      piece_length_mm: '6000',
+      piece_quantity: '6',
+      piece_count: 2,
+      size_parts: { pieces: '2 adet × 6 m', total: 'toplam 12 m' },
+      linear_session: 'LC-0001',
+      is_critical: true,
+    } as unknown as TalepLine;
+    const cells = exportLineColumns(pick('item_name', 'quantity_remaining_for_purchase')).map((c) => [
+      c.header,
+      c.exportValue?.(row),
+    ]);
+    expect(Object.fromEntries(cells)).toMatchObject({
+      Not: 'Kritik, Kesim planı LC-0001',
+      Kalan: 12,
+      Birim: 'metre',
+      'Kalan (parça)': '2 boy × 6 m',
+    });
   });
 });

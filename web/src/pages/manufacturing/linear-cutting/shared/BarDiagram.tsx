@@ -145,7 +145,7 @@ export function BarLayout({ task }: { task: LinearCuttingTask }) {
         <Group justify="space-between" mb={8}>
           <Group gap={6} className={classes.title}>
             Bar #{task.bar_index ?? '—'}
-            {task.is_remnant_bar ? <StatusBadge color="yellow">Artık Bar</StatusBadge> : null}
+            {task.is_remnant_bar ? <StatusBadge color="yellow">Fire Boy</StatusBadge> : null}
             <Text span c="dimmed" fw={500} fz="sm">
               ({task.stock_length_mm != null ? barMetres(task.stock_length_mm) : '—'})
             </Text>

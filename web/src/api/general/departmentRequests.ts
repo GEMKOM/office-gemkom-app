@@ -1,5 +1,6 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, type QueryParams } from '../client';
+import { scopeParams, type ApprovalScope } from './approvals';
 import { toPaginated } from '../types';
 
 // Port of apis/planning/departmentRequests.js, the parts the
@@ -85,6 +86,9 @@ export interface DepartmentRequest {
   purchase_request_keys?: string[] | null;
   /** A workshop fason request: its job on the Fason page (/general/fason?job=). */
   fason_job_id?: number | null;
+  /** The user's own decision and when (decided_by_me only). */
+  my_decision?: 'approve' | 'reject' | null;
+  my_decided_at?: string | null;
   approvals?: ApprovalWorkflow[];
   [key: string]: unknown;
 }
@@ -178,9 +182,10 @@ const keys = {
   all: ['departmentRequests'] as const,
   list: (params: DepartmentRequestsParams) => ['departmentRequests', 'list', params] as const,
   detail: (id: number | string) => ['departmentRequests', 'detail', String(id)] as const,
-  pending: (kind?: DepartmentRequestKind) =>
-    ['departmentRequests', 'pendingApproval', kind ?? 'all'] as const,
+  pending: (kind: DepartmentRequestKind | undefined, scope: ApprovalScope) =>
+    ['departmentRequests', 'pendingApproval', kind ?? 'all', scope] as const,
   approved: (params: QueryParams) => ['departmentRequests', 'approved', params] as const,
+  decidedByMe: (params: QueryParams) => ['departmentRequests', 'decidedByMe', params] as const,
 };
 
 export const departmentRequestKeys = keys;
@@ -203,20 +208,38 @@ export function departmentRequestQueryOptions(id: number | string) {
 }
 
 /** Port of getPendingApprovalDepartmentRequests; `kind` keeps material and fason apart. */
-export function pendingDepartmentRequestsQueryOptions(kind?: DepartmentRequestKind) {
+export function pendingDepartmentRequestsQueryOptions(
+  kind?: DepartmentRequestKind,
+  scope: ApprovalScope = 'mine',
+) {
   return queryOptions({
-    queryKey: keys.pending(kind),
+    queryKey: keys.pending(kind, scope),
     queryFn: async ({ signal }) =>
       toPaginated<DepartmentRequest>(
         await apiFetch<unknown>(`${BASE}pending_approval/`, {
-          params: kind ? { kind } : undefined,
+          params: { ...(kind ? { kind } : {}), ...scopeParams(scope) },
           signal,
         }),
       ),
   });
 }
 
-/** Port of getApprovedDepartmentRequests. */
+/**
+ * Requests the user approved or rejected, whatever became of them since, latest
+ * first. (approved_requests is planning's queue: a request leaves it once planning
+ * takes it over, so approvers could never see what they had approved.)
+ */
+export function decidedDepartmentRequestsQueryOptions(params: QueryParams) {
+  return queryOptions({
+    queryKey: keys.decidedByMe(params),
+    queryFn: async ({ signal }) =>
+      toPaginated<DepartmentRequest>(
+        await apiFetch<unknown>(`${BASE}decided_by_me/`, { params, signal }),
+      ),
+  });
+}
+
+/** Port of getApprovedDepartmentRequests: approved, waiting for planning. */
 export function approvedDepartmentRequestsQueryOptions(params: QueryParams) {
   return queryOptions({
     queryKey: keys.approved(params),

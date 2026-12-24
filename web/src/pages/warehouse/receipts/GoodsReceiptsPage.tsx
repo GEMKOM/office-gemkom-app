@@ -13,6 +13,8 @@ import {
 } from '@mantine/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { deliveryDifferenceKeys } from '@/api/procurement/deliveryDifferences';
+import { purchaseOrderKeys } from '@/api/procurement/purchaseOrders';
 import { stockKeys } from '@/api/procurement/stock';
 import { countErrorMessage } from '@/api/warehouse/counts';
 import {
@@ -54,12 +56,26 @@ import {
   type FilterConfig,
 } from '@/ui';
 import {
+  amountFromBars,
+  arrivedRows,
+  barsAmount,
+  BarsAmount,
+  barsNotEntered,
   isBlankPiece,
   pieceInput,
   ReceiptPiecesEditor,
+  tooLongBar,
+  tooManyBarsText,
   startPieces,
   type PieceDraft,
 } from './ReceiptPiecesEditor';
+import {
+  differencePercent,
+  differenceText,
+  IrsaliyeAmount,
+  IrsaliyeNote,
+  needsConfirming,
+} from './IrsaliyeAmount';
 import { codedSheets, SheetCodesModal, type CodedSheet } from '../pieces/SheetCodes';
 
 const PAGE_SIZE = 20;
@@ -164,6 +180,8 @@ function OrderLinesTable({
   onPiecesChange,
   detailed,
   onDetailed,
+  irsaliye,
+  onIrsaliye,
 }: {
   lines: OrderLineState[];
   quantities: Record<number, string | number>;
@@ -173,7 +191,23 @@ function OrderLinesTable({
   /** Sheet-count plate lines switched to size + kg entry ("Farklı ölçü geldi"). */
   detailed: ReadonlySet<number>;
   onDetailed: (poLine: number) => void;
+  /** The irsaliye's kg / metres per line; null when the material came without one. */
+  irsaliye: Record<number, string | number> | null;
+  onIrsaliye: (poLine: number, value: string | number) => void;
 }) {
+  const irsaliyeRow = (line: OrderLineState, booked: number) =>
+    irsaliye && line.billed_unit && booked > 0 ? (
+      <Table.Tr>
+        <Table.Td colSpan={6}>
+          <IrsaliyeAmount
+            line={line}
+            booked={booked}
+            value={irsaliye[line.po_line] ?? ''}
+            onChange={(value) => onIrsaliye(line.po_line, value)}
+          />
+        </Table.Td>
+      </Table.Tr>
+    ) : null;
   return (
     <Table withTableBorder verticalSpacing={4}>
       <Table.Thead>
@@ -190,18 +224,26 @@ function OrderLinesTable({
         {lines.map((line) => {
           const max = num(line.receivable);
           if (bySheets(line, detailed)) {
+            const count = quantities[line.po_line] ?? line.receivable_sheets ?? 0;
             return (
-              <SheetCountRow
-                key={line.po_line}
-                line={line}
-                value={quantities[line.po_line] ?? line.receivable_sheets ?? 0}
-                onChange={(v) => onChange(line.po_line, v)}
-                onDetailed={() => onDetailed(line.po_line)}
-              />
+              <Fragment key={line.po_line}>
+                <SheetCountRow
+                  line={line}
+                  value={count}
+                  onChange={(v) => onChange(line.po_line, v)}
+                  onDetailed={() => onDetailed(line.po_line)}
+                />
+                {irsaliyeRow(line, max > 0 ? sheetsQuantity(line, num(count)) : 0)}
+              </Fragment>
             );
           }
           const value = quantities[line.po_line] ?? line.receivable;
-          const takesPieces = !!line.piece_kind && max > 0 && num(value) > 0;
+          // A bar line's amount is its bars: no second box to keep in step with them.
+          const fromBars = amountFromBars(line);
+          const takesPieces = !!line.piece_kind && max > 0 && (fromBars || num(value) > 0);
+          const rows = pieces[line.po_line] ?? startPieces(line, fromBars ? max : num(value));
+          const booked =
+            max <= 0 ? 0 : fromBars ? barsAmount(line, arrivedRows(rows)).quantity : num(value);
           return (
             <Fragment key={line.po_line}>
               <Table.Tr>
@@ -234,17 +276,21 @@ function OrderLinesTable({
                 <Table.Td>
                   {max > 0 ? (
                     <>
-                      <NumberInput
-                        size="xs"
-                        min={0}
-                        max={max}
-                        decimalScale={3}
-                        hideControls
-                        aria-label={`Bu teslimat ${line.item_code}`}
-                        error={num(value) > max ? `En fazla ${formatQuantity(max)}` : undefined}
-                        value={value}
-                        onChange={(v) => onChange(line.po_line, v)}
-                      />
+                      {fromBars ? (
+                        <BarsAmount line={line} rows={rows} />
+                      ) : (
+                        <NumberInput
+                          size="xs"
+                          min={0}
+                          max={max}
+                          decimalScale={3}
+                          hideControls
+                          aria-label={`Bu teslimat ${line.item_code}`}
+                          error={num(value) > max ? `En fazla ${formatQuantity(max)}` : undefined}
+                          value={value}
+                          onChange={(v) => onChange(line.po_line, v)}
+                        />
+                      )}
                       {line.note ? (
                         <Text size="xs" c="orange.8" mt={2}>
                           {line.note}
@@ -264,12 +310,13 @@ function OrderLinesTable({
                     <ReceiptPiecesEditor
                       line={line}
                       quantity={num(value)}
-                      rows={pieces[line.po_line] ?? startPieces(line, num(value))}
+                      rows={rows}
                       onChange={(rows) => onPiecesChange(line.po_line, rows)}
                     />
                   </Table.Td>
                 </Table.Tr>
               ) : null}
+              {irsaliyeRow(line, booked)}
             </Fragment>
           );
         })}
@@ -300,7 +347,9 @@ function SheetCountRow({
   const sheets = line.receivable_sheets ?? 0;
   const count = num(value);
   const size = line.outstanding_pieces;
-  const sizeText = size ? `${size.width_mm ? `${formatNumber(Number(size.width_mm))}×` : ''}${formatNumber(Number(size.length_mm))} mm` : '';
+  const sizeText = size
+    ? `${size.width_mm ? `${formatNumber(Number(size.width_mm))}×` : ''}${formatNumber(Number(size.length_mm))} mm`
+    : '';
   return (
     <Table.Tr>
       <Table.Td>
@@ -347,8 +396,8 @@ function SheetCountRow({
           </>
         ) : num(line.receivable) > 0 ? (
           <Text size="xs" c="orange.8">
-            Kalan {formatQuantity(line.receivable)} {line.item_unit} tam sac etmiyor; satırı Bekleyen
-            Siparişler&apos;de kapatın.
+            Kalan {formatQuantity(line.receivable)} {line.item_unit} tam sac etmiyor; satırı
+            Bekleyen Siparişler&apos;de kapatın.
           </Text>
         ) : (
           <Text size="xs" c={line.reason ? 'red.8' : 'dimmed'}>
@@ -380,6 +429,8 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
   const [pieces, setPieces] = useState<Record<number, PieceDraft[]>>({});
   // Sheet-count plate lines the warehouse switched to size + kg entry.
   const [detailed, setDetailed] = useState<ReadonlySet<number>>(new Set());
+  // Sheets and bars: the kg / metres on the irsaliye, which the supplier bills.
+  const [irsaliye, setIrsaliye] = useState<Record<number, string | number>>({});
   const [irsaliyeNo, setIrsaliyeNo] = useState('');
   const [irsaliyeDate, setIrsaliyeDate] = useState(today);
   // Material that came without an irsaliye (handed over, the irsaliye to
@@ -398,6 +449,8 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
       void queryClient.invalidateQueries({ queryKey: ['procurementItems'] });
       void queryClient.invalidateQueries({ queryKey: ['planningItems'] });
       void queryClient.invalidateQueries({ queryKey: pieceKeys.all });
+      void queryClient.invalidateQueries({ queryKey: deliveryDifferenceKeys.all });
+      void queryClient.invalidateQueries({ queryKey: purchaseOrderKeys.all });
     },
   });
 
@@ -417,18 +470,45 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
     }
     // Sheet-count plate lines: the count, and the ordered size; the kg follows.
     const sheetLines = lines.data.filter((l) => bySheets(l, detailed));
-    const sheetCount = (l: OrderLineState) => num(quantities[l.po_line] ?? l.receivable_sheets ?? 0);
+    const sheetCount = (l: OrderLineState) =>
+      num(quantities[l.po_line] ?? l.receivable_sheets ?? 0);
     const tooMany = sheetLines.find((l) => sheetCount(l) > (l.receivable_sheets ?? 0));
     if (tooMany) {
       notify.warning(`${tooMany.item_code}: en fazla ${tooMany.receivable_sheets ?? 0} adet`);
       return;
     }
+    // Bar lines: the bars say the amount. A half-filled row would drop the line unnoticed.
+    const typedBars = (l: OrderLineState) => pieces[l.po_line] ?? startPieces(l, num(l.receivable));
+    const barRows = (l: OrderLineState) => arrivedRows(typedBars(l));
+    for (const l of lines.data.filter((x) => num(x.receivable) > 0 && amountFromBars(x))) {
+      if (barsNotEntered(typedBars(l))) {
+        notify.warning(`${l.item_code}: gelen boyları girin; gelmediyse adet 0 yazın`);
+        return;
+      }
+      const rows = barRows(l);
+      const tooLong = tooLongBar('boy', rows);
+      if (tooLong) {
+        notify.warning(`${l.item_code}: ${tooLong}`);
+        return;
+      }
+      if (rows.some((row) => pieceInput('boy', row) === null)) {
+        notify.warning(`${l.item_code}: her parça satırında boy ve adet girilmeli`);
+        return;
+      }
+      const { came, tooMany } = barsAmount(l, rows);
+      if (tooMany) {
+        notify.warning(`${l.item_code}: ${tooManyBarsText(l, came)}`);
+        return;
+      }
+    }
+    const quantityOf = (l: OrderLineState) => {
+      if (bySheets(l, detailed)) return sheetsQuantity(l, sheetCount(l));
+      if (amountFromBars(l)) return barsAmount(l, barRows(l)).quantity;
+      return num(quantities[l.po_line] ?? l.receivable);
+    };
     const picked = lines.data
       .filter((l) => num(l.receivable) > 0)
-      .map((l) => ({
-        line: l,
-        qty: bySheets(l, detailed) ? sheetsQuantity(l, sheetCount(l)) : num(quantities[l.po_line] ?? l.receivable),
-      }))
+      .map((l) => ({ line: l, qty: quantityOf(l) }))
       .filter((r) => r.qty > 0);
     if (picked.length === 0) {
       notify.warning('Teslim alınan en az bir satır girin');
@@ -452,9 +532,10 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
       }
       if (!line.piece_kind) continue;
       const kind = line.piece_kind;
-      const rows = (pieces[line.po_line] ?? startPieces(line, qty))
-        .filter((row) => !isBlankPiece(row))
-        .map((row) => pieceInput(kind, row));
+      const typed = amountFromBars(line)
+        ? barRows(line)
+        : (pieces[line.po_line] ?? startPieces(line, qty)).filter((row) => !isBlankPiece(row));
+      const rows = typed.map((row) => pieceInput(kind, row));
       if (rows.length === 0) {
         notify.warning(`${line.item_code}: gelen parçaları (ölçü ve adet) girin`);
         return;
@@ -465,7 +546,42 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
         notify.warning(`${line.item_code}: her parça satırında ${what} ve adet girilmeli`);
         return;
       }
+      const tooLong = tooLongBar(kind, pieces[line.po_line] ?? []);
+      if (tooLong) {
+        notify.warning(`${line.item_code}: ${tooLong}`);
+        return;
+      }
       pieceRows[line.po_line] = complete;
+    }
+    // Sheets and bars: what the supplier bills. Far from the calculated amount it is
+    // either a typing mistake or something procurement has to look at.
+    const billed = noIrsaliye ? [] : picked.filter((r) => r.line.billed_unit);
+    const irsaliyeOf = (l: OrderLineState) => num(irsaliye[l.po_line]);
+    const missing = billed.find((r) => !(irsaliyeOf(r.line) > 0));
+    if (missing) {
+      const what = missing.line.billed_unit === 'metre' ? 'metreyi' : 'ağırlığı (kg)';
+      notify.warning(`${missing.line.item_code}: irsaliyedeki ${what} girin`);
+      return;
+    }
+    const large = billed.filter((r) => needsConfirming(r.qty, irsaliyeOf(r.line)));
+    if (large.length) {
+      const unit = (l: OrderLineState) => (l.billed_unit === 'metre' ? 'm' : 'kg');
+      const ok = await confirm({
+        title: 'İrsaliye Miktarı Farklı',
+        icon: 'fas fa-scale-unbalanced',
+        message: large
+          .map(
+            ({ line, qty }) =>
+              `${line.item_code}: hesaplanan ${formatQuantity(qty)} ${unit(line)}, irsaliye ` +
+              `${formatQuantity(irsaliyeOf(line))} ${unit(line)} ` +
+              `(${differenceText(differencePercent(qty, irsaliyeOf(line)))})`,
+          )
+          .join(' · '),
+        description: 'Doğruysa malzeme kabul edilir; faturalanacak miktarı satın alma onaylar.',
+        confirmLabel: 'Evet, Doğru',
+        cancelLabel: 'Düzelt',
+      });
+      if (!ok) return;
     }
     try {
       const receipt = await create.mutateAsync({
@@ -477,6 +593,7 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
           po_line: r.line.po_line,
           quantity: String(r.qty),
           ...(pieceRows[r.line.po_line] ? { pieces: pieceRows[r.line.po_line] } : {}),
+          ...(billed.includes(r) ? { irsaliye_quantity: String(irsaliyeOf(r.line)) } : {}),
         })),
       });
       notify.success(`${receipt.number} işlendi`);
@@ -531,6 +648,7 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
             setQuantities({});
             setPieces({});
             setDetailed(new Set());
+            setIrsaliye({});
           }}
         />
         <Group grow align="flex-start">
@@ -569,6 +687,8 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
               pieces={pieces}
               onPiecesChange={(poLine, rows) => setPieces((prev) => ({ ...prev, [poLine]: rows }))}
               detailed={detailed}
+              irsaliye={noIrsaliye ? null : irsaliye}
+              onIrsaliye={(poLine, value) => setIrsaliye((prev) => ({ ...prev, [poLine]: value }))}
               onDetailed={(poLine) => {
                 setDetailed((prev) => new Set(prev).add(poLine));
                 // The count typed so far was sheets; size + kg entry starts afresh.
@@ -661,6 +781,8 @@ function ReceiptDetail({ receipt, onClose }: { receipt: GoodsReceipt; onClose: (
       void queryClient.invalidateQueries({ queryKey: stockKeys.all });
       void queryClient.invalidateQueries({ queryKey: ['procurementItems'] });
       void queryClient.invalidateQueries({ queryKey: ['planningItems'] });
+      void queryClient.invalidateQueries({ queryKey: deliveryDifferenceKeys.all });
+      void queryClient.invalidateQueries({ queryKey: purchaseOrderKeys.all });
     },
   });
   const undo = async () => {
@@ -740,12 +862,13 @@ function ReceiptDetail({ receipt, onClose }: { receipt: GoodsReceipt; onClose: (
                       <Table.Td>{l.job_no ?? '-'}</Table.Td>
                       <Table.Td ta="right">
                         {formatQuantity(l.quantity)} {l.item_unit}
+                        <IrsaliyeNote line={l} />
                       </Table.Td>
                     </Table.Tr>
                     {l.pieces?.length ? (
                       <Table.Tr>
                         <Table.Td colSpan={4}>
-                          <Text size="xs" c="dimmed">
+                          <Text size="xs" c="dimmed" style={{ whiteSpace: 'normal' }}>
                             {'Parçalar: '}
                             {receiptPiecesText(l.pieces)}
                             {l.pieces_kg !== null

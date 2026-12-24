@@ -1,6 +1,6 @@
 import { ActionIcon, Button, Group, Loader, Modal, Tooltip, UnstyledButton } from '@mantine/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   myDiscussionsQueryOptions,
   myDiscussionSummaryQueryOptions,
@@ -10,7 +10,9 @@ import {
   type MyDiscussionTab,
   type MyTopic,
 } from '@/api/general/myDiscussions';
+import { topicQueryOptions } from '@/api/projects/topics';
 import { formatDateTime, formatTime } from '@/lib/format';
+import { topicSourceLink, topicSourceText } from '@/pages/shared/topic-discussion/topicSource';
 import { useAppNavigate } from '@/shell/AppLink';
 import {
   FaIcon,
@@ -19,6 +21,7 @@ import {
   ModalFooter,
   ModalHeader,
   modalClassNames,
+  notify,
   PageHeader,
   Panel,
   richTextToPlain,
@@ -54,6 +57,8 @@ const URL_DEFAULTS = {
   to: '',
   ordering: 'activity',
   page: '1',
+  /** A notification's link: ?topic=<id> goes on to the topic's record, or opens it here. */
+  topic: '',
 };
 
 type FilterKeys = 'search' | 'topic_type' | 'replied' | 'from' | 'to';
@@ -327,8 +332,37 @@ export function DiscussionsPage() {
     changed.current = false;
     setThread(next);
   };
+  // ---- ?topic=<id>: comment notifications of topics without a job order ----
+  // land here (the page is open to everyone) and go on to the page of the
+  // topic's record the user may open: the department task or the offer of a
+  // consultation, the planning request of a question… With none, the topic
+  // opens here.
+  const landingId = positiveInt(values.topic, 0) || null;
+  const landing = useQuery({ ...topicQueryOptions(landingId ?? 0), enabled: landingId !== null });
+  useEffect(() => {
+    if (landingId === null) return;
+    if (landing.isError) {
+      notify.error('Tartışma bulunamadı');
+      apply({ topic: '' });
+      return;
+    }
+    const target = landing.data ? topicSourceLink(landing.data.source) : null;
+    if (target) navigate(target, { replace: true });
+  }, [landingId, landing.data, landing.isError, navigate, apply]);
+  const landingThread: OpenThread | null =
+    landingId !== null && landing.data && !topicSourceLink(landing.data.source)
+      ? {
+          topicId: landing.data.id,
+          commentId: null,
+          title: landing.data.title ?? '',
+          source: landing.data.source ?? null,
+        }
+      : null;
+  const shown = thread ?? landingThread;
+
   const closeThread = () => {
     setThread(null);
+    if (values.topic) apply({ topic: '' });
     if (changed.current) {
       changed.current = false;
       void list.refetch();
@@ -473,13 +507,13 @@ export function DiscussionsPage() {
                         <FaIcon icon="fas fa-comments" />
                       </ActionIcon>
                     </Tooltip>
-                    {row.source?.link ? (
+                    {topicSourceLink(row.source) ? (
                       <Tooltip label="Kaynağa git" withArrow>
                         <ActionIcon
                           variant="subtle"
                           color="gray"
                           aria-label="Kaynağa git"
-                          onClick={() => navigate(row.source!.link!)}
+                          onClick={() => navigate(topicSourceLink(row.source)!)}
                         >
                           <FaIcon icon="fas fa-arrow-up-right-from-square" />
                         </ActionIcon>
@@ -632,27 +666,23 @@ export function DiscussionsPage() {
       </Panel>
 
       <Modal
-        opened={Boolean(thread)}
+        opened={Boolean(shown)}
         onClose={closeThread}
         size="xl"
         withCloseButton={false}
         classNames={modalClassNames}
       >
-        {thread ? (
+        {shown ? (
           <>
             <ModalHeader
-              title={thread.title || 'Tartışma'}
-              subtitle={
-                thread.source?.label
-                  ? [thread.source.label, thread.source.detail].filter(Boolean).join(' ')
-                  : undefined
-              }
+              title={shown.title || 'Tartışma'}
+              subtitle={topicSourceText(shown.source) || undefined}
               icon="fas fa-comments"
             />
             <ModalBody>
               <TopicDiscussion
-                topicId={thread.topicId}
-                highlightCommentId={thread.commentId}
+                topicId={shown.topicId}
+                highlightCommentId={shown.commentId}
                 onChanged={() => {
                   changed.current = true;
                 }}
@@ -666,10 +696,10 @@ export function DiscussionsPage() {
               >
                 Kapat
               </Button>
-              {thread.source?.link ? (
+              {topicSourceLink(shown.source) ? (
                 <Button
                   leftSection={<FaIcon icon="fas fa-arrow-up-right-from-square" />}
-                  onClick={() => navigate(thread.source!.link!)}
+                  onClick={() => navigate(topicSourceLink(shown.source)!)}
                 >
                   Kaynağa git
                 </Button>

@@ -555,11 +555,30 @@ export const appRoutes: RouteObject[] = [
     }),
   },
   {
+    path: '/human_resources/reports/wages',
+    lazy: async () => ({
+      Component: (await import('@/pages/human_resources/reports/wages/WageReportPage'))
+        .WageReportPage,
+    }),
+  },
+  {
     path: '/accounting/subcontracting-statements',
     lazy: async () => ({
       Component: (
         await import('@/pages/accounting/subcontracting-statements/SubcontractingStatementsPage')
       ).SubcontractingStatementsPage,
+    }),
+  },
+  {
+    path: '/accounting/stock-value',
+    lazy: async () => ({
+      Component: (await import('@/pages/accounting/stock-value/StockValuePage')).StockValuePage,
+    }),
+  },
+  {
+    path: '/accounting/stock-costs',
+    lazy: async () => ({
+      Component: (await import('@/pages/accounting/stock-costs/StockCostsPage')).StockCostsPage,
     }),
   },
   {
@@ -1143,6 +1162,13 @@ export const appRoutes: RouteObject[] = [
     lazy: async () => ({
       Component: (await import('@/pages/procurement/payment-lists/PaymentListsPage'))
         .PaymentListsPage,
+    }),
+  },
+  {
+    path: '/procurement/delivery-differences',
+    lazy: async () => ({
+      Component: (await import('@/pages/procurement/delivery-differences/DeliveryDifferencesPage'))
+        .DeliveryDifferencesPage,
     }),
   },
   {

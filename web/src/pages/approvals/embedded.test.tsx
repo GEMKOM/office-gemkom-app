@@ -1,5 +1,5 @@
 import { authedFetch } from '@/auth/authService';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { renderWithProviders } from '@/test/render';
 import { ReleaseApprovalsPage } from '@/pages/design/release-approvals/ReleaseApprovalsPage';
@@ -53,4 +53,28 @@ it.each(PAGES)('%s: its band only on its own page', async (_name, Page, table) =
   renderWithProviders(<Page embedded />);
   expect(await screen.findAllByText(table)).not.toHaveLength(0);
   expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+});
+
+// The list each page reads, asked for everything when Onaylar shows a superuser all of it.
+const LISTS: [string, ComponentType<EmbeddableProps>, string][] = [
+  ['Satın alma', PendingRequestsPage, '/procurement/purchase-requests/pending_approval/'],
+  ['İzin', VacationPendingPage, '/vacation-requests/requests/pending_approval/'],
+  ['Mesai', OvertimePendingPage, '/overtime/requests/pending_approval/'],
+  ['Departman', PendingDepartmentRequestsPage, '/planning/department-requests/pending_approval/'],
+  ['Vinç', CraneRequestsPendingPage, '/cranes/requests/pending_approval/'],
+];
+
+it.each(LISTS)('%s: asks for every waiting request only in the "all" scope', async (_name, Page, path) => {
+  const scopes = () =>
+    fetchMock.mock.calls
+      .map(([url]) => new URL(String(url)))
+      .filter((url) => url.pathname === path)
+      .map((url) => url.searchParams.get('scope'));
+  const { unmount } = renderWithProviders(<Page embedded />);
+  await waitFor(() => expect(scopes()).toEqual([null]));
+  unmount();
+
+  fetchMock.mockClear();
+  renderWithProviders(<Page embedded scope="all" />);
+  await waitFor(() => expect(scopes()).toEqual(['all']));
 });

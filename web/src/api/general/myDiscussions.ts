@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { apiFetch } from '../client';
+import type { TopicSource } from '../projects/topics';
 import { toPaginated, type Paginated } from '../types';
 
 /**
@@ -8,12 +9,7 @@ import { toPaginated, type Paginated } from '../types';
  */
 
 /** Where a topic lives: a job order, a task, an offer, an İSG issue, a release review. */
-export interface DiscussionSource {
-  kind?: string;
-  label?: string;
-  detail?: string | null;
-  link?: string | null;
-}
+export type DiscussionSource = TopicSource;
 
 export interface MyTopic {
   id: number;

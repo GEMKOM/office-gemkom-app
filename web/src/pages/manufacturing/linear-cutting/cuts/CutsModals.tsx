@@ -19,7 +19,7 @@ import {
   type LinearCuttingSession,
   type LinearStockBar,
 } from '@/api/manufacturing/linearCuttingSessions';
-import { BAR_METRES_INPUT, barMetres, metresToMm } from '@/lib/format';
+import { BAR_METRES_INPUT, barMetres, barMetresProblem, metresToMm } from '@/lib/format';
 import {
   FaIcon,
   FormModal,
@@ -35,7 +35,10 @@ import { castNumber } from './partRows';
 const createSchema = z.object({
   title: z.string().refine((v) => v.trim() !== '', 'Başlık zorunludur.'),
   // The stock bar's length in metres (bars read in metres, never mm); sent in mm.
-  stock_m: z.union([z.string(), z.number()]),
+  stock_m: z.union([z.string(), z.number()]).superRefine((v, ctx) => {
+    const problem = barMetresProblem(v);
+    if (problem) ctx.addIssue({ code: 'custom', message: problem });
+  }),
   kerf_mm: z.string(),
   notes: z.string(),
 });

@@ -38,6 +38,8 @@ import {
 } from '@/api/manufacturing/cuttingPlans';
 import type { LinearCuttingSession } from '@/api/manufacturing/linearCuttingSessions';
 import { formatDateTime } from '@/lib/format';
+import { RevisionChanges } from '../shared/RevisionChanges';
+import { RevisionStatus, StartRevisionButton } from './PlanRevisionControls';
 import {
   confirm,
   errorMessage,
@@ -115,7 +117,7 @@ function StockTable({ stock }: { stock: PlanSummary['stock'] }) {
 }
 
 /** The remnants of other plans this plan counts on, and what to do when one won't come. */
-function ClaimsNote({ readiness }: { readiness: PlanReadiness }) {
+function ClaimsNote({ readiness, revise }: { readiness: PlanReadiness; revise: boolean }) {
   const claims = readiness.claims ?? [];
   if (!claims.length) return null;
   const broken = claims.filter((c) => c.status === 'broken');
@@ -124,20 +126,21 @@ function ClaimsNote({ readiness }: { readiness: PlanReadiness }) {
       color={broken.length ? 'red' : 'blue'}
       icon={<FaIcon icon={broken.length ? 'fas fa-exclamation-triangle' : 'fas fa-recycle'} />}
     >
-      <Text size="sm" fw={500}>Başka planların artıkları</Text>
+      <Text size="sm" fw={500}>Başka planların fireleri</Text>
       {claims.map((c) => (
         <Text key={`${c.source_session}-${c.bar_index}`} size="sm">
           {`${c.source_session} · ${c.item_code} · ${c.length_label}: `}
           {c.status === 'held'
-            ? 'teslim alındı, bu plana ayrıldı'
+            ? 'geldi, bu plana ayrıldı'
             : c.status === 'waiting'
-              ? 'o plan kesilip artığı teslim alınınca bu plana ayrılır'
+              ? 'o plan imalata verilince firesi bu plana ayrılır'
               : c.reason}
         </Text>
       ))}
       {broken.length ? (
         <Text size="sm" mt={4}>
-          Bu artık(lar) gelmeyecek: <b>Onayı Geri Al</b>&apos;a basıp planı yeniden optimize edin.
+          Bu fire(ler) gelmeyecek: {revise ? <b>Planı Revize Et</b> : <b>Onayı Geri Al</b>}
+          {revise ? "'e" : "'a"} basıp planı yeniden optimize edin.
         </Text>
       ) : null}
     </Alert>
@@ -187,11 +190,14 @@ function LinesTable({ lines }: { lines: PlanSummary['lines'] }) {
 /** Confirm with an editable preview: what the plan holds from stock and buys. */
 export function PlanConfirmModal({
   sessionKey,
+  revising = false,
   opened,
   onClose,
   onDone,
 }: {
   sessionKey: string | null;
+  /** The plan is being revised: what goes to the warehouse is its changes. */
+  revising?: boolean;
   opened: boolean;
   onClose: () => void;
   onDone: (result: PlanConfirmResult) => void;
@@ -220,7 +226,9 @@ export function PlanConfirmModal({
         priority,
       });
       notify.success(
-        res.planning_request_number
+        res.revision
+          ? 'Revizyon depo onayına gönderildi.'
+          : res.planning_request_number
           ? `Plan onaylandı; planlama talebi ${res.planning_request_number} satın almaya hazır.`
           : res.request_after_review
             ? 'Plan onaylandı; stoktaki boylar ayrıldı. Planlama talebi depo onaylayınca açılır.'
@@ -234,6 +242,8 @@ export function PlanConfirmModal({
     }
   };
 
+  const revision = preview?.revision ?? null;
+  const unchanged = Boolean(revision && !revision.changes.length);
   const buys = Boolean(preview?.lines.length);
   const stale = Boolean(preview?.stock_choice_changed);
   return (
@@ -245,8 +255,12 @@ export function PlanConfirmModal({
       classNames={modalClassNames}
     >
       <ModalHeader
-        title="Kesim Planını Onayla"
-        subtitle="Stoktaki boylar plana ayrılır. Depo onaylayınca planlama talebi açılır; eksik boylar satın almaya geçer."
+        title={revising ? 'Revizyonu Depoya Gönder' : 'Kesim Planını Onayla'}
+        subtitle={
+          revising
+            ? 'Depo yalnız değişen boyları onaylar. Onaylanınca aynı planlama talebinin açık kalemleri güncellenir.'
+            : 'Stoktaki boylar plana ayrılır. Depo onaylayınca planlama talebi açılır; eksik boylar satın almaya geçer.'
+        }
         icon="fas fa-check-circle"
       />
       <ModalBody>
@@ -266,13 +280,21 @@ export function PlanConfirmModal({
                 <b>Optimize Et</b>&apos;e basın.
               </Alert>
             ) : null}
-            <ModalSection title="Stoktan Kullanılacak Boylar" icon="fas fa-warehouse">
-              <StockTable stock={preview.stock} />
-            </ModalSection>
-            <ModalSection title="Satın Alınacak Yeni Boylar" icon="fas fa-shopping-cart">
-              <LinesTable lines={preview.lines} />
-            </ModalSection>
-            {buys ? (
+            {revision ? (
+              <ModalSection title="Değişen Boylar" icon="fas fa-exchange-alt">
+                <RevisionChanges changes={revision.changes} />
+              </ModalSection>
+            ) : (
+              <>
+                <ModalSection title="Stoktan Kullanılacak Boylar" icon="fas fa-warehouse">
+                  <StockTable stock={preview.stock} />
+                </ModalSection>
+                <ModalSection title="Satın Alınacak Yeni Boylar" icon="fas fa-shopping-cart">
+                  <LinesTable lines={preview.lines} />
+                </ModalSection>
+              </>
+            )}
+            {buys && !revision ? (
               <ModalSection
                 title="Planlama Talebi"
                 icon="fas fa-file-alt"
@@ -305,11 +327,11 @@ export function PlanConfirmModal({
         <Button
           color="green"
           leftSection={<FaIcon icon="fas fa-check" />}
-          disabled={!preview || stale}
+          disabled={!preview || stale || unchanged}
           loading={busy}
           onClick={() => void submit()}
         >
-          Onayla
+          {revising ? 'Depoya Gönder' : 'Onayla'}
         </Button>
       </ModalFooter>
     </Modal>
@@ -357,7 +379,7 @@ function RemnantsTable({ remnants }: { remnants: PlanRemnant[] }) {
         <Table.Tr>
           <Table.Th>Boy</Table.Th>
           <Table.Th>Malzeme</Table.Th>
-          <Table.Th ta="right">Beklenen Artık</Table.Th>
+          <Table.Th ta="right">Beklenen Fire</Table.Th>
           <Table.Th ta="right">Teslim Alınan</Table.Th>
           <Table.Th>Durum</Table.Th>
           <Table.Th>Not</Table.Th>
@@ -414,9 +436,12 @@ export function WarehouseRejected({
 export function PlanStatus({
   session,
   onChanged,
+  onRevised,
 }: {
   session: LinearCuttingSession;
   onChanged: () => void | Promise<void>;
+  /** A revision started, was withdrawn or cancelled: the plan as it is now. */
+  onRevised: (session: LinearCuttingSession) => void | Promise<void>;
 }) {
   const queryClient = useQueryClient();
   const readiness = useQuery({
@@ -432,6 +457,9 @@ export function PlanStatus({
   const cancelled = row
     ? Boolean(row.request_cancelled)
     : session.planning_request_status === 'cancelled';
+  // A plan the warehouse approved can be changed in part (undefined: an older backend).
+  const canRevise =
+    session.revision !== undefined && !cancelled && session.warehouse_review !== 'pending';
 
   const undo = async () => {
     const ok = await confirm({
@@ -454,14 +482,19 @@ export function PlanStatus({
     }
   };
 
+  if (session.revision) {
+    return (
+      <RevisionStatus session={session} revision={session.revision} onRevised={onRevised} />
+    );
+  }
   if (handedOutAt) {
     const remnants = row?.remnants ?? [];
     return (
       <Stack gap="xs" mt="sm">
         <Alert color="green" icon={<FaIcon icon="fas fa-check-double" />}>
           İmalata çıkışı yapıldı ({formatDateTime(handedOutAt)}). Kesilen boylar işlere işlendi.
-          Kullanılabilir artıklar ({session.min_remnant_mm ?? '-'} mm ve üzeri) depo teslim
-          aldığında Hammadde&apos;ye girer; gelmeyen artık fire sayılır.
+          Kullanılabilir fireler ({session.min_remnant_mm ?? '-'} mm ve üzeri) depo teslim
+          aldığında Hammadde&apos;ye girer; gelmeyen fire kayıp sayılır.
         </Alert>
         {readiness.isPending ? (
           <Loader size="xs" />
@@ -469,7 +502,7 @@ export function PlanStatus({
           <RemnantsTable remnants={remnants} />
         ) : (
           <Text size="xs" c="dimmed">
-            Bu planda kullanılabilir artık kalmadı.
+            Bu planda kullanılabilir fire kalmadı.
           </Text>
         )}
       </Stack>
@@ -500,7 +533,7 @@ export function PlanStatus({
               tt="none"
               leftSection={<FaIcon icon="fas fa-check-circle" />}
             >
-              Onaylandı
+              {session.revision_no ? `Onaylandı · Revizyon ${session.revision_no}` : 'Onaylandı'}
             </Badge>
           )}
           {requestNumber ? (
@@ -531,16 +564,19 @@ export function PlanStatus({
             )
           ) : null}
         </Group>
-        <Button
-          size="xs"
-          variant="default"
-          color="red"
-          leftSection={<FaIcon icon="fas fa-undo" />}
-          loading={busy}
-          onClick={() => void undo()}
-        >
-          Onayı Geri Al
-        </Button>
+        <Group gap="xs">
+          {canRevise ? <StartRevisionButton sessionKey={session.key} onRevised={onRevised} /> : null}
+          <Button
+            size="xs"
+            variant="default"
+            color="red"
+            leftSection={<FaIcon icon="fas fa-undo" />}
+            loading={busy}
+            onClick={() => void undo()}
+          >
+            Onayı Geri Al
+          </Button>
+        </Group>
       </Group>
       {cancelled ? (
         <Alert color="orange" icon={<FaIcon icon="fas fa-exclamation-triangle" />}>
@@ -553,7 +589,7 @@ export function PlanStatus({
         <Loader size="xs" />
       ) : row?.readiness ? (
         <>
-          <ClaimsNote readiness={row.readiness} />
+          <ClaimsNote readiness={row.readiness} revise={canRevise} />
           <ReadinessTable readiness={row.readiness} />
         </>
       ) : null}
@@ -582,7 +618,7 @@ export function MinRemnantSetting() {
     setBusy(true);
     try {
       await patchCuttingSettings(Number(value));
-      notify.success('En kısa artık boy kaydedildi.');
+      notify.success('En kısa fire boyu kaydedildi.');
       await queryClient.invalidateQueries({ queryKey: cuttingPlanKeys.settings() });
       setDraft(null);
     } catch (e) {
@@ -594,8 +630,8 @@ export function MinRemnantSetting() {
   return (
     <Group gap="xs" align="flex-end">
       <NumberInput
-        label="En kısa artık boy (mm)"
-        description="Bundan kısa kalan parça fire sayılır"
+        label="En kısa fire boyu (mm)"
+        description="Bundan kısa kalan parça kayıp sayılır"
         w={220}
         min={0}
         max={20000}

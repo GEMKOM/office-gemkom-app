@@ -296,6 +296,15 @@ export const REPORT_CATALOG: ReportEntry[] = [
     departments: ['hr'],
     keywords: ['yoklama', 'devam'],
   },
+  {
+    route: '/human_resources/reports/wages',
+    title: 'Ücret ve Personel Analizi',
+    question: 'Kim ne kadar net ücret alıyor, son zamlar ne oldu, kadro nasıl değişiyor?',
+    topic: 'personel',
+    icon: 'fas fa-chart-pie',
+    departments: ['hr'],
+    keywords: ['maaş', 'zam', 'kıdem', 'yaş', 'işten ayrılan'],
+  },
 
   // ---- Satın alma ----
   {

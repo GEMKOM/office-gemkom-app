@@ -4,6 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useLocation } from 'react-router';
 import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
+import { todayIso } from './userForm';
 import { UsersPage } from './UsersPage';
 
 vi.mock('@/auth/authService', () => ({
@@ -322,8 +323,38 @@ it('deletes an employee only after the confirm', async () => {
   const confirmDialog = screen.getByRole('dialog', { name: 'Çalışan Silme Onayı' });
   fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Sil' }));
   await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Çalışan silindi'));
-  expect(callTo('DELETE', '/users/7/')).toBeDefined();
+  // The leaving date starts at today.
+  expect(callTo('DELETE', '/users/7/')!.body).toEqual({ leave_date: todayIso() });
   await waitFor(() => expect(listCalls().length).toBeGreaterThan(1));
+});
+
+it('closes an account without a leaving date when it is emptied', async () => {
+  renderPage();
+  await screen.findByText('aliveli');
+  fireEvent.click(screen.getAllByRole('button', { name: 'Sil' })[0]!);
+  fireEvent.change(await screen.findByLabelText('İşten Ayrılış Tarihi'), { target: { value: '' } });
+  const confirmDialog = screen.getByRole('dialog', { name: 'Çalışan Silme Onayı' });
+  fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Sil' }));
+  await waitFor(() => expect(callTo('DELETE', '/users/7/')).toBeDefined());
+  expect(callTo('DELETE', '/users/7/')!.body).toBeUndefined();
+});
+
+it('asks for the leaving date when Aktif is unticked, and sends the hire date only when changed', async () => {
+  renderPage();
+  await screen.findByText('aliveli');
+  fireEvent.click(screen.getAllByRole('button', { name: 'Düzenle' })[0]!);
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).queryByLabelText('İşten Ayrılış Tarihi')).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByLabelText('Aktif'));
+  expect(within(dialog).getByLabelText('İşten Ayrılış Tarihi')).toHaveValue(todayIso());
+  fireEvent.change(within(dialog).getByLabelText('İşten Ayrılış Tarihi'), {
+    target: { value: '2026-12-18' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(callTo('PATCH', '/users/7/')).toBeDefined());
+  const body = callTo('PATCH', '/users/7/')!.body as Record<string, unknown>;
+  expect(body).toMatchObject({ is_active: false, leave_date: '2026-12-18' });
+  expect(body).not.toHaveProperty('hire_date');
 });
 
 it('PDKS Özeti: adds an HR record for a day without one', async () => {

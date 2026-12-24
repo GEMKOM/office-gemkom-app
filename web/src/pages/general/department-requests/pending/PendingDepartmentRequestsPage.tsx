@@ -2,7 +2,7 @@ import { Grid, Text } from '@mantine/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import {
-  approvedDepartmentRequestsQueryOptions,
+  decidedDepartmentRequestsQueryOptions,
   departmentRequestQueryOptions,
   pendingDepartmentRequestsQueryOptions,
   useApproveDepartmentRequest,
@@ -21,7 +21,7 @@ import {
   type RowAction,
 } from '@/ui';
 import { itemsCount, priorityLabel } from '../shared';
-import { approvedColumns, pendingColumns } from './columns';
+import { decidedColumns, pendingColumns } from './columns';
 import { PendingRequestDetailModal } from './PendingRequestDetailModal';
 import { RejectDepartmentRequestModal } from './RejectDepartmentRequestModal';
 import type { EmbeddableProps } from '@/pages/approvals/embedded';
@@ -59,25 +59,27 @@ const WORDS: Record<
 /** Port of general/department-requests/pending (pending.js + modals.js). */
 export function PendingDepartmentRequestsPage({
   embedded = false,
+  scope = 'mine',
   kind = 'material',
 }: EmbeddableProps & { kind?: DepartmentRequestKind } = {}) {
   const words = WORDS[kind];
   const { values, apply } = useUrlFilters(URL_DEFAULTS);
 
-  const pending = useQuery(pendingDepartmentRequestsQueryOptions(kind));
+  const pending = useQuery(pendingDepartmentRequestsQueryOptions(kind, scope));
   const pendingRows = pending.data?.results ?? EMPTY_ROWS;
 
   const approvedPage = positiveInt(values.approved_page, 1);
   const approvedPageSize = positiveInt(values.approved_page_size, PAGE_SIZE);
-  const approved = useQuery({
-    ...approvedDepartmentRequestsQueryOptions({
+  // What the user decided on; the page's URL keys keep their old names (approved_page).
+  const decided = useQuery({
+    ...decidedDepartmentRequestsQueryOptions({
       page: approvedPage,
       page_size: approvedPageSize,
       kind,
     }),
     placeholderData: keepPreviousData,
   });
-  const approvedRows = approved.data?.results ?? EMPTY_ROWS;
+  const decidedRows = decided.data?.results ?? EMPTY_ROWS;
 
   // ---- details ----
   const detailId = values.request;
@@ -176,7 +178,7 @@ export function PendingDepartmentRequestsPage({
     },
   ];
 
-  const approvedActions = (row: DepartmentRequest): RowAction<DepartmentRequest>[] => [
+  const decidedActions = (row: DepartmentRequest): RowAction<DepartmentRequest>[] => [
     {
       key: 'view',
       label: 'Detayları Görüntüle',
@@ -204,9 +206,9 @@ export function PendingDepartmentRequestsPage({
               value: figure(pending.isPending, pending.data?.count ?? 0),
             },
             {
-              id: 'approved-requests-count',
-              label: 'Onayladığım',
-              value: figure(approved.isPending, approved.data?.count ?? 0),
+              id: 'decided-requests-count',
+              label: 'Karar Verdiğim',
+              value: figure(decided.isPending, decided.data?.count ?? 0),
             },
           ]}
         />
@@ -229,24 +231,24 @@ export function PendingDepartmentRequestsPage({
       <div style={{ height: 'var(--mantine-spacing-lg)' }} />
 
       <DataTable
-        columnsKey={`${kind === 'fason' ? 'fason' : 'department'}-requests-approved`}
-        title={`Onaylanan ${words.title}`}
-        icon="fas fa-check-circle"
-        data={approvedRows}
-        columns={approvedColumns}
+        columnsKey={`${kind === 'fason' ? 'fason' : 'department'}-requests-decided`}
+        title={`Karar Verdiğim ${words.title}`}
+        icon="fas fa-gavel"
+        data={decidedRows}
+        columns={decidedColumns}
         getRowId={(row) => String(row.id)}
-        loading={approved.isFetching}
+        loading={decided.isFetching}
         pagination={{
           page: approvedPage,
           pageSize: approvedPageSize,
-          total: approved.data?.count ?? 0,
+          total: decided.data?.count ?? 0,
           onPageChange: (next) => apply({ approved_page: String(next) }),
           onPageSizeChange: (size) =>
             apply({ approved_page_size: String(size), approved_page: '1' }),
         }}
-        rowActions={approvedActions}
-        emptyMessage={`Onaylanan ${words.lower} bulunamadı.`}
-        onRefresh={() => void approved.refetch()}
+        rowActions={decidedActions}
+        emptyMessage={`Henüz karar verdiğiniz ${words.lower} yok.`}
+        onRefresh={() => void decided.refetch()}
       />
 
       {detailId ? (

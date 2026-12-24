@@ -34,7 +34,7 @@ import {
   type LinearCuttingSession,
   type LinearOptimizationResult,
 } from '@/api/manufacturing/linearCuttingSessions';
-import { BAR_METRES_INPUT, metresToMm, mmToMetres } from '@/lib/format';
+import { BAR_METRES_INPUT, barMetresProblem, metresToMm, mmToMetres } from '@/lib/format';
 import { confirm, FaIcon, notify, PageHeader, Panel } from '@/ui';
 import { ConfirmResultModal, CreatePlanModal, StockBarsModal } from './CutsModals';
 import {
@@ -84,11 +84,15 @@ function sessionLabel(s: LinearCuttingSession) {
     ? s.handed_out_at
       ? 'Çıkış yapıldı'
       : s.confirmed_at
-        ? s.planning_request_status === 'cancelled'
-          ? 'Talep iptal'
-          : s.warehouse_review === 'pending'
-            ? 'Depo onayında'
-            : 'Onaylı'
+        ? s.revising
+          ? s.warehouse_review === 'pending'
+            ? 'Revizyon depo onayında'
+            : 'Revize ediliyor'
+          : s.planning_request_status === 'cancelled'
+            ? 'Talep iptal'
+            : s.warehouse_review === 'pending'
+              ? 'Depo onayında'
+              : 'Onaylı'
         : s.warehouse_review === 'rejected'
           ? 'Depo reddetti'
           : 'Taslak'
@@ -207,6 +211,17 @@ export function LinearCuttingCutsPage() {
     if (!sessionKey) return;
     await queryClient.refetchQueries({ queryKey: lcSessionKeys.detail(sessionKey) });
     void queryClient.invalidateQueries({ queryKey: lcSessionKeys.list() });
+  };
+
+  // A revision started, was withdrawn or cancelled: the server's plan and parts replace
+  // whatever was being typed here.
+  const onRevised = async (next: LinearCuttingSession) => {
+    setDrafts([]);
+    setEditing(null);
+    queryClient.setQueryData(lcSessionKeys.detail(next.key), next);
+    void queryClient.invalidateQueries({ queryKey: lcSessionKeys.list() });
+    void queryClient.invalidateQueries({ queryKey: cuttingPlanKeys.all });
+    await queryClient.invalidateQueries({ queryKey: lcSessionKeys.parts(next.key) });
   };
 
   // ---- plan actions ----
@@ -426,8 +441,10 @@ export function LinearCuttingCutsPage() {
   };
 
   // ---- render ----
+  // A revision being edited opens the plan again; its fixed bars stay as they are.
+  const revising = session?.revision?.state === 'draft';
   const confirmed = planFlow
-    ? Boolean(session?.confirmed_at)
+    ? Boolean(session?.confirmed_at) && !revising
     : Boolean(session?.tasks_created || session?.planning_request_created);
   const stockBars = Array.isArray(session?.stock_bars) ? session.stock_bars : [];
   const declaredBars = stockBars.reduce((acc, bar) => acc + (Number(bar?.quantity ?? 0) || 0), 0);
@@ -505,12 +522,18 @@ export function LinearCuttingCutsPage() {
               loading={busy === 'confirm'}
               onClick={() => void confirmPlan()}
             >
-              {planFlow ? 'Planı Onayla' : <>Onayla &amp; Görevler</>}
+              {revising ? (
+                'Revizyonu Gönder'
+              ) : planFlow ? (
+                'Planı Onayla'
+              ) : (
+                <>Onayla &amp; Görevler</>
+              )}
             </Button>
           </Grid.Col>
         </Grid>
         {planFlow && session?.confirmed_at ? (
-          <PlanStatus session={session} onChanged={reloadSession} />
+          <PlanStatus session={session} onChanged={reloadSession} onRevised={onRevised} />
         ) : planFlow && session?.warehouse_review === 'rejected' && session.last_review ? (
           <WarehouseRejected review={session.last_review} />
         ) : confirmed ? (
@@ -595,6 +618,7 @@ export function LinearCuttingCutsPage() {
                 <NumberInput
                   label="Stok Boyu (m)"
                   {...BAR_METRES_INPUT}
+                  error={barMetresProblem(details.stock)}
                   value={details.stock}
                   onChange={(value) => setDetails({ ...details, stock: value })}
                 />
@@ -657,6 +681,7 @@ export function LinearCuttingCutsPage() {
                   sessionStockMm={session.stock_length_mm}
                   kerfMm={Number(session.kerf_mm ?? 0) || 0}
                   exactBuys={exactBuys}
+                  fixedPieces={revising ? session.revision?.locked_parts : undefined}
                   onChange={changeRow}
                   onEdit={(row) => setEditing(row)}
                   onSave={(row) => void saveRow(row)}
@@ -733,11 +758,13 @@ export function LinearCuttingCutsPage() {
       {planConfirmOpen ? (
         <PlanConfirmModal
           sessionKey={sessionKey}
+          revising={revising}
           opened
           onClose={() => setPlanConfirmOpen(false)}
           onDone={(res) => {
             setPlanConfirmOpen(false);
-            setConfirmResult({ ...res });
+            // A revision's changes are on the page already; the summary is for a new plan.
+            if (!res.revision) setConfirmResult({ ...res });
             if (sessionKey) {
               void queryClient.invalidateQueries({
                 queryKey: cuttingPlanKeys.stockLots(sessionKey),

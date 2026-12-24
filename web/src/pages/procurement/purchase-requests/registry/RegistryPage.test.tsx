@@ -131,6 +131,26 @@ describe('RegistryPage', () => {
     expect(within(row3).queryByRole('button', { name: 'Revize Et' })).toBeNull();
   });
 
+  it('shows the billed total beside the approved one when the delivery differed', async () => {
+    const base = vi.mocked(authedFetch).getMockImplementation()!;
+    vi.mocked(authedFetch).mockImplementation((url, init) =>
+      new URL(String(url)).pathname === '/procurement/purchase-requests/1/'
+        ? json({
+            ...DETAIL,
+            offers: [{ currency: 'EUR', supplier: { id: 3, name: 'Acme Çelik' }, item_offers: [] }],
+            purchase_orders: [
+              { id: 44, supplier_name: 'Acme Çelik', status: 'paid', currency: 'EUR', total_amount: '5700.00', delivery_difference: '700.00' },
+              { id: 45, supplier_name: 'Boya Kimya', status: 'paid', currency: 'EUR', total_amount: '90.00', delivery_difference: '0.00' },
+            ],
+          })
+        : base(url, init),
+    );
+    renderPage('/procurement/purchase-requests/registry/?talep=SAT-1');
+    const box = await screen.findByTestId('delivered-totals');
+    expect(box).toHaveTextContent('Sipariş #44 · Acme Çelik: €5.000,00 → €5.700,00 (+€700,00)');
+    expect(box).not.toHaveTextContent('Boya Kimya');
+  });
+
   it('reads filters from the URL and Temizle shows every user', async () => {
     renderPage('/procurement/purchase-requests/registry/?status=submitted&priority=urgent&page=2');
     await screen.findByText('Konveyör');
