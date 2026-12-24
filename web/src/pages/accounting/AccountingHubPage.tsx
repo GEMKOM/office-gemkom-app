@@ -50,6 +50,20 @@ export function AccountingHubPage() {
       iconColor: 'primary',
       link: '/accounting/job-cost-by-period',
     },
+    {
+      title: 'Stok Değer Raporu',
+      description: 'Seçilen gün sonunda eldeki hammadde, sac ve boy stoğunu ve değerini görüntüle.',
+      icon: 'fas fa-balance-scale',
+      iconColor: 'primary',
+      link: '/accounting/stock-value',
+    },
+    {
+      title: 'Stok Maliyetleri',
+      description: 'Maliyeti olmayan stok kartlarını listele, birim maliyetleri Excel’den yükle.',
+      icon: 'fas fa-coins',
+      iconColor: 'primary',
+      link: '/accounting/stock-costs',
+    },
   ];
 
   const stats: PageFigure[] = canExport

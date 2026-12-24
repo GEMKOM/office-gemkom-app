@@ -815,6 +815,16 @@ export const NAVIGATION_STRUCTURE: NavTree = {
         icon: 'fas fa-calendar-alt',
         children: {},
       },
+      '/accounting/stock-value': {
+        label: 'Stok Değer Raporu',
+        icon: 'fas fa-balance-scale',
+        children: {},
+      },
+      '/accounting/stock-costs': {
+        label: 'Stok Maliyetleri',
+        icon: 'fas fa-coins',
+        children: {},
+      },
     },
   },
   '/it': {
