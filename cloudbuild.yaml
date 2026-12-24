@@ -9,11 +9,18 @@ substitutions:
   _HISTORY: 'gs://gemkom-web-asset-history/ofis'
 
 steps:
+  - id: 'release-started'
+    name: 'gcr.io/google.com/cloudsdktool/google-cloud-cli:slim'
+    entrypoint: 'bash'
+    args: ['release-guard.sh', 'ofis', 'start']
+    waitFor: ['-']
+
   - id: 'install'
     name: 'node:22'
     dir: 'web'
     entrypoint: 'npm'
     args: ['ci', '--no-audit', '--no-fund']
+    waitFor: ['-']
 
   - id: 'types-and-lint'
     name: 'node:22'
@@ -54,13 +61,21 @@ steps:
     args: ['-c', 'npx playwright install --with-deps chrome >/dev/null && npx playwright test --workers=6']
     waitFor: ['site', 'tests']
 
+  # Stops here, before anything is published, if a newer release is live or
+  # running, whatever order they were approved in (release-guard.sh).
+  - id: 'newest-release'
+    name: 'gcr.io/google.com/cloudsdktool/google-cloud-cli:slim'
+    entrypoint: 'bash'
+    args: ['release-guard.sh', 'ofis', 'check']
+    waitFor: ['release-started', 'types-and-lint', 'tests', 'browser-tests']
+
   # Recent releases' asset files stay published (web/scripts/keep-old-assets.mjs),
   # so a tab opened before this release keeps working. The history lives in a bucket.
   - id: 'earlier-files'
     name: 'gcr.io/google.com/cloudsdktool/google-cloud-cli:slim'
     entrypoint: 'bash'
     args: ['-c', 'mkdir -p .asset-history && (gcloud storage rsync -r "$_HISTORY" .asset-history || echo "no history yet")']
-    waitFor: ['site']
+    waitFor: ['newest-release', 'site']
 
   - id: 'keep-earlier-files'
     name: 'node:22'
@@ -79,6 +94,12 @@ steps:
     name: 'us-docker.pkg.dev/firebase-cli/us/firebase'
     args: ['deploy', '--project', '$PROJECT_ID', '--only', 'hosting', '--message', 'main $SHORT_SHA']
     waitFor: ['save-history']
+
+  - id: 'release-done'
+    name: 'gcr.io/google.com/cloudsdktool/google-cloud-cli:slim'
+    entrypoint: 'bash'
+    args: ['release-guard.sh', 'ofis', 'done']
+    waitFor: ['publish']
 
 timeout: '1800s'
 options:
