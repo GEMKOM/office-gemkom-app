@@ -45,13 +45,14 @@ steps:
     waitFor: ['install']
 
   # The pages opened in a real Chrome, against the assembled site.
+  # After the unit tests, so it has the machine to itself.
   - id: 'browser-tests'
     name: 'node:22'
     dir: 'web'
     entrypoint: 'bash'
     env: ['CI=true']
-    args: ['-c', 'npx playwright install --with-deps chrome >/dev/null && npx playwright test']
-    waitFor: ['site']
+    args: ['-c', 'npx playwright install --with-deps chrome >/dev/null && npx playwright test --workers=6']
+    waitFor: ['site', 'tests']
 
   # Recent releases' asset files stay published (web/scripts/keep-old-assets.mjs),
   # so a tab opened before this release keeps working. The history lives in a bucket.
