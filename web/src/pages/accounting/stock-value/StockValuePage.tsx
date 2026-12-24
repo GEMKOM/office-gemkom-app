@@ -255,13 +255,13 @@ const COLUMNS: DataTableColumn<StockValueRow>[] = [
 ];
 
 function Totals({
-  report,
+  summary,
   onPick,
 }: {
-  report: StockValueReport;
+  summary: StockValueReport['summary'];
   onPick: (filter: { kind?: string; place?: string; basis?: string }) => void;
 }) {
-  const { groups, bases, total } = report.summary;
+  const { groups, bases, total } = summary;
   return (
     <SimpleGrid cols={{ base: 1, lg: 2 }} mb="md">
       {/* Wrapped: a panel right after a panel gets the gap of stacked ones. */}
@@ -376,7 +376,9 @@ export function StockValuePage() {
   );
   const query = useQuery(stockValueQueryOptions({ ...filters, page, page_size: pageSize }));
   const report = query.data;
-  const total = report?.summary.total;
+  // An answer without a summary (an older backend) still shows the page.
+  const summary = report?.summary as StockValueReport['summary'] | undefined;
+  const total = summary?.total;
   const filtered = FILTER_KEYS.some((key) => values[key] !== '');
   const sort = fromOrdering(values.ordering);
 
@@ -455,7 +457,7 @@ export function StockValuePage() {
           </Anchor>
         </Alert>
       ) : null}
-      {report ? <Totals report={report} onPick={pick} /> : null}
+      {summary ? <Totals summary={summary} onPick={pick} /> : null}
       <DataTable
         columnsKey="stock-value"
         filters={
@@ -504,7 +506,7 @@ export function StockValuePage() {
         }}
         emptyMessage="Bu tarihte stok yok"
         footer={
-          report && filtered
+          report?.filtered && filtered
             ? ({ columns }) => (
                 <Table.Tr>
                   <Table.Td colSpan={columns.length}>
