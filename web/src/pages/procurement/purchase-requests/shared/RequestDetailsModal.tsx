@@ -7,9 +7,10 @@ import {
   purchaseRequestKeys,
   purchaseRequestQueryOptions,
   type ApprovalInfo,
+  type PurchaseOrderRef,
   type PurchaseRequestDetail,
 } from '@/api/procurement/purchaseRequests';
-import { formatDateTime } from '@/lib/format';
+import { formatCurrency, formatDateTime } from '@/lib/format';
 import { NeoAskButton } from '@/neo';
 import { DetailModal, FaIcon, FileAttachments, notify, type DetailSection } from '@/ui';
 import { AdjustPricesModal, hasAdjustableOffers } from './AdjustPricesModal';
@@ -80,7 +81,12 @@ export function RequestDetailsModal({
       out.push({
         title: 'Mali Özet',
         icon: 'fas fa-calculator',
-        content: <FinancialSummaryCards request={request} rates={rates} />,
+        content: (
+          <Stack gap="sm">
+            <FinancialSummaryCards request={request} rates={rates} />
+            <DeliveredTotals request={request} />
+          </Stack>
+        ),
       });
     }
     if (showWorkflow && request.approval?.stage_instances) {
@@ -264,6 +270,46 @@ function FinancialSummaryCards({
       </Card>
       {recommended}
     </SimpleGrid>
+  );
+}
+
+/**
+ * The orders whose bill differs from what was approved: sheets and bars are billed by
+ * what comes (irsaliye), the approved amount above stays as it was.
+ */
+function DeliveredTotals({ request }: { request: PurchaseRequestDetail }) {
+  const orders = ((request.purchase_orders ?? []) as unknown[]).filter(
+    (po): po is PurchaseOrderRef =>
+      typeof po === 'object' &&
+      po !== null &&
+      (po as PurchaseOrderRef).status !== 'cancelled' &&
+      Number((po as PurchaseOrderRef).delivery_difference ?? 0) !== 0,
+  );
+  if (orders.length === 0) return null;
+  return (
+    <Card withBorder radius="md" padding="md" data-testid="delivered-totals">
+      <Text size="sm" fw={600} mb={4}>
+        <FaIcon icon="fas fa-truck-loading" style={{ marginRight: 6 }} />
+        Teslimata Göre Gerçekleşen Tutar
+      </Text>
+      {orders.map((po) => {
+        const total = Number(po.total_amount ?? 0);
+        const difference = Number(po.delivery_difference);
+        return (
+          <Text size="sm" key={po.id}>
+            {`Sipariş #${po.id} · ${po.supplier_name ?? ''}: `}
+            {`${formatCurrency(total - difference, po.currency)} → `}
+            <strong>{formatCurrency(total, po.currency)}</strong>
+            <Text span c="orange.8">
+              {` (${difference > 0 ? '+' : ''}${formatCurrency(difference, po.currency)})`}
+            </Text>
+          </Text>
+        );
+      })}
+      <Text size="xs" c="dimmed" mt={4}>
+        Sac ve boy malzeme irsaliyedeki kg / metreye göre faturalanır. Onaylanan tutar değişmez.
+      </Text>
+    </Card>
   );
 }
 

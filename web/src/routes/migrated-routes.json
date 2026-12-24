@@ -156,6 +156,7 @@
   "/human_resources/special-days",
   "/human_resources/attendance/records",
   "/procurement/payment-lists",
+  "/procurement/delivery-differences",
   "/procurement/purchase-requests/create",
   "/procurement/purchase-requests/pending",
   "/procurement/purchase-requests/registry",

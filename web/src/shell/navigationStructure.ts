@@ -739,6 +739,12 @@ export const NAVIGATION_STRUCTURE: NavTree = {
         icon: 'fas fa-money-check-dollar',
         children: {},
       },
+      // Sheets and bars billed by another kg / metre than ordered.
+      '/procurement/delivery-differences': {
+        label: 'Teslimat Farkları',
+        icon: 'fas fa-scale-unbalanced',
+        children: {},
+      },
       // Where each fason job's purchasing and material stand; procurement may send.
       '/procurement/fason': {
         label: 'Fason Takibi',

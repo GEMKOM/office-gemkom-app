@@ -26,6 +26,8 @@ export interface PaymentSchedule {
   paid_with_tax?: boolean;
   base_tax?: Decimal;
   effective_tax_due?: Decimal;
+  /** "Teslimat farkı": what was delivered above what had already been paid. */
+  is_delivery_difference?: boolean;
 }
 
 export interface PurchaseOrderAllocation {
@@ -48,6 +50,10 @@ export interface PurchaseOrderLine {
   size_parts?: SizeParts | null;
   unit_price?: Decimal;
   total_price?: Decimal;
+  /** Sheets / bars: billed minus ordered kg or metres (the irsaliye); total_price counts it. */
+  billed_difference?: Decimal;
+  /** quantity × unit price, before the delivery difference. */
+  ordered_total?: Decimal;
   delivery_days?: number | null;
   notes?: string | null;
   allocations?: PurchaseOrderAllocation[];
@@ -74,6 +80,13 @@ export interface PurchaseOrder {
   payment_schedules?: PaymentSchedule[];
   tax_outstanding?: Decimal;
   next_unpaid_due?: string | null;
+  /** What the deliveries changed: ordered total = total_amount − delivery_difference (net). */
+  delivery_difference?: Decimal;
+  /** Paid for more than what came: still to get back from the supplier (net). */
+  refund_due?: Decimal;
+  refund_received?: Decimal;
+  refund_received_at?: string | null;
+  refund_note?: string | null;
   /** Detail only. */
   lines?: PurchaseOrderLine[];
 }

@@ -617,6 +617,72 @@ describe('a plate line ordered in whole sheets', () => {
     });
   });
 
+  // Billed by the weighed kg: the irsaliye's figure is entered beside the calculated one.
+  const WEIGHED = { ...SHEET_LINE, billed_unit: 'kg' };
+  const irsaliyeBox = 'İrsaliye miktarı 0100 0000 0010 000 000';
+  const save = (dialog: HTMLElement) =>
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve İşle' }));
+
+  it('asks for the kg on the irsaliye; the calculated kg still goes into stock', async () => {
+    const dialog = await openWith(WEIGHED);
+    const box = await within(dialog).findByLabelText(irsaliyeBox);
+    save(dialog);
+    expect(notify.warning).toHaveBeenCalledWith(
+      '0100 0000 0010 000 000: irsaliyedeki ağırlığı (kg) girin',
+    );
+    fireEvent.change(box, { target: { value: '2950,5' } });
+    expect(within(dialog).getByText('%4,4 fazla')).toBeInTheDocument();
+    save(dialog);
+    await waitFor(() => expect(notify.success).toHaveBeenCalled());
+    expect(posted()).toMatchObject({
+      lines: [{ po_line: 401, quantity: '2826', irsaliye_quantity: '2950.5' }],
+    });
+  });
+
+  it('takes the calculated kg with one click', async () => {
+    const dialog = await openWith(WEIGHED);
+    fireEvent.click(
+      await within(dialog).findByRole('button', { name: 'Hesaplananla aynı (2.826 kg)' }),
+    );
+    save(dialog);
+    await waitFor(() => expect(notify.success).toHaveBeenCalled());
+    expect(posted()).toMatchObject({ lines: [{ irsaliye_quantity: '2826' }] });
+  });
+
+  it('asks again when it is more than 10% off, and says procurement will confirm', async () => {
+    const dialog = await openWith(WEIGHED);
+    fireEvent.change(await within(dialog).findByLabelText(irsaliyeBox), {
+      target: { value: '3300' },
+    });
+    expect(within(dialog).getByText(/satın alma onayına gider/)).toBeInTheDocument();
+    save(dialog);
+    expect(
+      await screen.findByText(
+        '0100 0000 0010 000 000: hesaplanan 2.826 kg, irsaliye 3.300 kg (%16,8 fazla)',
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Düzelt' }));
+    await waitFor(() => expect(screen.queryByText('İrsaliye Miktarı Farklı')).toBeNull());
+    expect(calls().some((c) => c.method === 'POST' && c.url.pathname === '/warehouse/goods-receipts/')).toBe(false);
+    save(dialog);
+    fireEvent.click(await screen.findByRole('button', { name: 'Evet, Doğru' }));
+    await waitFor(() => expect(notify.success).toHaveBeenCalled());
+    expect(posted()).toMatchObject({ lines: [{ irsaliye_quantity: '3300' }] });
+  });
+
+  it('does not ask for it when there is no irsaliye', async () => {
+    const dialog = await openWith(WEIGHED);
+    await within(dialog).findByLabelText(irsaliyeBox);
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /İrsaliye yok/ }));
+    expect(within(dialog).queryByLabelText(irsaliyeBox)).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText(/irsaliye neden yok/), {
+      target: { value: 'sonra gelecek' },
+    });
+    save(dialog);
+    await waitFor(() => expect(notify.success).toHaveBeenCalled());
+    expect(JSON.stringify(posted())).not.toContain('irsaliye_quantity');
+  });
+
   it('refuses more sheets than are still to come', async () => {
     const dialog = await openWith(SHEET_LINE);
     fireEvent.change(await within(dialog).findByLabelText('Bu teslimat 0100 0000 0010 000 000 adet'), {
@@ -647,6 +713,25 @@ describe('a plate line ordered in whole sheets', () => {
     expect(await within(dialog).findByText(/Kalan 13 kg tam sac etmiyor/)).toBeInTheDocument();
     expect(within(dialog).queryByLabelText('Bu teslimat 0100 0000 0010 000 000 adet')).toBeNull();
   });
+});
+
+it('shows what the irsaliye said on a saved receipt', async () => {
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) => {
+    const u = new URL(String(url), 'https://api.test');
+    if (u.pathname !== '/warehouse/goods-receipts/3/') return base(url, init);
+    const [line] = PLATE_RECEIPT.lines;
+    return json({
+      ...PLATE_RECEIPT,
+      lines: [
+        { ...line, irsaliye_quantity: '805.000', billed_quantity: null, billed_status: 'pending' },
+      ],
+    });
+  });
+  renderPage('/warehouse/goods-receipts?mk=3');
+  expect(
+    await screen.findByText('İrsaliye: 805 kg (%13,9 fazla) · satın alma onayı bekliyor'),
+  ).toBeInTheDocument();
 });
 
 it('shows the pieces a receipt brought', async () => {
@@ -834,6 +919,21 @@ describe('a bar line: the bars that came are the amount', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve İşle' }));
   const posted = () =>
     calls().find((c) => c.method === 'POST' && c.url.pathname === '/warehouse/goods-receipts/');
+
+  it('asks for the metres on the irsaliye', async () => {
+    const dialog = await openForm([{ ...BAR, billed_unit: 'metre' }]);
+    expect(within(dialog).getByText('İrsaliyedeki metre')).toBeInTheDocument();
+    save(dialog);
+    expect(notify.warning).toHaveBeenCalledWith('LAMA-40: irsaliyedeki metreyi girin');
+    fireEvent.change(within(dialog).getByLabelText('İrsaliye miktarı LAMA-40'), {
+      target: { value: '62,3' },
+    });
+    save(dialog);
+    await waitFor(() => expect(notify.success).toHaveBeenCalled());
+    expect(posted()!.body).toMatchObject({
+      lines: [{ po_line: 601, quantity: '60', irsaliye_quantity: '62.3' }],
+    });
+  });
 
   it('has no amount box; fewer bars leave the rest waiting', async () => {
     const dialog = await openForm([BAR]);

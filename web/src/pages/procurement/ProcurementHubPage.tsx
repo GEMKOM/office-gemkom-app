@@ -11,6 +11,7 @@ import {
   pendingApprovalPageQueryOptions,
   requestablePlanningItemsQueryOptions,
 } from '@/api/procurement/hubs';
+import { pendingDifferenceCountQueryOptions } from '@/api/procurement/deliveryDifferences';
 import type { PoolRow } from '@/api/procurement/paymentLists';
 import type {
   ProcurementPlanningItem,
@@ -37,6 +38,7 @@ const CRITICAL = '/procurement/critical-items';
 const CREATE = '/procurement/purchase-requests/create';
 const PAYMENT_LISTS = '/procurement/payment-lists';
 const POOL = `${PAYMENT_LISTS}?view=pool&basis=all`;
+const DIFFERENCES = '/procurement/delivery-differences';
 const REPORTS = '/procurement/reports';
 
 /** Rows per queue on the hub; each list's own page has the rest. */
@@ -160,6 +162,7 @@ export function ProcurementHubPage() {
   const canCreate = hasRouteAccess(CREATE);
   const canCritical = hasRouteAccess(CRITICAL);
   const canPayments = hasRouteAccess(PAYMENT_LISTS);
+  const canDifferences = hasRouteAccess(DIFFERENCES);
   const canReports = hasRouteAccess(REPORTS);
 
   const today = dayjs().format('YYYY-MM-DD');
@@ -194,6 +197,10 @@ export function ProcurementHubPage() {
     ...paymentListCountQueryOptions('submitted'),
     enabled: canPayments,
   });
+  const differences = useQuery({
+    ...pendingDifferenceCountQueryOptions(),
+    enabled: canDifferences,
+  });
   const tasks = useDepartmentTaskFigures('procurement', PROJECTS);
 
   // The queues below replace the Kritik Malzemeler card, Talep Oluştur moves
@@ -219,6 +226,14 @@ export function ProcurementHubPage() {
       iconColor: 'success',
       link: PAYMENT_LISTS,
       features: [{ label: 'Ödeme Havuzu', icon: 'fas fa-coins', link: POOL }],
+    },
+    {
+      title: 'Teslimat Farkları',
+      description:
+        'Siparişten farklı kg veya metre gelen sac ve boylar; faturalanacak miktar ve geri alınacak tutarlar.',
+      icon: 'fas fa-scale-unbalanced',
+      iconColor: 'warning',
+      link: DIFFERENCES,
     },
     {
       title: 'Fason Takibi',
@@ -329,6 +344,17 @@ export function ProcurementHubPage() {
     ) : undefined;
 
   const queues: AttentionItem[] = [];
+  if (canDifferences) {
+    queues.push({
+      id: 'queue-differences',
+      label: 'Teslimat farkları',
+      hint: "İrsaliye miktarı %10'dan fazla farklı, onay bekliyor",
+      icon: 'fas fa-scale-unbalanced',
+      color: 'orange',
+      link: DIFFERENCES,
+      count: differences,
+    });
+  }
   if (canPayments) {
     queues.push({
       id: 'queue-lists',

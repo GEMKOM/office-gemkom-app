@@ -9,7 +9,7 @@ import {
   type PurchaseOrder,
   type PurchaseOrderLine,
 } from '@/api/procurement/purchaseOrders';
-import { formatDate, formatNumber } from '@/lib/format';
+import { formatDate, formatNumber, formatQuantity } from '@/lib/format';
 import { NeoAskButton } from '@/neo';
 import {
   DataTable,
@@ -42,7 +42,12 @@ function scheduleColumns(
   return [
     { key: 'sequence', header: 'Sıra', align: 'center' },
     { key: 'label', header: 'Ödeme Türü' },
-    { key: 'percentage', header: 'Yüzde', align: 'right', render: (s) => `${s.percentage ?? ''}%` },
+    {
+      key: 'percentage',
+      header: 'Yüzde',
+      align: 'right',
+      render: (s) => (s.is_delivery_difference ? '-' : `${s.percentage ?? ''}%`),
+    },
     {
       key: 'due_date',
       header: 'Vade Tarihi',
@@ -115,12 +120,21 @@ function lineColumns(currency?: string): DataTableColumn<PurchaseOrderLine>[] {
       key: 'quantity',
       header: 'Miktar',
       align: 'right',
-      render: (l) =>
-        l.size_parts ? (
-          <SizedQuantity sizeParts={l.size_parts} />
-        ) : (
-          `${formatNumber(parseMoney(l.quantity))}${l.item_unit ? ` ${l.item_unit}` : ''}`
-        ),
+      render: (l) => (
+        <>
+          {l.size_parts ? (
+            <SizedQuantity sizeParts={l.size_parts} />
+          ) : (
+            `${formatNumber(parseMoney(l.quantity))}${l.item_unit ? ` ${l.item_unit}` : ''}`
+          )}
+          {parseMoney(l.billed_difference) ? (
+            <Text size="xs" c="orange.8">
+              Faturalanan {formatQuantity(parseMoney(l.quantity) + parseMoney(l.billed_difference))}{' '}
+              {l.item_unit}
+            </Text>
+          ) : null}
+        </>
+      ),
     },
     {
       key: 'unit_price',
@@ -132,7 +146,16 @@ function lineColumns(currency?: string): DataTableColumn<PurchaseOrderLine>[] {
       key: 'total_price',
       header: 'Toplam',
       align: 'right',
-      render: (l) => <strong>{money(l.total_price, currency)}</strong>,
+      render: (l) => (
+        <>
+          <strong>{money(l.total_price, currency)}</strong>
+          {parseMoney(l.billed_difference) && l.ordered_total !== undefined ? (
+            <Text size="xs" c="dimmed">
+              sipariş {money(l.ordered_total, currency)}
+            </Text>
+          ) : null}
+        </>
+      ),
     },
     {
       key: 'delivery_days',
@@ -241,6 +264,9 @@ export function PurchaseOrderDetailModal({
 
   const remaining = order ? remainingAmount(order) : 0;
   const taxOutstanding = order ? parseMoney(order.tax_outstanding) || 0 : 0;
+  const difference = order ? parseMoney(order.delivery_difference) || 0 : 0;
+  const refundDue = order ? parseMoney(order.refund_due) || 0 : 0;
+  const refundReceived = order ? parseMoney(order.refund_received) || 0 : 0;
 
   return (
     <>
@@ -316,6 +342,52 @@ export function PurchaseOrderDetailModal({
                       label: 'Toplam Tutar',
                       render: <strong>{money(order.total_amount, order.currency)}</strong>,
                     },
+                    // Sheets and bars are billed by what came, not by the calculated amount.
+                    ...(difference
+                      ? [
+                          {
+                            label: 'Sipariş Tutarı',
+                            render: money(
+                              parseMoney(order.total_amount) - difference,
+                              order.currency,
+                            ),
+                          },
+                          {
+                            label: 'Teslimat Farkı',
+                            render: (
+                              <Text span fw={700} c="orange.8">
+                                {difference > 0 ? '+' : ''}
+                                {money(difference, order.currency)}
+                              </Text>
+                            ),
+                          },
+                        ]
+                      : []),
+                    ...(refundDue > 0
+                      ? [
+                          {
+                            label: 'Tedarikçiden Geri Alınacak',
+                            render: (
+                              <Anchor
+                                href="/procurement/delivery-differences?durum=iade"
+                                target="_blank"
+                                rel="noopener"
+                                fw={700}
+                              >
+                                {money(refundDue, order.currency)} + KDV
+                              </Anchor>
+                            ),
+                          },
+                        ]
+                      : []),
+                    ...(refundReceived > 0
+                      ? [
+                          {
+                            label: 'Tedarikçiden Geri Alınan',
+                            render: money(refundReceived, order.currency),
+                          },
+                        ]
+                      : []),
                     {
                       label: 'KDV Tutarı',
                       render: <strong>{money(order.total_tax_amount, order.currency)}</strong>,

@@ -106,6 +106,14 @@ const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
     '/manufacturing/material-tracking',
     '/procurement/purchase-requests/create',
   ],
+  // Teslimat Farkları: procurement confirms what the supplier bills, finance corrects it
+  // from the fatura and follows refunds (the API checks the same grants).
+  '/procurement/delivery-differences': [
+    '/procurement',
+    '/procurement/purchase-requests/create',
+    '/procurement/purchase-requests/registry',
+    '/finance/purchase-orders',
+  ],
   // Satın Alma Kalemleri tracks the planning lines procurement buys: whoever
   // creates purchase requests can follow them.
   '/procurement/planning-items': ['/procurement/purchase-requests/create'],
