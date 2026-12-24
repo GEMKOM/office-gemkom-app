@@ -455,9 +455,13 @@ export function pieceCardFromSearch(value: string): PieceCard | undefined {
   return seenCards.get(value);
 }
 
-/** Plate / boy cards for the piece entry, inactive ones too. */
+/**
+ * Plate / boy cards for a dropdown, inactive ones too: by the card itself
+ * (code from the left, name, thickness), never by its lots' sizes ("250 mm"
+ * is the 250 mm cards, not every card with a 250 mm wide remnant).
+ */
 export async function searchPieceCards(term: string, signal?: AbortSignal, kind?: PieceKind) {
-  const params = { search: term, page_size: 30, ...(kind ? { kind } : {}) };
+  const params = { search: term, card_only: 'true', page_size: 30, ...(kind ? { kind } : {}) };
   const rows = extractResults<PieceCard>(
     await apiFetch<unknown>(`${BASE}cards/`, { params, signal }),
   );
