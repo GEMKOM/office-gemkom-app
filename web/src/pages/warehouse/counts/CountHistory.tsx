@@ -28,14 +28,18 @@ const SCOPES: { value: Scope; label: string }[] = [
   { value: 'corrections', label: 'Düzeltmeler' },
 ];
 
-/** "R-01 · Föy 3 · İş 123", as the line was placed when the step happened. */
+/**
+ * "R-01 · Föy 3 · İş 123", as the line was placed when the step happened.
+ * With none of them: a card on no shelf, a plate or bar on no föy.
+ */
 export function entryPlace(entry: CountEntry, perJob: boolean): string {
   const parts = [
     entry.location_code,
     entry.sheet_number ? `Föy ${entry.sheet_number}` : '',
     perJob ? `İş ${entry.job_no || 'atanmamış'}` : entry.job_no ? `İş ${entry.job_no}` : '',
   ].filter(Boolean);
-  return parts.length ? parts.join(' · ') : 'Konumsuz';
+  if (parts.length) return parts.join(' · ');
+  return entry.kind === 'piece' ? 'Föysüz' : 'Konumsuz';
 }
 
 /** A plate's code and size, a bar's length; nothing for a card line. */
@@ -137,6 +141,8 @@ export function CountHistory({ countId, perJob }: CountHistoryProps) {
       ...(term ? { search: term } : {}),
     }),
     placeholderData: keepPreviousData,
+    // Others keep entering while this is read: opening the tab asks again.
+    staleTime: 0,
   });
   useEffect(() => {
     if (history.isError) {

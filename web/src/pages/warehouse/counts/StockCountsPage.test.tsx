@@ -4,6 +4,8 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useLocation } from 'react-router';
 import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
+import type { CountEntry } from '@/api/warehouse/counts';
+import { entryPlace } from './CountHistory';
 import { StockCountsPage } from './StockCountsPage';
 
 // What the signed-in user holds: the warehouse by default; 'enter_stock_count'
@@ -167,6 +169,8 @@ const HISTORY = [
     line_id: 9,
     item_code: '0001 0001 0010 000 001',
     item_name: 'SAC 10 MM S355',
+    // A plate card is kept in kg, but its count line is a number of sheets.
+    item_unit: 'kg',
     location: null,
     location_code: '',
     sheet: 21,
@@ -1181,6 +1185,10 @@ describe('Geçmiş (the entry history)', () => {
 
     const first = screen.getByText('Girildi').closest('tr')!;
     expect(within(first).getByText('40 adet')).toBeInTheDocument();
+    // The person stands once on their own row, not again under an old amount.
+    expect(within(first).getAllByText('Ayşe Yılmaz')).toHaveLength(1);
+    const asked = gets('/5/history/').at(-1)!.url.searchParams;
+    expect([asked.get('page'), asked.get('page_size')]).toEqual(['1', '50']);
     const order = screen
       .getAllByText(/^(Satır kaldırıldı|Düzeltildi|Girildi)$/)
       .map((el) => el.textContent);
@@ -1207,6 +1215,14 @@ describe('Geçmiş (the entry history)', () => {
     await screen.findByRole('table', { name: 'Konum ilerlemesi' });
     expect(screen.queryByRole('tab', { name: 'Geçmiş' })).toBeNull();
     expect(gets('/5/history/')).toHaveLength(0);
+  });
+
+  it('names a plate or bar on no föy Föysüz, a card on no shelf Konumsuz', () => {
+    const row = (over: Record<string, unknown>) =>
+      ({ ...entry({ location: null, location_code: '' }), ...over }) as unknown as CountEntry;
+    expect(entryPlace(row({ kind: 'piece' }), false)).toBe('Föysüz');
+    expect(entryPlace(row({ kind: 'card' }), false)).toBe('Konumsuz');
+    expect(entryPlace(row({ kind: 'card', job_no: '24-118' }), false)).toBe('İş 24-118');
   });
 
   it('opens to everyone once the count is closed, also on an İş Emri count', async () => {
