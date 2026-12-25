@@ -220,6 +220,11 @@ export interface StockCount {
   review: Record<ReviewKind, ReviewKindSummary> | null;
   /** Whether the system side (system, difference, over-limit) is visible to this user now. */
   shows_system: boolean;
+  /**
+   * Sayım geçmişi is readable: an approver while the count is open, everyone
+   * once it is closed (it holds the amounts a send-back emptied for a fresh count).
+   */
+  shows_history?: boolean;
   /** Whether this user may send lines back for a recount and post (approve_stock_count). */
   can_approve: boolean;
 }
@@ -474,6 +479,51 @@ export interface ReviewParams {
   page_size?: number;
 }
 
+/** What happened to a line's amount (Sayım geçmişi). */
+export type CountEntryAction = 'entered' | 'changed' | 'cleared' | 'sent_back' | 'removed';
+
+/**
+ * One step of a count line's amount: who did what and when. Kept for good,
+ * also after the line was corrected, emptied or removed. Only what was
+ * counted is in it, never the system's stock.
+ */
+export interface CountEntry {
+  id: number;
+  at: string;
+  user_name: string | null;
+  action: CountEntryAction | string;
+  action_label: string;
+  kind: 'card' | 'piece';
+  line_id: number;
+  item: number;
+  item_code: string;
+  item_name: string;
+  item_unit: string;
+  location: number | null;
+  /** The shelf as it was called then ('' = no shelf). */
+  location_code: string;
+  sheet: number | null;
+  sheet_number: number | null;
+  job_no: string;
+  /** Plate lines: the plate's code. */
+  code: string;
+  width_mm: string | null;
+  length_mm: string | null;
+  old_quantity: string | null;
+  new_quantity: string | null;
+  /** Whose amount was replaced, emptied or removed. */
+  old_user_name: string | null;
+  note: string;
+}
+
+export interface CountHistoryParams {
+  /** Everything but a first entry: corrections, emptied, sent back, removed. */
+  corrections?: 'true';
+  search?: string;
+  page?: number;
+  page_size?: number;
+}
+
 export interface PrefillInput {
   /** Omitted: the count's own locations; []: the whole warehouse. */
   location_ids?: number[];
@@ -502,6 +552,8 @@ export const countKeys = {
   pieceLines: (id: number, params: StockCountLinesParams) =>
     ['stockCounts', 'piece-lines', id, params] as const,
   review: (id: number, params: ReviewParams) => ['stockCounts', 'review', id, params] as const,
+  history: (id: number, params: CountHistoryParams) =>
+    ['stockCounts', 'history', id, params] as const,
   parts: (status: string) => ['stockCounts', 'parts', status] as const,
   partReview: (id: number, key: string) => ['stockCounts', 'part-review', id, key] as const,
 };
@@ -563,6 +615,17 @@ export function stockCountReviewQueryOptions(id: number, params: ReviewParams) {
     queryFn: ({ signal }) =>
       apiFetch<unknown>(`${detail(id)}review/`, { params: reviewParams(params), signal }).then(
         (data) => toPaginated<ReviewRow>(data),
+      ),
+  });
+}
+
+/** Sayım geçmişi: every step of the count's lines, newest first. */
+export function stockCountHistoryQueryOptions(id: number, params: CountHistoryParams) {
+  return queryOptions({
+    queryKey: countKeys.history(id, params),
+    queryFn: ({ signal }) =>
+      apiFetch<unknown>(`${detail(id)}history/`, { params: { ...params }, signal }).then((data) =>
+        toPaginated<CountEntry>(data),
       ),
   });
 }

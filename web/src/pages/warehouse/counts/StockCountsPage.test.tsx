@@ -127,6 +127,70 @@ const JOBS = () => [
 
 const REVIEW = { rows: 2, differs: 1, over_limit: 1, missing: 1, new: 0 };
 
+// Sayım geçmişi, newest first: a plate line removed, a shelf amount corrected by
+// someone else, and the first entry of that amount.
+let historyError = false;
+const entry = (over: Record<string, unknown>) => ({
+  id: 1,
+  at: '2026-12-04T10:12:00+03:00',
+  user_name: 'Ayşe Yılmaz',
+  action: 'entered',
+  action_label: 'Girildi',
+  kind: 'card',
+  line_id: 31,
+  item: 7,
+  item_code: '0018 0012 0040 000 002',
+  item_name: 'CİVATA M12x40 DIN 933 8.8',
+  item_unit: 'adet',
+  location: 4,
+  location_code: 'R-01',
+  sheet: null,
+  sheet_number: null,
+  job_no: '',
+  code: '',
+  width_mm: null,
+  length_mm: null,
+  old_quantity: null,
+  new_quantity: '40.000',
+  old_user_name: null,
+  note: '',
+  ...over,
+});
+const HISTORY = [
+  entry({
+    id: 3,
+    at: '2026-12-04T11:30:00+03:00',
+    user_name: 'Mehmet Demir',
+    action: 'removed',
+    action_label: 'Satır kaldırıldı',
+    kind: 'piece',
+    line_id: 9,
+    item_code: '0001 0001 0010 000 001',
+    item_name: 'SAC 10 MM S355',
+    location: null,
+    location_code: '',
+    sheet: 21,
+    sheet_number: 2,
+    code: 'SAC-0007',
+    width_mm: '1500.0',
+    length_mm: '3000.0',
+    old_quantity: '1.000',
+    new_quantity: null,
+    old_user_name: 'Ayşe Yılmaz',
+  }),
+  entry({
+    id: 2,
+    at: '2026-12-04T10:45:00+03:00',
+    user_name: 'Mehmet Demir',
+    action: 'changed',
+    action_label: 'Düzeltildi',
+    old_quantity: '40.000',
+    new_quantity: '38.000',
+    old_user_name: 'Ayşe Yılmaz',
+  }),
+  entry({}),
+];
+
 const COUNT = () => ({
   id: 5,
   number: trial ? 'DENEME-2026-0001' : 'SAY-2026-0005',
@@ -161,6 +225,8 @@ const COUNT = () => ({
   sheets,
   review: showsSystem() ? { cards: REVIEW, plate: REVIEW, boy: REVIEW } : null,
   shows_system: showsSystem(),
+  // Like the backend: an approver while the count is open, everyone once it is closed.
+  shows_history: canApprove || status === 'posted' || status === 'cancelled',
   can_approve: canApprove,
 });
 
@@ -404,6 +470,7 @@ beforeEach(() => {
   warehouse = 'HAMMADDE';
   submitError = null;
   reviewError = null;
+  historyError = false;
   trial = false;
   trialResult = null;
   sheets = [];
@@ -422,6 +489,14 @@ beforeEach(() => {
     if (method === 'GET' && path === base) return json(COUNT());
     if (method === 'GET' && path === `${base}lines/`) return json({ count: 1, results: [LINE()] });
     if (method === 'GET' && path === `${base}piece-lines/`) return json({ count: 0, results: [] });
+    if (method === 'GET' && path === `${base}history/`) {
+      if (historyError) return json({ detail: 'Sunucu hatası' }, 500);
+      // Like the backend: Düzeltmeler is everything but a first entry.
+      const rows = HISTORY.filter(
+        (r) => u.searchParams.get('corrections') !== 'true' || r.action !== 'entered',
+      );
+      return json({ count: rows.length, results: rows });
+    }
     if (method === 'GET' && path === `${base}review/`) {
       const filter = u.searchParams.get('status');
       if (filter && reviewError) return json(reviewError, 400);
@@ -1078,6 +1153,81 @@ describe('someone who only keys a count in (enter_stock_count)', () => {
     expect(await screen.findByRole('button', { name: 'Föy 1 gir' })).toHaveTextContent('Gir');
     expect(screen.queryByRole('button', { name: 'Yeni Sac Föyü' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Föy 1 sil' })).toBeNull();
+  });
+});
+
+describe('Geçmiş (the entry history)', () => {
+  it('lists every step with who did it, the amount before and after, newest first', async () => {
+    canApprove = true;
+    renderPage('/warehouse/counts?sayim=5');
+    await screen.findByRole('table', { name: 'Konum ilerlemesi' });
+    // Nothing is asked for until the tab is opened.
+    expect(gets('/5/history/')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('tab', { name: 'Geçmiş' }));
+
+    const fixed = (await screen.findByText('Düzeltildi')).closest('tr')!;
+    expect(within(fixed).getByText('Mehmet Demir')).toBeInTheDocument();
+    expect(within(fixed).getByText('40 adet')).toBeInTheDocument();
+    // Whose amount was replaced stands under the old amount.
+    expect(within(fixed).getByText('Ayşe Yılmaz')).toBeInTheDocument();
+    expect(within(fixed).getByText('38 adet')).toBeInTheDocument();
+    expect(within(fixed).getByText('R-01')).toBeInTheDocument();
+
+    // A line that was removed is still here, with what it held and where it was.
+    const removed = screen.getByText('Satır kaldırıldı').closest('tr')!;
+    expect(within(removed).getByText('SAC-0007 · 1500 × 3000 mm')).toBeInTheDocument();
+    expect(within(removed).getByText('Föy 2')).toBeInTheDocument();
+    expect(within(removed).getByText('1 adet')).toBeInTheDocument();
+
+    const first = screen.getByText('Girildi').closest('tr')!;
+    expect(within(first).getByText('40 adet')).toBeInTheDocument();
+    const order = screen
+      .getAllByText(/^(Satır kaldırıldı|Düzeltildi|Girildi)$/)
+      .map((el) => el.textContent);
+    expect(order).toEqual(['Satır kaldırıldı', 'Düzeltildi', 'Girildi']);
+  });
+
+  it('Düzeltmeler leaves the first entries out, and the search goes to the server', async () => {
+    canApprove = true;
+    renderPage('/warehouse/counts?sayim=5&sekme=history');
+    await screen.findByText('Girildi');
+    fireEvent.click(screen.getByText('Düzeltmeler'));
+    await waitFor(() => expect(screen.queryByText('Girildi')).toBeNull());
+    expect(screen.getByText('Düzeltildi')).toBeInTheDocument();
+    expect(gets('/5/history/').at(-1)!.url.searchParams.get('corrections')).toBe('true');
+
+    fireEvent.change(screen.getByLabelText('Geçmişte ara'), { target: { value: ' R-01 ' } });
+    await waitFor(() =>
+      expect(gets('/5/history/').at(-1)!.url.searchParams.get('search')).toBe('R-01'),
+    );
+  });
+
+  it('is kept from whoever counts while the count is open: a send-back must be counted afresh', async () => {
+    renderPage('/warehouse/counts?sayim=5&sekme=history');
+    await screen.findByRole('table', { name: 'Konum ilerlemesi' });
+    expect(screen.queryByRole('tab', { name: 'Geçmiş' })).toBeNull();
+    expect(gets('/5/history/')).toHaveLength(0);
+  });
+
+  it('opens to everyone once the count is closed, also on an İş Emri count', async () => {
+    granted.clear();
+    granted.add('enter_stock_count');
+    status = 'posted';
+    warehouse = 'IS_EMRI';
+    renderPage('/warehouse/counts?sayim=5&sekme=history');
+    const first = (await screen.findByText('Girildi')).closest('tr')!;
+    // İş Emri: the job box is always named, also the unassigned stock.
+    expect(within(first).getByText('R-01 · İş atanmamış')).toBeInTheDocument();
+  });
+
+  it('a failed load does not read as an empty history', async () => {
+    canApprove = true;
+    historyError = true;
+    renderPage('/warehouse/counts?sayim=5&sekme=history');
+    expect(
+      await screen.findByText(/Geçmiş yüklenemedi, kayıt olmadığı anlamına gelmez/),
+    ).toBeInTheDocument();
+    expect(notify.error).toHaveBeenCalledWith('Sunucu hatası');
   });
 });
 
