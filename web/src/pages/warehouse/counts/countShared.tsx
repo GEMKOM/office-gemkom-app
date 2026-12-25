@@ -90,15 +90,28 @@ export async function confirmRemoveLine(
   }
 }
 
-/** Who may count (the backend checks the same: access_warehouse, staff, superuser). */
+/**
+ * Who runs a count: starts it, makes its föyler and hands it in (the backend
+ * checks the same: access_warehouse, staff, superuser).
+ */
 export function canWriteCounts(): boolean {
   return isAdmin() || hasPerm('access_warehouse');
 }
 
+/**
+ * Who enters a count's lines: the warehouse, and the people who only key a
+ * count in (enter_stock_count, "Sayım veri girişi"). The backend checks the same.
+ */
+export function canEnterCounts(): boolean {
+  return canWriteCounts() || hasPerm('enter_stock_count');
+}
+
 /** What the current user does with a count now. */
 export interface CountMode {
-  /** Sayımda and allowed to count: inputs, Yok, add / remove lines. */
+  /** Sayımda and allowed to enter: inputs, Yok, add / remove lines, send a part to approval. */
   counting: boolean;
+  /** Sayımda and the warehouse: föyler are made and removed, the count handed in. */
+  managing: boolean;
   /** Kontrolde and an approver: pick lines for a recount, post. */
   reviewing: boolean;
   /** System, difference and over-limit are on the lines. */
@@ -109,7 +122,8 @@ export interface CountMode {
 
 export function countMode(count: StockCount | undefined): CountMode {
   return {
-    counting: count?.status === 'draft' && canWriteCounts(),
+    counting: count?.status === 'draft' && canEnterCounts(),
+    managing: count?.status === 'draft' && canWriteCounts(),
     reviewing: count?.status === 'review' && count.can_approve,
     showsSystem: Boolean(count?.shows_system),
     posted: count?.status === 'posted',

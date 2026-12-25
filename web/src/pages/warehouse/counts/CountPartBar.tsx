@@ -38,7 +38,8 @@ export function partStatus(count: StockCount, key: string): CountPartStatus {
 
 /** The mode inside one part: its lines are entered only while it is being counted. */
 export function partMode(mode: CountMode, status: CountPartStatus): CountMode {
-  return { ...mode, counting: mode.counting && status === 'counting' };
+  const open = status === 'counting';
+  return { ...mode, counting: mode.counting && open, managing: mode.managing && open };
 }
 
 export function PartStatusBadge({ status }: { status: CountPartStatus }) {

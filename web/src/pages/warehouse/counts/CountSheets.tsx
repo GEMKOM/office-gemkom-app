@@ -345,7 +345,7 @@ export function CountSheets({
             >
               {mode.counting ? 'Gir' : 'Satırlar'}
             </Button>
-            {mode.counting ? (
+            {mode.managing ? (
               <Tooltip label={used ? 'Föyden satır girilmiş; silinemez' : 'Föyü sil'} withArrow>
                 <span>
                   <ActionIcon
@@ -376,7 +376,7 @@ export function CountSheets({
         title={KIND_TEXT[kind].title}
         icon={kind === 'plate' ? 'fas fa-layer-group' : 'fas fa-ruler-horizontal'}
         toolbar={
-          mode.counting ? (
+          mode.managing ? (
             <Button
               size="xs"
               leftSection={<FaIcon icon="fas fa-plus" />}
@@ -395,7 +395,7 @@ export function CountSheets({
         }
         extraData={chosen?.id}
         emptyMessage={
-          mode.counting
+          mode.managing
             ? `Henüz föy yok: "${kind === 'plate' ? 'Yeni Sac Föyü' : 'Yeni Boy Föyü'}" ile açıp yazdırın`
             : 'Bu sayımda föy yok'
         }
