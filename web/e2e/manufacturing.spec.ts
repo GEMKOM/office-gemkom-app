@@ -115,12 +115,9 @@ test('admin: the section hub shows a lane per area with its live figures', async
     .click();
   await expect(page).toHaveURL(/\/manufacturing\/machining\/?$/);
   await expect(main.getByRole('heading', { name: 'Talaşlı İmalat', level: 1 })).toBeVisible();
-  expect(await cardTitles(page)).toEqual([
-    'Dashboard',
-    'Görevler',
-    'Raporlar',
-    'Kapasite Planlayıcı',
-  ]);
+  await expect
+    .poll(() => cardTitles(page))
+    .toEqual(['Dashboard', 'Görevler', 'Raporlar', 'Kapasite Planlayıcı']);
   expect(await page.evaluate(() => (window as Window & { __spaMarker?: string }).__spaMarker)).toBe(
     'still-here',
   );
@@ -166,7 +163,7 @@ test('a user with some grants sees only their lanes and figures', async ({
   await page.goto('/manufacturing/welding/');
   await expect(main.getByRole('heading', { name: 'Kaynak Modülü' })).toBeVisible();
   // Puantaj Onayı follows the time entries grant (ROUTE_ACCESS_INHERITS).
-  expect(await cardTitles(page)).toEqual(['Zaman Kayıtları', 'Puantaj Onayı']);
+  await expect.poll(() => cardTitles(page)).toEqual(['Zaman Kayıtları', 'Puantaj Onayı']);
 
   await page.goto('/manufacturing/machining/');
   await expect(main.getByRole('heading', { name: 'Erişim yetkiniz yok' })).toBeVisible();

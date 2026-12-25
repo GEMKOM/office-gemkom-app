@@ -51,12 +51,9 @@ test('admin: landing page -> Talepler, approvals on the avatar -> Onaylar, all c
   await menu.getByRole('button', { name: 'Talepler' }).click();
   await expect(page).toHaveURL(/\/general\/?$/);
   await expect(main.getByRole('heading', { level: 1, name: 'Talepler' })).toBeVisible();
-  expect(await cardTitles(page)).toEqual([
-    'Departman Talepleri',
-    'Vinç Talepleri',
-    'Bakım Talepleri',
-    'Fason Talepleri',
-  ]);
+  await expect
+    .poll(() => cardTitles(page))
+    .toEqual(['Departman Talepleri', 'Vinç Talepleri', 'Bakım Talepleri', 'Fason Talepleri']);
 
   // Every approval is in Onaylar, in the user menu: the avatar wears the total.
   const avatar = page.getByRole('button', { name: /, 4 onay bekliyor$/ }).first();
@@ -66,7 +63,10 @@ test('admin: landing page -> Talepler, approvals on the avatar -> Onaylar, all c
   // The overtime tab is the first with something waiting; its page sits inside.
   await expect(page).toHaveURL(/\/approvals\/?$/);
   await expect(main.getByRole('heading', { level: 1, name: 'Onaylar' })).toBeVisible();
-  await expect(main.getByRole('tab', { name: /Mesai talepleri/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(main.getByRole('tab', { name: /Mesai talepleri/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await expect(main.getByRole('heading', { name: 'Onayladığım Mesai Talepleri' })).toBeVisible();
   // Its own band is left out: one title on the page.
   await expect(main.getByRole('heading', { level: 1 })).toHaveCount(1);
@@ -80,7 +80,11 @@ test("Departman / Vinç Talepleri open the user's own requests; the old hub addr
 }) => {
   const session = await seedSession(page, {
     admin: false,
-    grants: ['/general/department-requests/list/', '/general/crane-requests/list/', '/general/crane-requests/prices/'],
+    grants: [
+      '/general/department-requests/list/',
+      '/general/crane-requests/list/',
+      '/general/crane-requests/prices/',
+    ],
   });
   const backend = await mockBackend(
     page,
@@ -90,7 +94,9 @@ test("Departman / Vinç Talepleri open the user's own requests; the old hub addr
         json: { id: 31, title: 'Bakım malzemesi', status: 'submitted', items: [], files: [] },
       },
       'GET /cranes/requests/': { json: paginated([]) },
-      'GET /cranes/requests/my_permissions/': { json: { can_complete: false, can_manage_prices: false } },
+      'GET /cranes/requests/my_permissions/': {
+        json: { can_complete: false, can_manage_prices: false },
+      },
     },
     { session },
   );
@@ -128,12 +134,18 @@ test.describe('a user with only some grants', () => {
     const backend = await mockBackend(page, {}, { session });
 
     await page.goto('/');
-    await expect(page.getByRole('main').getByRole('heading', { level: 1, name: /, E2E$/ })).toBeVisible();
-    await expect(page.getByRole('main').getByRole('heading', { name: 'Çalışma Alanları' })).toHaveCount(0);
+    await expect(
+      page.getByRole('main').getByRole('heading', { level: 1, name: /, E2E$/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('main').getByRole('heading', { name: 'Çalışma Alanları' }),
+    ).toHaveCount(0);
 
     // Talepler has nothing for them (no department / crane / fason grant).
     await page.goto('/general/');
-    await expect(page.getByRole('main').getByRole('heading', { level: 1, name: 'Talepler' })).toBeVisible();
+    await expect(
+      page.getByRole('main').getByRole('heading', { level: 1, name: 'Talepler' }),
+    ).toBeVisible();
     expect(await cardTitles(page)).toEqual([]);
 
     // Mesailer moved to İnsan Kaynakları; the old address forwards, the old grants still open it.
@@ -153,9 +165,13 @@ test.describe('a user with only some grants', () => {
     await mockBackend(page, {}, { session });
 
     await page.goto('/it/');
-    await expect(page.getByRole('main').getByRole('heading', { name: 'Erişim yetkiniz yok' })).toBeVisible();
+    await expect(
+      page.getByRole('main').getByRole('heading', { name: 'Erişim yetkiniz yok' }),
+    ).toBeVisible();
 
     await page.goto('/general/vacation/');
-    await expect(page.getByRole('main').getByRole('heading', { name: 'Erişim yetkiniz yok' })).toBeVisible();
+    await expect(
+      page.getByRole('main').getByRole('heading', { name: 'Erişim yetkiniz yok' }),
+    ).toBeVisible();
   });
 });
