@@ -2,6 +2,7 @@ import { authedFetch } from '@/auth/authService';
 import { ModalsProvider } from '@mantine/modals';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useLocation } from 'react-router';
+import { pickShape as pickOption } from '@/test/plateShape';
 import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
 import {
@@ -368,6 +369,109 @@ it('design: Tamamla on a job order task opens the release form and posts the rel
     revision_code: '',
     auto_complete_design_task: true,
   });
+});
+
+it('design: "Yüksek riskli" goes with the release only when ticked', async () => {
+  detail = { ...MAIN, department: 'design' };
+  renderPage(DESIGN_TASKS, '/design/projects/');
+  await screen.findByText('Konveyör Hattı');
+  fireEvent.click(screen.getByRole('button', { name: 'Tamamla' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Teknik Çizim Yayını Oluştur' });
+  fireEvent.change(within(dialog).getByLabelText(/Klasör Yolu/), { target: { value: 'C:\\X' } });
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Yüksek riskli' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() =>
+    expect(calls().find((c) => c.url.pathname === '/projects/drawing-releases/')?.body).toEqual({
+      job_order: '254-01',
+      folder_path: 'C:\\X',
+      changelog: '',
+      revision_code: '',
+      auto_complete_design_task: true,
+      high_risk: true,
+    }),
+  );
+});
+
+it('design: the review tab approves through the checklist', async () => {
+  detail = { ...MAIN, department: 'design', pending_approval_release_id: 41 };
+  const release = {
+    id: 41,
+    revision_code: 'B2',
+    folder_path: 'C:\\X',
+    status: 'pending_approval',
+    can_approve: true,
+    vote_roles: ['design'],
+    approval_state: { approval_count: 2, required_count: 2, has_lead_approval: true },
+    external_review_required: true,
+    external_review_reasons: [
+      { code: 'high_risk', label: 'Yayınlayan yüksek riskli olarak işaretledi' },
+    ],
+    approvals: [],
+  };
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/projects/drawing-releases/41/') return json(release);
+    if (path === '/projects/drawing-releases/41/approve/')
+      return json({ message: 'Değerlendirmeniz kaydedildi', published: false });
+    return base(url, init);
+  });
+  renderPage(DESIGN_TASKS, '/design/projects/?task=1');
+  const dialog = await screen.findByRole('dialog', { name: 'Görev İşlemleri' });
+  // Two design approvals are in; what is missing is said.
+  expect(await within(dialog).findByText('Dış inceleme:')).toBeInTheDocument();
+  expect(within(dialog).getAllByText('Bekleniyor').length).toBeGreaterThan(0);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Olumlu' }));
+
+  const approve = await screen.findByRole('dialog', { name: 'Olumlu Değerlendirme' });
+  fireEvent.click(within(approve).getByRole('button', { name: 'Olumlu Değerlendir' }));
+  await waitFor(() =>
+    expect(notify.error).toHaveBeenCalledWith('Kontrol listesindeki her madde yanıtlanmalıdır'),
+  );
+  expect(calls().some((c) => c.url.pathname.endsWith('/approve/'))).toBe(false);
+  for (const group of within(approve).getAllByRole('radiogroup')) {
+    fireEvent.click(within(group).getByRole('radio', { name: 'Kontrol edildi' }));
+  }
+  fireEvent.click(within(approve).getByRole('button', { name: 'Olumlu Değerlendir' }));
+  await waitFor(() =>
+    expect(calls().find((c) => c.url.pathname.endsWith('/approve/'))?.body).toEqual({
+      checklist: {
+        dimensions: 'checked',
+        tolerances: 'checked',
+        material: 'checked',
+        bom: 'checked',
+        weld_symbols: 'checked',
+        mating_fit: 'checked',
+      },
+    }),
+  );
+});
+
+it('design: starting a revision asks why, but not where it was caught', async () => {
+  detail = { ...MAIN, department: 'design', current_release_id: 40 };
+  renderPage(DESIGN_TASKS, '/design/projects/?task=1');
+  const dialog = await screen.findByRole('dialog', { name: 'Görev İşlemleri' });
+  fireEvent.click(await within(dialog).findByRole('tab', { name: 'Revizyonu Kendi Başlat' }));
+  fireEvent.change(await within(dialog).findByLabelText(/Revizyon Nedeni/), {
+    target: { value: 'Müşteri flanşı değiştirdi' },
+  });
+  expect(within(dialog).queryByRole('combobox', { name: 'Nerede Fark Edildi' })).toBeNull();
+
+  // The reason alone does not start it.
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Revizyonu Başlat' }));
+  expect(await within(dialog).findByText('Neden seçilmelidir')).toBeInTheDocument();
+  expect(calls().some((c) => c.url.pathname.endsWith('/self_revision/'))).toBe(false);
+
+  await pickOption(dialog, 'Neden', 'Müşteri değişikliği');
+  await pickOption(dialog, 'Önem Derecesi', 'Orta');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Revizyonu Başlat' }));
+  await waitFor(() =>
+    expect(calls().find((c) => c.url.pathname.endsWith('/self_revision/'))?.body).toEqual({
+      reason: 'Müşteri flanşı değiştirdi',
+      cause: 'customer_change',
+      severity: 'medium',
+    }),
+  );
 });
 
 it('Gantt view asks for the visible month, ordered by start date', async () => {

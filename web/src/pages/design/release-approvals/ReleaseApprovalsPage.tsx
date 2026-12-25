@@ -1,26 +1,20 @@
-import { Button, Code, Tabs, Text, Textarea } from '@mantine/core';
+import { Button, Code, Group, Tabs, Text } from '@mantine/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   completedReviewsQueryOptions,
   drawingReleaseQueryOptions,
   pendingReleasesQueryOptions,
-  useApproveRelease,
-  useRejectRelease,
   type CompletedReviewParams,
   type DrawingRelease,
 } from '@/api/projects/design';
 import { useUsers } from '@/api/reference/users';
-import { formatDateTime } from '@/lib/format';
 import {
-  confirm,
   DataTable,
   DetailModal,
   FaIcon,
   FilterBar,
-  FormModal,
   fromOrdering,
-  ModalSection,
   notify,
   PageHeader,
   Panel,
@@ -30,6 +24,14 @@ import {
   type RowAction,
 } from '@/ui';
 import { TopicDiscussion } from '../../shared/topic-discussion/TopicDiscussion';
+import { ApproveReleaseModal } from '../drawing-review/ApproveReleaseModal';
+import { RejectReleaseModal } from '../drawing-review/RejectReleaseModal';
+import {
+  ExternalReviewBadge,
+  ExternalReviewPanel,
+  ReleaseReturns,
+  ReviewRounds,
+} from '../drawing-review/ReviewPanels';
 import {
   approvalProgress,
   COMPLETED_STATUS_CHOICES,
@@ -78,65 +80,6 @@ function positiveInt(value: string, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
-function RejectModal({
-  release,
-  onClose,
-  onRejected,
-}: {
-  release: DrawingRelease;
-  onClose: () => void;
-  onRejected: () => void;
-}) {
-  const [reason, setReason] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const reject = useRejectRelease();
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!reason.trim()) {
-      setError('Reddetme nedeni gereklidir');
-      return;
-    }
-    try {
-      await reject.mutateAsync({ id: release.id, reason: reason.trim() });
-      notify.success('Yayın reddedildi');
-      onRejected();
-    } catch (err) {
-      console.error('Error rejecting release:', err);
-      notify.error('Yayın reddedilirken hata oluştu');
-    }
-  };
-  return (
-    <FormModal
-      opened
-      onClose={onClose}
-      title="Yayını Reddet"
-      subtitle={`${release.job_order_no || ''} · ${revisionLabel(release)}`}
-      icon="fas fa-times-circle"
-      size={560}
-      submitLabel="Reddet"
-      submitIcon="fas fa-times"
-      submitting={reject.isPending}
-      onSubmit={(event) => void submit(event)}
-    >
-      <ModalSection title="Reddetme Nedeni">
-        <Textarea
-          label="Reddetme Nedeni"
-          withAsterisk
-          rows={4}
-          placeholder="Reddetme nedenini açıklayın..."
-          value={reason}
-          error={error}
-          data-autofocus
-          onChange={(event) => {
-            setReason(event.currentTarget.value);
-            setError(null);
-          }}
-        />
-      </ModalSection>
-    </FormModal>
-  );
-}
-
 function ReleaseDetailModal({
   releaseId,
   opened,
@@ -162,7 +105,6 @@ function ReleaseDetailModal({
   }, [detail.isError]);
 
   const isPending = release?.status === 'pending_approval';
-  const approvals = release?.approvals ?? [];
   return (
     <DetailModal
       opened={opened}
@@ -207,7 +149,16 @@ function ReleaseDetailModal({
                   { label: 'İş Emri', span: 4, value: release.job_order_no },
                   { label: 'Başlık', span: 8, value: release.job_order_title },
                   { label: 'Oluşturan', span: 4, value: release.released_by_name },
-                  { label: 'Durum', span: 4, render: <ReleaseStatusBadge release={release} /> },
+                  {
+                    label: 'Durum',
+                    span: 4,
+                    render: (
+                      <Group gap="xs">
+                        <ReleaseStatusBadge release={release} />
+                        <ExternalReviewBadge release={release} />
+                      </Group>
+                    ),
+                  },
                   isPending
                     ? { label: 'İnceleme', span: 4, value: approvalProgress(release) }
                     : {
@@ -230,26 +181,22 @@ function ReleaseDetailModal({
                       </Code>
                     ),
                   },
-                  {
-                    label: 'İnceleyenler',
-                    span: 12,
-                    hidden: isPending,
-                    render: approvals.length ? (
-                      <ul style={{ margin: 0, paddingLeft: 18 }}>
-                        {approvals.map((a, index) => (
-                          <li key={index}>
-                            {a.approver_name || '-'} — {a.decision_display || a.decision || ''} (
-                            {a.created_at ? formatDateTime(a.created_at) : '-'})
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <Text c="dimmed" size="sm">
-                        Kayıt yok
-                      </Text>
-                    ),
-                  },
                 ],
+              },
+              {
+                title: 'Dış İnceleme',
+                icon: 'fas fa-user-shield',
+                content: <ExternalReviewPanel release={release} />,
+              },
+              {
+                title: 'İnceleme Geçmişi',
+                icon: 'fas fa-clock-rotate-left',
+                content: <ReviewRounds release={release} />,
+              },
+              {
+                title: 'Geri Dönüşler',
+                icon: 'fas fa-rotate-left',
+                content: <ReleaseReturns release={release} />,
               },
               {
                 title: 'Tartışma',
@@ -365,31 +312,9 @@ export function ReleaseApprovalsPage({ embedded = false }: EmbeddableProps = {})
 
   // ---- details and decisions ----
   const [rejecting, setRejecting] = useState<DrawingRelease | null>(null);
-  const approve = useApproveRelease();
+  const [approving, setApproving] = useState<DrawingRelease | null>(null);
   const openDetails = (release: DrawingRelease) => apply({ release_id: String(release.id) });
   const closeDetails = () => apply({ release_id: '' });
-
-  const approveRelease = async (release: DrawingRelease) => {
-    const ok = await confirm({
-      title: 'Olumlu Değerlendirme',
-      icon: 'fas fa-check-circle',
-      message: 'Bu teknik çizim yayınını olumlu değerlendirmek istediğinizden emin misiniz?',
-      details: `${release.job_order_no || ''} · ${revisionLabel(release)}`,
-      confirmLabel: 'Evet, Olumlu',
-      cancelLabel: 'İptal',
-    });
-    if (!ok) return;
-    try {
-      const response = await approve.mutateAsync(release.id);
-      notify.success(response?.message || 'Değerlendirmeniz kaydedildi');
-      // Published: the review is over, so the details go. Otherwise they stay
-      // open and show the new count (the detail query was invalidated).
-      if (response?.published) closeDetails();
-    } catch (error) {
-      console.error('Error approving release:', error);
-      notify.error('Değerlendirme kaydedilirken hata oluştu');
-    }
-  };
 
   const pendingActions = (row: DrawingRelease): RowAction<DrawingRelease>[] => [
     { key: 'view', label: 'İncele', icon: 'fas fa-eye', onClick: openDetails },
@@ -398,7 +323,7 @@ export function ReleaseApprovalsPage({ embedded = false }: EmbeddableProps = {})
       label: 'Olumlu',
       icon: 'fas fa-check',
       hidden: row.can_approve !== true,
-      onClick: (r) => void approveRelease(r),
+      onClick: setApproving,
     },
     {
       key: 'reject',
@@ -541,16 +466,31 @@ export function ReleaseApprovalsPage({ embedded = false }: EmbeddableProps = {})
         <ReleaseDetailModal
           key={values.release_id}
           releaseId={values.release_id}
-          opened={!rejecting}
-          onApprove={(release) => void approveRelease(release)}
+          opened={!rejecting && !approving}
+          onApprove={setApproving}
           onReject={setRejecting}
           onClose={closeDetails}
         />
       ) : null}
 
+      {approving ? (
+        <ApproveReleaseModal
+          releaseId={approving.id}
+          subtitle={`${approving.job_order_no || ''} · ${revisionLabel(approving)}`}
+          onClose={() => setApproving(null)}
+          onApproved={(response) => {
+            setApproving(null);
+            // Published: the review is over, so the details go. Otherwise they
+            // stay open and show the new count (the detail query was invalidated).
+            if (response?.published) closeDetails();
+          }}
+        />
+      ) : null}
+
       {rejecting ? (
-        <RejectModal
-          release={rejecting}
+        <RejectReleaseModal
+          releaseId={rejecting.id}
+          subtitle={`${rejecting.job_order_no || ''} · ${revisionLabel(rejecting)}`}
           onClose={() => setRejecting(null)}
           onRejected={() => {
             setRejecting(null);

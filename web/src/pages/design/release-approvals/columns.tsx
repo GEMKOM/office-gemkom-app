@@ -1,4 +1,4 @@
-import { ActionIcon, Group, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Badge, Group, Text, Tooltip } from '@mantine/core';
 import type { DrawingRelease } from '@/api/projects/design';
 import { formatDateTime } from '@/lib/format';
 import { FaIcon, notify, StatusBadge, type DataTableColumn, type StatusFamily } from '@/ui';
@@ -32,6 +32,25 @@ export function revisionLabel(release: DrawingRelease): string {
 export function approvalProgress(release: DrawingRelease): string {
   const state = release.approval_state;
   return `${state?.approval_count || 0}/${state?.required_count || 2}`;
+}
+
+/** The pending list's "Dış İnceleme" cell: needed or not, and how far it is. */
+function externalReviewCell(release: DrawingRelease) {
+  if (!release.external_review_required) return <Text c="dimmed">-</Text>;
+  const state = release.approval_state;
+  const reasons = (release.external_review_reasons ?? []).map((r) => r.label).join(', ');
+  const [color, label] = state?.has_external_approval
+    ? ['green', 'Onaylandı']
+    : state?.external_review_waived
+      ? ['gray', 'İnceleyici yok']
+      : ['grape', 'Bekleniyor'];
+  return (
+    <Tooltip label={reasons || 'Dış inceleme gerekli'} withArrow>
+      <Badge color={color} variant="light">
+        {label}
+      </Badge>
+    </Tooltip>
+  );
 }
 
 export async function copyFolderPath(path: string | null | undefined) {
@@ -125,6 +144,12 @@ export const pendingColumns: DataTableColumn<DrawingRelease>[] = [
     header: 'Değerlendirme',
     width: 110,
     render: (row) => approvalProgress(row),
+  },
+  {
+    key: 'external_review_required',
+    header: 'Dış İnceleme',
+    width: 150,
+    render: (row) => externalReviewCell(row),
   },
   {
     key: 'released_at',

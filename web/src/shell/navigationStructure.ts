@@ -145,6 +145,11 @@ export const NAVIGATION_STRUCTURE: NavTree = {
         icon: 'fas fa-search',
         children: {},
       },
+      '/design/drawing-quality': {
+        label: 'Çizim Kalite Raporu',
+        icon: 'fas fa-chart-column',
+        children: {},
+      },
     },
   },
   '/planning': {

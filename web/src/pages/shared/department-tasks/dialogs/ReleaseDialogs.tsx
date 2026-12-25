@@ -5,7 +5,6 @@ import {
   createRelease,
   resubmitRelease,
   selfStartRevision,
-  useRejectRelease,
   type DrawingRelease,
   type ReleaseInput,
 } from '@/api/projects/design';
@@ -15,6 +14,14 @@ import {
   type DepartmentTask,
 } from '@/api/projects/departmentTasks';
 import { FaIcon, FormModal, ModalSection, notify, RichTextEditor } from '@/ui';
+import { RejectReleaseModal } from '@/pages/design/drawing-review/RejectReleaseModal';
+import { ReturnCategoryFields } from '@/pages/design/drawing-review/ReturnCategoryFields';
+import {
+  emptyReturnCategories,
+  returnCategoryPayload,
+  validateReturnCategories,
+  type ReturnCategoryErrors,
+} from '@/pages/design/drawing-review/returnCategories';
 import { useDepartmentTasks } from '../context';
 import { canSubmitNewDesignRelease, legacyErrorText } from '../logic';
 import { jobOrderLabel } from '../tabs/SimpleTabs';
@@ -83,6 +90,27 @@ function ReleaseFields({
 }
 
 /**
+ * "Yüksek riskli": the releaser's own call that this drawing set should also
+ * be seen by the external reviewer before it is published.
+ */
+export function HighRiskCheckbox({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <Checkbox
+      label="Yüksek riskli"
+      description="İşaretlendiğinde yayın, iki tasarım onayına ek olarak dış inceleyicinin onayını da bekler"
+      checked={checked}
+      onChange={(e) => onChange(e.currentTarget.checked)}
+    />
+  );
+}
+
+/**
  * Legacy showCreateReleaseModal + its save (and showResubmitReleaseModal):
  * "Teknik Çizim Yayını Oluştur" for a design task.
  */
@@ -100,6 +128,7 @@ export function ReleaseDialog({
     hardcopy_count: (release?.hardcopy_count as number | undefined) ?? ('' as number | string),
     changelog: release?.changelog || (isSubtask && task.title ? task.title : ''),
     auto_complete_design_task: !isSubtask,
+    high_risk: release?.high_risk === true,
   });
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -129,6 +158,7 @@ export function ReleaseDialog({
         data.auto_complete_design_task = values.auto_complete_design_task !== false;
       const copies = hardcopy(values.hardcopy_count);
       if (copies !== undefined) data.hardcopy_count = copies;
+      if (values.high_risk) data.high_risk = true;
       if (!data.folder_path.trim()) return void notify.error('Klasör yolu gereklidir');
 
       inFlight.current = true;
@@ -191,6 +221,7 @@ export function ReleaseDialog({
             checked={values.auto_complete_design_task}
             onChange={(e) => set('auto_complete_design_task', e.currentTarget.checked)}
           />
+          <HighRiskCheckbox checked={values.high_risk} onChange={(v) => set('high_risk', v)} />
         </Stack>
       </ModalSection>
     </FormModal>
@@ -207,6 +238,7 @@ export function SubtaskCompleteDialog({ task, onClose }: Props & { task: Departm
     revision_code: '',
     hardcopy_count: '' as number | string,
     changelog: task.title || '',
+    high_risk: false,
   });
   const [busy, setBusy] = useState(false);
   const set = (key: string, value: unknown) => setValues((v) => ({ ...v, [key]: value }));
@@ -234,6 +266,7 @@ export function SubtaskCompleteDialog({ task, onClose }: Props & { task: Departm
         };
         const copies = hardcopy(values.hardcopy_count);
         if (copies !== undefined) data.hardcopy_count = copies;
+        if (values.high_risk) data.high_risk = true;
         if (!data.folder_path.trim()) return void notify.error('Klasör yolu gereklidir');
         await createRelease(data);
         const response = await completeDepartmentTask(task.id);
@@ -295,13 +328,16 @@ export function SubtaskCompleteDialog({ task, onClose }: Props & { task: Departm
             </Stack>
           </ModalSection>
           <ModalSection title="Değişiklik Günlüğü" icon="fas fa-edit">
-            <RichTextEditor
-              label="Değişiklik Günlüğü"
-              description="Değişiklik günlüğü (@mention ile kullanıcıları bildirebilirsiniz) - Opsiyonel"
-              placeholder={CHANGELOG_PLACEHOLDER}
-              value={values.changelog}
-              onChange={(v) => set('changelog', v)}
-            />
+            <Stack gap="sm">
+              <RichTextEditor
+                label="Değişiklik Günlüğü"
+                description="Değişiklik günlüğü (@mention ile kullanıcıları bildirebilirsiniz) - Opsiyonel"
+                placeholder={CHANGELOG_PLACEHOLDER}
+                value={values.changelog}
+                onChange={(v) => set('changelog', v)}
+              />
+              <HighRiskCheckbox checked={values.high_risk} onChange={(v) => set('high_risk', v)} />
+            </Stack>
           </ModalSection>
         </>
       ) : null}
@@ -318,6 +354,7 @@ export function CompleteRevisionDialog({ task, onClose }: Props & { task: Depart
     hardcopy_count: '' as number | string,
     changelog: '',
     topic_content: '',
+    high_risk: false,
   });
   const [busy, setBusy] = useState(false);
   const set = (key: string, value: unknown) => setValues((v) => ({ ...v, [key]: value }));
@@ -338,6 +375,7 @@ export function CompleteRevisionDialog({ task, onClose }: Props & { task: Depart
         changelog: values.changelog.trim(),
         ...(copies !== undefined ? { hardcopy_count: copies } : {}),
         ...(values.topic_content.trim() ? { topic_content: values.topic_content.trim() } : {}),
+        ...(values.high_risk ? { high_risk: true } : {}),
       });
       notify.success(
         'Revizyon tamamlandı ve yeni yayın incelemeye gönderildi. İş emri inceleme tamamlandıktan sonra devam edecektir.',
@@ -399,14 +437,17 @@ export function CompleteRevisionDialog({ task, onClose }: Props & { task: Depart
         </Stack>
       </ModalSection>
       <ModalSection title="Değişiklik Günlüğü" icon="fas fa-edit">
-        <RichTextEditor
-          label="Değişiklik Günlüğü"
-          withAsterisk
-          description="Değişiklik günlüğü (@mention destekli)"
-          placeholder={'Değişiklikleri yazın...\n\n@mention ile kullanıcıları bildirebilirsiniz'}
-          value={values.changelog}
-          onChange={(v) => set('changelog', v)}
-        />
+        <Stack gap="sm">
+          <RichTextEditor
+            label="Değişiklik Günlüğü"
+            withAsterisk
+            description="Değişiklik günlüğü (@mention destekli)"
+            placeholder={'Değişiklikleri yazın...\n\n@mention ile kullanıcıları bildirebilirsiniz'}
+            value={values.changelog}
+            onChange={(v) => set('changelog', v)}
+          />
+          <HighRiskCheckbox checked={values.high_risk} onChange={(v) => set('high_risk', v)} />
+        </Stack>
       </ModalSection>
       <ModalSection title="Konu Mesajı (Opsiyonel)" icon="fas fa-comment-dots">
         <RichTextEditor
@@ -423,49 +464,23 @@ export function CompleteRevisionDialog({ task, onClose }: Props & { task: Depart
   );
 }
 
-/** Legacy handleRejectReleaseFromTask + releaseApprovalRejectModal save. */
+/** Legacy handleRejectReleaseFromTask: the review page's own rejection form. */
 export function RejectReleaseDialog({
   releaseId,
   taskId,
   onClose,
 }: Props & { releaseId: number; taskId: number }) {
   const { refreshRow, closeTask } = useDepartmentTasks();
-  const reject = useRejectRelease();
-  const [reason, setReason] = useState('');
-  const save = async () => {
-    if (!reason.trim()) return void notify.error('Reddetme nedeni gereklidir');
-    try {
-      await reject.mutateAsync({ id: releaseId, reason: reason.trim() });
-      notify.success('Yayın reddedildi');
-      onClose();
-      await refreshRow(taskId);
-      closeTask();
-    } catch {
-      notify.error('Yayın reddedilirken hata oluştu');
-    }
-  };
   return (
-    <FormModal
-      opened
+    <RejectReleaseModal
+      releaseId={releaseId}
       onClose={onClose}
-      size="md"
-      title="Yayını Reddet"
-      icon="fas fa-times-circle"
-      submitLabel="Reddet"
-      onSubmit={() => void save()}
-      submitting={reject.isPending}
-    >
-      <ModalSection title="Reddetme Nedeni" icon="fas fa-times-circle">
-        <Textarea
-          label="Reddetme Nedeni"
-          withAsterisk
-          rows={4}
-          placeholder="Reddetme nedenini açıklayın..."
-          value={reason}
-          onChange={(e) => setReason(e.currentTarget.value)}
-        />
-      </ModalSection>
-    </FormModal>
+      onRejected={() => {
+        onClose();
+        void refreshRow(taskId);
+        closeTask();
+      }}
+    />
   );
 }
 
@@ -476,12 +491,20 @@ export function RejectReleaseDialog({
 export function SelfStartRevisionDialog({ task, onClose }: Props & { task: DepartmentTask }) {
   const { refreshRow } = useDepartmentTasks();
   const [reason, setReason] = useState('');
+  const [categories, setCategories] = useState(() => emptyReturnCategories());
+  const [errors, setErrors] = useState<ReturnCategoryErrors>({});
   const [busy, setBusy] = useState(false);
   const save = async () => {
     if (!reason.trim()) return void notify.error('Lütfen revizyon nedenini girin');
+    const missing = validateReturnCategories(categories, { withCaughtAt: false });
+    setErrors(missing);
+    if (Object.keys(missing).length) return;
     setBusy(true);
     try {
-      await selfStartRevision(task.current_release_id!, reason.trim());
+      await selfStartRevision(task.current_release_id!, {
+        reason: reason.trim(),
+        ...returnCategoryPayload(categories, { withCaughtAt: false }),
+      });
       notify.success('Revizyon başlatıldı');
       void refreshRow(task.id);
     } catch (error) {
@@ -495,7 +518,7 @@ export function SelfStartRevisionDialog({ task, onClose }: Props & { task: Depar
     <FormModal
       opened
       onClose={onClose}
-      size="md"
+      size="lg"
       title="Onay"
       icon="fas fa-rotate"
       submitLabel="Evet, Başlat"
@@ -507,15 +530,26 @@ export function SelfStartRevisionDialog({ task, onClose }: Props & { task: Depar
         Bu yayın için revizyonu dış talep olmadan kendi başınıza başlatmak istediğinize emin
         misiniz?
       </p>
-      <Textarea
-        label="Revizyon Nedeni"
-        withAsterisk
-        rows={3}
-        placeholder="Revizyon nedenini açıklayın..."
-        description="Revizyon nedenini belirtmek zorunludur."
-        value={reason}
-        onChange={(e) => setReason(e.currentTarget.value)}
-      />
+      <Stack gap="sm">
+        <Textarea
+          label="Revizyon Nedeni"
+          withAsterisk
+          rows={3}
+          placeholder="Revizyon nedenini açıklayın..."
+          description="Revizyon nedenini belirtmek zorunludur."
+          value={reason}
+          onChange={(e) => setReason(e.currentTarget.value)}
+        />
+        <ReturnCategoryFields
+          values={categories}
+          errors={errors}
+          withCaughtAt={false}
+          onChange={(next) => {
+            setCategories(next);
+            setErrors({});
+          }}
+        />
+      </Stack>
     </FormModal>
   );
 }

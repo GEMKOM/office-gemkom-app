@@ -57,6 +57,8 @@ export interface SessionOptions {
   admin?: boolean;
   /** Page routes to grant, e.g. ['/sales/customers/']; written as "Page: <route>" permissions. */
   grants?: string[];
+  /** Permission codenames to grant that are not pages, e.g. ['manage_quiz']. */
+  codenames?: string[];
   /** Extra fields merged into the user object. */
   user?: Record<string, unknown>;
   /** Show Neo's one-time hint by the rail entry. Default false: marked as seen. */
@@ -77,6 +79,9 @@ export function buildSession(options: SessionOptions = {}): SeededSession {
     const withSlash = route.endsWith('/') ? route : `${route}/`;
     const codename = `e2e_page${withSlash.replace(/[/-]+/g, '_').replace(/_$/, '')}`;
     permissions[codename] = { granted: true, name: `Page: ${withSlash}` };
+  }
+  for (const codename of options.codenames ?? []) {
+    permissions[codename] = { granted: true, name: codename };
   }
   return {
     accessToken: FAKE.accessToken,

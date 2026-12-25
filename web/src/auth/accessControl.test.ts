@@ -36,6 +36,25 @@ describe('hasRouteAccess', () => {
     expect(hasRouteAccess('/sales/customers')).toBe(false);
   });
 
+  it('the external drawing reviewer permission opens the review pages, not the rest of Dizayn', () => {
+    grant({ review_drawings_externally: { granted: true, name: 'Çizim dış inceleyici' } });
+    for (const route of [
+      '/design',
+      '/design/release-approvals?release_id=4',
+      '/design/revision-requests',
+      '/design/drawing-quality',
+    ]) {
+      expect(hasRouteAccess(route)).toBe(true);
+    }
+    expect(hasRouteAccess('/design/projects')).toBe(false);
+  });
+
+  it('a designer without that permission does not get the quality report', () => {
+    grant({ a: page('/design/'), b: page('/design/release-approvals/') });
+    expect(hasRouteAccess('/design/release-approvals')).toBe(true);
+    expect(hasRouteAccess('/design/drawing-quality')).toBe(false);
+  });
+
   it('lets admins through everywhere', () => {
     grant({}, { is_admin: true });
     expect(hasRouteAccess('/it/permissions')).toBe(true);

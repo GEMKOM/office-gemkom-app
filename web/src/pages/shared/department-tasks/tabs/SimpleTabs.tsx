@@ -1,6 +1,13 @@
 import { Alert, Button, Stack, Textarea, TextInput, Title } from '@mantine/core';
 import { useState } from 'react';
 import { selfStartRevision } from '@/api/projects/design';
+import { ReturnCategoryFields } from '@/pages/design/drawing-review/ReturnCategoryFields';
+import {
+  emptyReturnCategories,
+  returnCategoryPayload,
+  validateReturnCategories,
+  type ReturnCategoryErrors,
+} from '@/pages/design/drawing-review/returnCategories';
 import type { DepartmentTask } from '@/api/projects/departmentTasks';
 import { FaIcon, notify } from '@/ui';
 import { useTaskActions } from '../actions';
@@ -109,13 +116,21 @@ export function jobOrderLabel(task: DepartmentTask): string {
 export function SelfStartRevisionTab({ task }: { task: DepartmentTask }) {
   const { closeTask, refreshRow } = useDepartmentTasks();
   const [reason, setReason] = useState('');
+  const [categories, setCategories] = useState(() => emptyReturnCategories());
+  const [errors, setErrors] = useState<ReturnCategoryErrors>({});
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     if (!task.current_release_id) return void notify.error('Mevcut yayın bulunamadı');
     if (!reason.trim()) return void notify.error('Lütfen revizyon nedenini girin');
+    const missing = validateReturnCategories(categories, { withCaughtAt: false });
+    setErrors(missing);
+    if (Object.keys(missing).length) return;
     setBusy(true);
     try {
-      await selfStartRevision(task.current_release_id, reason.trim());
+      await selfStartRevision(task.current_release_id, {
+        reason: reason.trim(),
+        ...returnCategoryPayload(categories, { withCaughtAt: false }),
+      });
       notify.success('Revizyon başlatıldı');
       closeTask();
       void refreshRow(task.id);
@@ -142,6 +157,15 @@ export function SelfStartRevisionTab({ task }: { task: DepartmentTask }) {
         description="Revizyon nedenini belirtmek zorunludur."
         value={reason}
         onChange={(e) => setReason(e.currentTarget.value)}
+      />
+      <ReturnCategoryFields
+        values={categories}
+        errors={errors}
+        withCaughtAt={false}
+        onChange={(next) => {
+          setCategories(next);
+          setErrors({});
+        }}
       />
       <div>
         <Button
