@@ -6,12 +6,16 @@ import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
 import { StockCountsPage } from './StockCountsPage';
 
+// What the signed-in user holds: the warehouse by default; 'enter_stock_count'
+// alone is someone who only keys a count in (Sayım veri girişi).
+const granted = vi.hoisted(() => new Set<string>(['access_warehouse']));
+
 vi.mock('@/auth/authService', () => ({
   authedFetch: vi.fn(),
   // A warehouse user: may create, count and submit. Approving is the count's can_approve.
   isAdmin: () => false,
   isSuperuser: () => false,
-  hasPerm: (code: string) => code === 'access_warehouse',
+  hasPerm: (code: string) => granted.has(code),
 }));
 vi.mock('@/lib/backend', () => ({ backendBase: 'https://api.test' }));
 
@@ -393,6 +397,8 @@ function codeLookup(typed: string, cards: { code: string }[], all = cards) {
 }
 
 beforeEach(() => {
+  granted.clear();
+  granted.add('access_warehouse');
   status = 'draft';
   canApprove = false;
   warehouse = 'HAMMADDE';
@@ -489,6 +495,10 @@ beforeEach(() => {
     if (method === 'POST' && path === `${base}submit/`) {
       if (submitError) return json({ detail: submitError }, 400);
       status = 'review';
+      return json(COUNT());
+    }
+    if (method === 'POST' && path === `${base}cancel/`) {
+      status = 'cancelled';
       return json(COUNT());
     }
     if (method === 'POST' && path === `${base}recount/`) {
@@ -1031,4 +1041,60 @@ it('İş Emri is counted box by box: a job is opened, filled, its föy printed',
   fireEvent.click(screen.getByRole('tab', { name: /Kartlar/ }));
   const row = (await screen.findByText('CİVATA M12x40 DIN 933 8.8')).closest('tr')!;
   expect(within(row).getByText('24-118')).toBeInTheDocument();
+});
+
+describe('someone who only keys a count in (enter_stock_count)', () => {
+  beforeEach(() => {
+    granted.clear();
+    granted.add('enter_stock_count');
+  });
+
+  it('does not start a count', async () => {
+    renderPage();
+    expect(await screen.findByText('SAY-2026-0005')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Yeni Sayım' })).toBeNull();
+  });
+
+  it('enters a shelf and sends it to approval, but does not hand in or cancel the count', async () => {
+    shelfDone = true;
+    renderPage('/warehouse/counts?sayim=5&konum=4');
+    const input = await screen.findByLabelText('Sayılan 0018 0012 0040 000 002');
+    fireEvent.change(input, { target: { value: '12' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(posts('/5/lines/')).toHaveLength(1));
+    expect(screen.getByRole('button', { name: /0018 0012 0040 000 002.*satırını kaldır/ })).toBeEnabled();
+    for (const name of ['Kontrole Gönder', 'İptal']) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Onaya Gönder' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Onaya Gönder' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Evet, Gönder' }));
+    await waitFor(() => expect(posts('/5/submit-part/')[0]!.body).toEqual({ key: 'loc:4' }));
+  });
+
+  it('types a föy in but does not make or remove one', async () => {
+    sheets = [sheet({})];
+    renderPage('/warehouse/counts?sayim=5&sekme=plate');
+    expect(await screen.findByRole('button', { name: 'Föy 1 gir' })).toHaveTextContent('Gir');
+    expect(screen.queryByRole('button', { name: 'Yeni Sac Föyü' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Föy 1 sil' })).toBeNull();
+  });
+});
+
+describe('cancelling a count', () => {
+  it('is not offered to the warehouse while it counts', async () => {
+    renderPage('/warehouse/counts?sayim=5');
+    await screen.findByRole('table', { name: 'Konum ilerlemesi' });
+    expect(screen.getByRole('button', { name: 'Kontrole Gönder' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'İptal' })).toBeNull();
+  });
+
+  it('is offered to whoever approves, also while it is being counted', async () => {
+    canApprove = true;
+    renderPage('/warehouse/counts?sayim=5');
+    await screen.findByRole('table', { name: 'Konum ilerlemesi' });
+    fireEvent.click(screen.getByRole('button', { name: 'İptal' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Evet, İptal Et' }));
+    await waitFor(() => expect(posts('/5/cancel/')).toHaveLength(1));
+  });
 });
