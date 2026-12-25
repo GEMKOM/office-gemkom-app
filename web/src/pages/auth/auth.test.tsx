@@ -123,6 +123,32 @@ describe('LoginPage', () => {
     expect(screen.queryByText(LOGIN_MESSAGES.badCredentials)).not.toBeInTheDocument();
   });
 
+  // A phone that could not reach the server was told its password was wrong.
+  it('says connection error, not wrong password, when the server cannot be reached', async () => {
+    legacy.login.mockRejectedValue(new Error('UNREACHABLE'));
+    renderAt('/login');
+
+    fillLogin('ayse', 'gizli');
+
+    expect(await screen.findByText(LOGIN_MESSAGES.noConnection)).toBeInTheDocument();
+    expect(screen.queryByText(LOGIN_MESSAGES.badCredentials)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Giriş Yap' })).toBeEnabled();
+    // Typing again clears it.
+    fireEvent.change(screen.getByLabelText('Şifre'), { target: { value: 'gizli2' } });
+    expect(screen.queryByText(LOGIN_MESSAGES.noConnection)).not.toBeInTheDocument();
+  });
+
+  it('says connection error when the sign-in breaks off after the password was accepted', async () => {
+    // What a dropped connection looks like while the user and permissions load.
+    legacy.login.mockRejectedValue(new TypeError('Failed to fetch'));
+    renderAt('/login');
+
+    fillLogin('ayse', 'gizli');
+
+    expect(await screen.findByText(LOGIN_MESSAGES.noConnection)).toBeInTheDocument();
+    expect(screen.queryByText(LOGIN_MESSAGES.badCredentials)).not.toBeInTheDocument();
+  });
+
   it('asks for the username, then the password, before calling the API', () => {
     renderAt('/login');
 

@@ -22,6 +22,7 @@ export const LOGIN_MESSAGES = {
   noUsername: 'Lütfen kullanıcı adınızı girin.',
   noPassword: 'Lütfen şifrenizi girin.',
   badCredentials: 'Kullanıcı adı veya şifre hatalı. Lütfen tekrar deneyin.',
+  noConnection: 'Bağlantı hatası. Lütfen tekrar deneyin.',
   forgotSent: 'Şifre sıfırlama isteğiniz yöneticinize iletildi.',
   forgotFailed: 'Bağlantı hatası. Lütfen tekrar deneyin.',
 } as const;
@@ -80,9 +81,13 @@ export function LoginPage() {
       setBusy(false);
       if (err instanceof Error && err.message === 'FORBIDDEN') {
         setForbidden(true);
-      } else {
+      } else if (err instanceof Error && err.message === 'Login failed') {
+        // Only the server's own refusal may blame the username or password.
         setError(LOGIN_MESSAGES.badCredentials);
         passwordRef.current?.select();
+      } else {
+        // No answer from the server, or a fault on it: the password may be right.
+        setError(LOGIN_MESSAGES.noConnection);
       }
       return;
     }
