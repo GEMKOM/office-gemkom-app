@@ -27,7 +27,7 @@ test('old CNC grants open the moved pages and their hubs, nothing more', async (
   await expect(page).toHaveURL(/\/planning\/cnc-cutting\/?$/);
   await expect(main.getByRole('heading', { name: 'CNC Kesim', level: 1 })).toBeVisible();
   // Kesimler, and Sac Stoğu (the Depo page), which a cuts grant opens too.
-  expect(await cardTitles(page)).toEqual(['Kesimler', 'Sac Stoğu']);
+  await expect.poll(() => cardTitles(page)).toEqual(['Kesimler', 'Sac Stoğu']);
 
   await main.getByRole('link', { name: 'Planlama sayfasına dön' }).click();
   await expect(page).toHaveURL(/\/planning\/?$/);
