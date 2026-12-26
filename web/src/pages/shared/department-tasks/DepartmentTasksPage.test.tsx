@@ -447,6 +447,39 @@ it('design: the review tab approves through the checklist', async () => {
   );
 });
 
+it('design: a refresh that fails keeps the open approval window, and sends no vote', async () => {
+  detail = { ...MAIN, department: 'design', pending_approval_release_id: 41 };
+  const release = {
+    id: 41,
+    revision_code: 'B2',
+    folder_path: 'C:\\X',
+    status: 'pending_approval',
+    can_approve: true,
+    vote_roles: ['design'],
+    approval_state: { approval_count: 1, required_count: 2, has_lead_approval: false },
+    approvals: [],
+  };
+  let releaseReads = 0;
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) => {
+    const path = new URL(String(url)).pathname;
+    // The first read fills the tab; every later one (the window refreshes it) fails.
+    if (path === '/projects/drawing-releases/41/')
+      return (releaseReads += 1) === 1 ? json(release) : json({ detail: 'boom' }, 500);
+    return base(url, init);
+  });
+  renderPage(DESIGN_TASKS, '/design/projects/?task=1');
+  const dialog = await screen.findByRole('dialog', { name: 'Görev İşlemleri' });
+  fireEvent.click(await within(dialog).findByRole('button', { name: 'Olumlu' }));
+  const approve = await screen.findByRole('dialog', { name: 'Olumlu Değerlendirme' });
+
+  // The window stays, says the release could not be loaded, and cannot send.
+  expect(await within(approve).findByText(/Yayın bilgisi yüklenemedi/)).toBeInTheDocument();
+  expect(within(approve).getByRole('button', { name: 'Olumlu Değerlendir' })).toBeDisabled();
+  expect(screen.getByRole('dialog', { name: 'Olumlu Değerlendirme' })).toBeInTheDocument();
+  expect(calls().some((c) => c.url.pathname.endsWith('/approve/'))).toBe(false);
+});
+
 it('design: starting a revision asks why, but not where it was caught', async () => {
   detail = { ...MAIN, department: 'design', current_release_id: 40 };
   renderPage(DESIGN_TASKS, '/design/projects/?task=1');

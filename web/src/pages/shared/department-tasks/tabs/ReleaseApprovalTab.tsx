@@ -28,8 +28,11 @@ export function ReleaseApprovalTab({ task }: { task: DepartmentTask }) {
       </Center>
     );
   }
-  if (query.isError) return <Text c="red">İçerik yüklenirken hata oluştu</Text>;
+  // Only when there is nothing to show: a refresh that fails while the
+  // approval window is open must not take the window and its answers away
+  // (the window itself then says the release could not be loaded).
   const release = query.data;
+  if (!release) return <Text c="red">İçerik yüklenirken hata oluştu</Text>;
   const state = {
     ...(task.pending_release_approval_state ?? {}),
     ...(release.approval_state ?? {}),
