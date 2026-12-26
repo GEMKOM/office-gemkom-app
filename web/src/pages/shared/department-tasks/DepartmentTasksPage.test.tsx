@@ -459,10 +459,10 @@ it('design: starting a revision asks why, but not where it was caught', async ()
 
   // The reason alone does not start it.
   fireEvent.click(within(dialog).getByRole('button', { name: 'Revizyonu Başlat' }));
-  expect(await within(dialog).findByText('Neden seçilmelidir')).toBeInTheDocument();
+  expect(await within(dialog).findByText('Neden türü seçilmelidir')).toBeInTheDocument();
   expect(calls().some((c) => c.url.pathname.endsWith('/self_revision/'))).toBe(false);
 
-  await pickOption(dialog, 'Neden', 'Müşteri değişikliği');
+  await pickOption(dialog, 'Neden Türü', 'Müşteri değişikliği');
   await pickOption(dialog, 'Önem Derecesi', 'Orta');
   fireEvent.click(within(dialog).getByRole('button', { name: 'Revizyonu Başlat' }));
   await waitFor(() =>

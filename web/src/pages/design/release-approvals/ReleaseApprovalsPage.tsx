@@ -7,6 +7,7 @@ import {
   pendingReleasesQueryOptions,
   type CompletedReviewParams,
   type DrawingRelease,
+  type DrawingReturn,
 } from '@/api/projects/design';
 import { useUsers } from '@/api/reference/users';
 import {
@@ -25,12 +26,14 @@ import {
 } from '@/ui';
 import { TopicDiscussion } from '../../shared/topic-discussion/TopicDiscussion';
 import { ApproveReleaseModal } from '../drawing-review/ApproveReleaseModal';
+import { ConfirmReturnModal } from '../drawing-review/ConfirmReturnModal';
 import { RejectReleaseModal } from '../drawing-review/RejectReleaseModal';
 import {
   ExternalReviewBadge,
   ExternalReviewPanel,
   ReleaseReturns,
   ReviewRounds,
+  SetExternalReviewModal,
 } from '../drawing-review/ReviewPanels';
 import {
   approvalProgress,
@@ -95,6 +98,10 @@ function ReleaseDetailModal({
 }) {
   const detail = useQuery(drawingReleaseQueryOptions(releaseId));
   const release = detail.data;
+  // The two small windows opened from here. While one is open this window is
+  // hidden, like for a vote: stacked, one Escape would close both.
+  const [changingExternalReview, setChangingExternalReview] = useState(false);
+  const [confirming, setConfirming] = useState<DrawingReturn | null>(null);
 
   useEffect(() => {
     if (detail.isError) {
@@ -106,113 +113,129 @@ function ReleaseDetailModal({
 
   const isPending = release?.status === 'pending_approval';
   return (
-    <DetailModal
-      opened={opened}
-      onClose={onClose}
-      size="full"
-      icon="fas fa-search"
-      title={
-        release
-          ? `${release.job_order_no || ''} — Rev.${release.revision_code || release.revision_number}`
-          : 'Yayın Detayları'
-      }
-      subtitle={release?.job_order_title || undefined}
-      loading={detail.isPending}
-      footerActions={
-        release?.can_approve ? (
-          <>
-            <Button
-              color="red"
-              variant="light"
-              leftSection={<FaIcon icon="fas fa-times" />}
-              onClick={() => onReject(release)}
-            >
-              Reddet
-            </Button>
-            <Button
-              color="green"
-              leftSection={<FaIcon icon="fas fa-check" />}
-              onClick={() => onApprove(release)}
-            >
-              Olumlu
-            </Button>
-          </>
-        ) : null
-      }
-      sections={
-        release
-          ? [
-              {
-                title: 'Yayın Bilgileri',
-                icon: 'fas fa-info-circle',
-                fields: [
-                  { label: 'İş Emri', span: 4, value: release.job_order_no },
-                  { label: 'Başlık', span: 8, value: release.job_order_title },
-                  { label: 'Oluşturan', span: 4, value: release.released_by_name },
-                  {
-                    label: 'Durum',
-                    span: 4,
-                    render: (
-                      <Group gap="xs">
-                        <ReleaseStatusBadge release={release} />
-                        <ExternalReviewBadge release={release} />
-                      </Group>
-                    ),
-                  },
-                  isPending
-                    ? { label: 'İnceleme', span: 4, value: approvalProgress(release) }
-                    : {
-                        label: 'Gönderim',
-                        span: 4,
-                        value: release.released_at,
-                        type: 'datetime' as const,
-                      },
-                  {
-                    label: 'Klasör Yolu',
-                    span: 12,
-                    render: <FolderPath path={release.folder_path} />,
-                  },
-                  {
-                    label: 'Değişiklikler',
-                    span: 12,
-                    render: (
-                      <Code block style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit' }}>
-                        {release.changelog || '-'}
-                      </Code>
-                    ),
-                  },
-                ],
-              },
-              {
-                title: 'Dış İnceleme',
-                icon: 'fas fa-user-shield',
-                content: <ExternalReviewPanel release={release} />,
-              },
-              {
-                title: 'İnceleme Geçmişi',
-                icon: 'fas fa-clock-rotate-left',
-                content: <ReviewRounds release={release} />,
-              },
-              {
-                title: 'Geri Dönüşler',
-                icon: 'fas fa-rotate-left',
-                content: <ReleaseReturns release={release} />,
-              },
-              {
-                title: 'Tartışma',
-                icon: 'fas fa-comments',
-                content: release.release_topic_id ? (
-                  <TopicDiscussion topicId={release.release_topic_id} />
-                ) : (
-                  <Text c="dimmed" size="sm">
-                    Bu yayın için tartışma konusu bulunamadı.
-                  </Text>
-                ),
-              },
-            ]
-          : []
-      }
-    />
+    <>
+      <DetailModal
+        opened={opened && !changingExternalReview && !confirming}
+        onClose={onClose}
+        size="full"
+        icon="fas fa-search"
+        title={
+          release
+            ? `${release.job_order_no || ''} — Rev.${release.revision_code || release.revision_number}`
+            : 'Yayın Detayları'
+        }
+        subtitle={release?.job_order_title || undefined}
+        loading={detail.isPending}
+        footerActions={
+          release?.can_approve ? (
+            <>
+              <Button
+                color="red"
+                variant="light"
+                leftSection={<FaIcon icon="fas fa-times" />}
+                onClick={() => onReject(release)}
+              >
+                Reddet
+              </Button>
+              <Button
+                color="green"
+                leftSection={<FaIcon icon="fas fa-check" />}
+                onClick={() => onApprove(release)}
+              >
+                Olumlu
+              </Button>
+            </>
+          ) : null
+        }
+        sections={
+          release
+            ? [
+                {
+                  title: 'Yayın Bilgileri',
+                  icon: 'fas fa-info-circle',
+                  fields: [
+                    { label: 'İş Emri', span: 4, value: release.job_order_no },
+                    { label: 'Başlık', span: 8, value: release.job_order_title },
+                    { label: 'Oluşturan', span: 4, value: release.released_by_name },
+                    {
+                      label: 'Durum',
+                      span: 4,
+                      render: (
+                        <Group gap="xs">
+                          <ReleaseStatusBadge release={release} />
+                          <ExternalReviewBadge release={release} />
+                        </Group>
+                      ),
+                    },
+                    isPending
+                      ? { label: 'İnceleme', span: 4, value: approvalProgress(release) }
+                      : {
+                          label: 'Gönderim',
+                          span: 4,
+                          value: release.released_at,
+                          type: 'datetime' as const,
+                        },
+                    {
+                      label: 'Klasör Yolu',
+                      span: 12,
+                      render: <FolderPath path={release.folder_path} />,
+                    },
+                    {
+                      label: 'Değişiklikler',
+                      span: 12,
+                      render: (
+                        <Code block style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit' }}>
+                          {release.changelog || '-'}
+                        </Code>
+                      ),
+                    },
+                  ],
+                },
+                {
+                  title: 'Dış İnceleme',
+                  icon: 'fas fa-user-shield',
+                  content: (
+                    <ExternalReviewPanel
+                      release={release}
+                      onChange={() => setChangingExternalReview(true)}
+                    />
+                  ),
+                },
+                {
+                  title: 'İnceleme Geçmişi',
+                  icon: 'fas fa-clock-rotate-left',
+                  content: <ReviewRounds release={release} />,
+                },
+                {
+                  title: 'Geri Dönüşler',
+                  icon: 'fas fa-rotate-left',
+                  content: <ReleaseReturns release={release} onConfirm={setConfirming} />,
+                },
+                {
+                  title: 'Tartışma',
+                  icon: 'fas fa-comments',
+                  content: release.release_topic_id ? (
+                    <TopicDiscussion topicId={release.release_topic_id} />
+                  ) : (
+                    <Text c="dimmed" size="sm">
+                      Bu yayın için tartışma konusu bulunamadı.
+                    </Text>
+                  ),
+                },
+              ]
+            : []
+        }
+      />
+      {release && changingExternalReview ? (
+        <SetExternalReviewModal
+          release={release}
+          onClose={() => setChangingExternalReview(false)}
+        />
+      ) : null}
+      {confirming ? (
+        <ConfirmReturnModal drawingReturn={confirming} onClose={() => setConfirming(null)} />
+      ) : null}
+    </>
   );
 }
 

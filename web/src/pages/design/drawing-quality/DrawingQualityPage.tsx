@@ -3,7 +3,9 @@ import {
   Anchor,
   Badge,
   Button,
+  Center,
   Group,
+  Loader,
   NumberInput,
   SimpleGrid,
   Stack,
@@ -42,6 +44,7 @@ import {
   type FilterConfig,
 } from '@/ui';
 import { formatDuration, VOTE_ROLE_LABELS } from '../drawing-review/checklist';
+import { apiErrorText } from '../drawing-review/apiErrorText';
 import { ConfirmReturnModal } from '../drawing-review/ConfirmReturnModal';
 import { ConfirmedBadge } from '../drawing-review/ReturnCard';
 
@@ -86,6 +89,20 @@ function amount(value: string | number | null | undefined, unit: string): string
   return `${n.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${unit}`;
 }
 
+/**
+ * A report table that scrolls sideways inside its own panel when the screen is
+ * narrower than it, instead of running out of the panel and widening the page.
+ */
+function ScrollTable({ minWidth, children }: { minWidth: number; children: ReactNode }) {
+  return (
+    <Table.ScrollContainer minWidth={minWidth}>
+      <Table fz="sm" verticalSpacing={6} horizontalSpacing="md">
+        {children}
+      </Table>
+    </Table.ScrollContainer>
+  );
+}
+
 /** A count that opens the returns behind it; plain text when it is zero. */
 function CountLink({ count, label, onOpen }: { count: number; label: string; onOpen: () => void }) {
   if (!count) return <>0</>;
@@ -112,12 +129,12 @@ function Breakdown({
   return (
     <Panel title={title} icon={icon} padded={false}>
       {rows.length ? (
-        <Table fz="sm" verticalSpacing={6} horizontalSpacing="md">
+        <ScrollTable minWidth={360}>
           <Table.Thead>
             <Table.Tr>
               <Table.Th>{title}</Table.Th>
               <Table.Th ta="right">Adet</Table.Th>
-              <Table.Th ta="right">Onaylanmamış</Table.Th>
+              <Table.Th ta="right">Nedeni Doğrulanmamış</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -131,7 +148,12 @@ function Breakdown({
                     onOpen={() =>
                       onOpen({
                         title: `${title}: ${row.label}`,
-                        params: { [filterKey]: row.code },
+                        // The error type rows count design errors only; without the
+                        // cause, "Belirtilmemiş" would list every return of any cause.
+                        params:
+                          filterKey === 'error_type'
+                            ? { error_type: row.code, cause: 'design_error' }
+                            : { [filterKey]: row.code },
                       })
                     }
                   />
@@ -140,7 +162,7 @@ function Breakdown({
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </ScrollTable>
       ) : (
         <Text c="dimmed" size="sm" p="md">
           Bu aralıkta kayıt yok.
@@ -160,7 +182,7 @@ function ReleaserTable({
   return (
     <Panel title="Yayınlayana Göre" icon="fas fa-user-pen" padded={false}>
       {rows.length ? (
-        <Table fz="sm" verticalSpacing={6} horizontalSpacing="md">
+        <ScrollTable minWidth={560}>
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Yayınlayan</Table.Th>
@@ -201,7 +223,7 @@ function ReleaserTable({
                   {row.design_errors_unconfirmed ? (
                     <Text span size="xs" c="dimmed">
                       {' '}
-                      ({row.design_errors_unconfirmed} onaylanmamış)
+                      ({row.design_errors_unconfirmed} doğrulanmamış)
                     </Text>
                   ) : null}
                 </Table.Td>
@@ -209,12 +231,17 @@ function ReleaserTable({
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </ScrollTable>
       ) : (
         <Text c="dimmed" size="sm" p="md">
           Bu aralıkta yayın yok.
         </Text>
       )}
+      <Text c="dimmed" size="xs" px="md" pb="sm">
+        Yayın: bu aralıkta gönderilen yayınlar. Geri dönüş ve tasarım hatası: bu aralıkta geri dönen
+        çizimler; çizimin kendisi daha önce yayınlanmış olabilir, bu yüzden oran %100&apos;ü
+        geçebilir.
+      </Text>
     </Panel>
   );
 }
@@ -229,12 +256,12 @@ function ApproverTable({
   return (
     <Panel title="Onaylayana Göre" icon="fas fa-user-check" padded={false}>
       {rows.length ? (
-        <Table fz="sm" verticalSpacing={6} horizontalSpacing="md">
+        <ScrollTable minWidth={820}>
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Onaylayan</Table.Th>
               <Table.Th ta="right">Onay</Table.Th>
-              <Table.Th ta="right">Onayladığında Tasarım Hatası</Table.Th>
+              <Table.Th ta="right">Onayladığı Çizimlerde Tasarım Hatası</Table.Th>
               <Table.Th ta="right">Medyan Süre</Table.Th>
               <Table.Th ta="right">En Hızlı</Table.Th>
               <Table.Th ta="right">5 dk Altında</Table.Th>
@@ -260,7 +287,7 @@ function ApproverTable({
                   {row.design_errors_unconfirmed ? (
                     <Text span size="xs" c="dimmed">
                       {' '}
-                      ({row.design_errors_unconfirmed} onaylanmamış)
+                      ({row.design_errors_unconfirmed} doğrulanmamış)
                     </Text>
                   ) : null}
                 </Table.Td>
@@ -275,12 +302,17 @@ function ApproverTable({
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </ScrollTable>
       ) : (
         <Text c="dimmed" size="sm" p="md">
           Bu aralıkta onay yok.
         </Text>
       )}
+      <Text c="dimmed" size="xs" px="md" pb="sm">
+        Onay: bu aralıkta verilen tasarım onayları ve dış inceleme onayları. Tasarım hatası: bu
+        aralıkta geri dönen çizimlerden bu kişinin onayladıkları; onayın kendisi daha önce verilmiş
+        olabilir.
+      </Text>
     </Panel>
   );
 }
@@ -290,7 +322,7 @@ function FastestApprovals({ report }: { report: DrawingQualityReport }) {
   return (
     <Panel title="En Hızlı Onaylar" icon="fas fa-bolt" padded={false}>
       {rows.length ? (
-        <Table fz="sm" verticalSpacing={6} horizontalSpacing="md">
+        <ScrollTable minWidth={760}>
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Yayın</Table.Th>
@@ -318,7 +350,7 @@ function FastestApprovals({ report }: { report: DrawingQualityReport }) {
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </ScrollTable>
       ) : (
         <Text c="dimmed" size="sm" p="md">
           Bu aralıkta süresi bilinen onay yok.
@@ -338,7 +370,7 @@ function WaitingExternalReview({ report }: { report: DrawingQualityReport }) {
       padded={false}
     >
       {rows.length ? (
-        <Table fz="sm" verticalSpacing={6} horizontalSpacing="md">
+        <ScrollTable minWidth={760}>
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Yayın</Table.Th>
@@ -362,7 +394,7 @@ function WaitingExternalReview({ report }: { report: DrawingQualityReport }) {
                 <Table.Td>
                   {row.has_external_approval ? (
                     <Badge color="green" variant="light">
-                      Dış inceleme onaylandı
+                      Dış inceleme onayı alındı
                     </Badge>
                   ) : row.waits_for_external_review === false ? (
                     <Badge color="gray" variant="light">
@@ -383,7 +415,7 @@ function WaitingExternalReview({ report }: { report: DrawingQualityReport }) {
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </ScrollTable>
       ) : (
         <Text c="dimmed" size="sm" p="md">
           Dış inceleme gereken bekleyen yayın yok.
@@ -393,6 +425,13 @@ function WaitingExternalReview({ report }: { report: DrawingQualityReport }) {
   );
 }
 
+/** The typed sample rate as a whole number from 0 to 100, or null when it is not one. */
+export function samplePercent(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined || String(value).trim() === '') return null;
+  const percent = Number(value);
+  return Number.isInteger(percent) && percent >= 0 && percent <= 100 ? percent : null;
+}
+
 function SampleSettings({ report }: { report: DrawingQualityReport }) {
   const settings = useQuery(reviewSettingsQueryOptions());
   const update = useUpdateSamplePercent();
@@ -400,10 +439,13 @@ function SampleSettings({ report }: { report: DrawingQualityReport }) {
   const saved = settings.data?.external_sample_percent ?? report.sample_percent;
   const value = draft ?? saved;
   const canEdit = settings.data?.can_edit === true;
+  const [rateError, setRateError] = useState<string | null>(null);
   const save = async () => {
-    const percent = Number(value);
-    if (!Number.isInteger(percent) || percent < 0 || percent > 100) {
-      notify.error('Örneklem oranı 0 ile 100 arasında bir tam sayı olmalıdır');
+    // An emptied field is not 0, and 150 is not 100: only a whole number from
+    // 0 to 100 that was really typed is saved.
+    const percent = samplePercent(value);
+    if (percent === null) {
+      setRateError('0 ile 100 arasında bir tam sayı girin');
       return;
     }
     try {
@@ -412,7 +454,7 @@ function SampleSettings({ report }: { report: DrawingQualityReport }) {
       notify.success('Örneklem oranı kaydedildi');
     } catch (error) {
       console.error('Error saving sample percent:', error);
-      notify.error('Örneklem oranı kaydedilirken hata oluştu');
+      notify.error(apiErrorText(error, 'Örneklem oranı kaydedilirken hata oluştu'));
     }
   };
   return (
@@ -430,16 +472,22 @@ function SampleSettings({ report }: { report: DrawingQualityReport }) {
             description="Yeni gönderilen yayınların bu kadarı dış inceleme için rastgele seçilir"
             min={0}
             max={100}
+            clampBehavior="none"
+            allowNegative={false}
             allowDecimal={false}
             w={320}
             value={value}
+            error={rateError}
             readOnly={!canEdit}
-            onChange={setDraft}
+            onChange={(next) => {
+              setDraft(next);
+              setRateError(null);
+            }}
           />
           {canEdit ? (
             <Button
               loading={update.isPending}
-              disabled={draft === null || Number(draft) === saved}
+              disabled={draft === null || samplePercent(draft) === saved}
               leftSection={<FaIcon icon="fas fa-save" />}
               onClick={() => void save()}
             >
@@ -449,7 +497,7 @@ function SampleSettings({ report }: { report: DrawingQualityReport }) {
         </Group>
         {!canEdit ? (
           <Text size="xs" c="dimmed">
-            Oranı yalnızca yönetici (superuser) değiştirebilir.
+            Oranı yalnızca süper kullanıcı değiştirebilir.
           </Text>
         ) : null}
       </Stack>
@@ -479,6 +527,12 @@ function ReturnsDrillDown({
     }),
     placeholderData: keepPreviousData,
   });
+  // A correction can take the last row of the last page out of the list: that
+  // page is then gone (404), and the one before it is the last.
+  // Adjusted while rendering: the new page is a new query, so this runs once.
+  if (list.error instanceof ApiError && list.error.status === 404 && page > 1) {
+    setPage(page - 1);
+  }
   const columns: DataTableColumn<DrawingReturn>[] = [
     {
       key: 'release',
@@ -559,7 +613,7 @@ function ReturnsDrillDown({
                 rowActions={() => [
                   {
                     key: 'confirm',
-                    label: 'Nedeni onayla / düzelt',
+                    label: 'Nedeni doğrula / düzelt',
                     icon: 'fas fa-clipboard-check',
                     onClick: setConfirming,
                   },
@@ -621,9 +675,18 @@ export function DrawingQualityPage() {
       {report.isError ? (
         <Alert color="red" icon={<FaIcon icon="fas fa-triangle-exclamation" />} mt="md">
           {forbidden
-            ? 'Bu raporu yalnızca yöneticiler ve dış inceleyici yetkisi olan kullanıcılar görebilir.'
-            : 'Rapor yüklenirken hata oluştu.'}
+            ? 'Bu raporu yalnızca süper kullanıcılar ve dış inceleyici yetkisi olanlar görebilir.'
+            : apiErrorText(report.error, 'Rapor yüklenirken hata oluştu.')}
         </Alert>
+      ) : null}
+
+      {report.isPending ? (
+        <Center mt="xl" role="status">
+          <Group gap="sm">
+            <Loader size="sm" />
+            <Text c="dimmed">Rapor yükleniyor…</Text>
+          </Group>
+        </Center>
       ) : null}
 
       {data && totals ? (
@@ -686,7 +749,7 @@ export function DrawingQualityPage() {
           />
 
           <Text size="sm" c="dimmed">
-            Nedeni onaylanmamış geri dönüş: {totals.unconfirmed_returns} · Sınıflandırılmamış:{' '}
+            Nedeni doğrulanmamış geri dönüş: {totals.unconfirmed_returns} · Sınıflandırılmamış:{' '}
             {totals.uncategorized_returns} · Kontrol listesi olmayan onay:{' '}
             {totals.approvals_without_checklist} · Tahmini maliyet:{' '}
             {amount(totals.estimated_cost_eur, 'EUR')} · Kaybedilen süre:{' '}
@@ -700,8 +763,9 @@ export function DrawingQualityPage() {
             {totals.requests_refused
               ? ` · Reddedilen revizyon talebi (sayılmadı): ${totals.requests_refused}`
               : ''}
-            . Onaylanan bir neden varsa o sayılır; yoksa geri gönderenin seçtiği neden sayılır ve
-            &quot;onaylanmamış&quot; olarak gösterilir.
+            . Dış inceleyicinin doğruladığı bir neden varsa o sayılır; yoksa geri gönderenin seçtiği
+            neden sayılır ve &quot;doğrulanmamış&quot; olarak gösterilir. Günler Türkiye saatine
+            göredir.
           </Text>
 
           {/* Each panel in its own box: the shared ".panel + .panel" margin would shift all but the first. */}

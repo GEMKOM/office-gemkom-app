@@ -85,7 +85,7 @@ const REPORT = {
   waiting_external_review: [
     {
       release_id: 55,
-      job_order_no: '301-04',
+      job_order_no: '900-15',
       revision: 'A1',
       released_by_name: 'Tasarımcı Bir',
       submitted_at: '2026-11-05T08:00:00Z',
@@ -162,7 +162,7 @@ describe('DrawingQualityPage', () => {
 
     const releaser = screen.getAllByText('Tasarımcı Bir', { selector: 'td' })[0]!.closest('tr')!;
     expect(within(releaser).getByText('%50')).toBeInTheDocument();
-    expect(within(releaser).getByText(/1 onaylanmamış/)).toBeInTheDocument();
+    expect(within(releaser).getByText(/1 doğrulanmamış/)).toBeInTheDocument();
 
     const approver = screen.getAllByText('Onaylayan İki', { selector: 'td' })[0]!.closest('tr')!;
     expect(within(approver).getByText('1 dk')).toBeInTheDocument();
@@ -174,7 +174,7 @@ describe('DrawingQualityPage', () => {
       'href',
       '/design/release-approvals?release_id=41',
     );
-    expect(screen.getByRole('link', { name: '301-04 · A1' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '900-15 · A1' })).toHaveAttribute(
       'href',
       '/design/release-approvals?release_id=55',
     );
@@ -200,7 +200,7 @@ describe('DrawingQualityPage', () => {
     );
     const dialog = await screen.findByRole('dialog', { name: /Geri Dönüşler/ });
     expect(await within(dialog).findByText('Flanş ölçüsü tutmuyor')).toBeInTheDocument();
-    expect(within(dialog).getByText('Onaylanmadı')).toBeInTheDocument();
+    expect(within(dialog).getByText('Neden doğrulanmadı')).toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: '293-12 · B2' })).toHaveAttribute(
       'href',
       '/design/release-approvals?release_id=41',
@@ -256,9 +256,101 @@ describe('DrawingQualityPage', () => {
     renderPage();
     expect(
       await screen.findByText(
-        'Bu raporu yalnızca yöneticiler ve dış inceleyici yetkisi olan kullanıcılar görebilir.',
+        'Bu raporu yalnızca süper kullanıcılar ve dış inceleyici yetkisi olanlar görebilir.',
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText('Geri Dönen Çizim')).toBeNull();
+  });
+});
+
+describe('DrawingQualityPage: what the reviews of this change found', () => {
+  it('saves no sample rate that was not typed: an emptied field is not 0, 150 is not 100', async () => {
+    canEdit = true;
+    renderPage();
+    const save = await screen.findByRole('button', { name: 'Kaydet' });
+    const input = screen.getByLabelText(/Rastgele örneklem oranı/);
+    await waitFor(() => expect(input).toHaveValue('20'));
+
+    for (const typed of ['', '150']) {
+      fireEvent.change(input, { target: { value: typed } });
+      fireEvent.blur(input);
+      await waitFor(() => expect(save).toBeEnabled());
+      fireEvent.click(save);
+      expect(await screen.findByText('0 ile 100 arasında bir tam sayı girin')).toBeInTheDocument();
+    }
+    expect(callsTo('/projects/drawing-quality/settings/', 'PATCH')).toHaveLength(0);
+
+    // Zero typed on purpose is a real choice: it switches the sample off.
+    fireEvent.change(input, { target: { value: '0' } });
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(callsTo('/projects/drawing-quality/settings/', 'PATCH')[0]?.options.body).toEqual({
+        external_sample_percent: 0,
+      }),
+    );
+  });
+
+  it('says it is loading instead of showing an empty page', async () => {
+    let finish: (value: unknown) => void = () => {};
+    const usual = vi.mocked(apiFetch).getMockImplementation()!;
+    vi.mocked(apiFetch).mockImplementation(async (path: string, options: ApiFetchOptions = {}) =>
+      path === '/projects/drawing-quality/report/'
+        ? new Promise((resolve) => {
+            finish = resolve;
+          })
+        : usual(path, options),
+    );
+    renderPage();
+    expect(await screen.findByText('Rapor yükleniyor…')).toBeInTheDocument();
+    finish(REPORT);
+    expect(await screen.findByText('Geri Dönen Çizim')).toBeInTheDocument();
+    expect(screen.queryByText('Rapor yükleniyor…')).toBeNull();
+  });
+
+  it('an error type row lists design errors only', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /^Hata Türü: / }));
+    await screen.findByRole('dialog', { name: /Geri Dönüşler/ });
+    await waitFor(() =>
+      expect(callsTo('/projects/drawing-returns/')[0]!.options.params).toMatchObject({
+        cause: 'design_error',
+      }),
+    );
+    expect(callsTo('/projects/drawing-returns/')[0]!.options.params).toHaveProperty('error_type');
+  });
+
+  it('steps back when a correction empties the last page of a list', async () => {
+    const usual = vi.mocked(apiFetch).getMockImplementation()!;
+    vi.mocked(apiFetch).mockImplementation(async (path: string, options: ApiFetchOptions = {}) => {
+      if (path === '/projects/drawing-returns/') {
+        const page = Number((options.params as { page?: number } | undefined)?.page ?? 1);
+        if (page > 1) throw new ApiError(404, { detail: 'Geçersiz sayfa.' }, 'Geçersiz sayfa.');
+        return { ...RETURNS, count: 21 };
+      }
+      return usual(path, options);
+    });
+    renderPage();
+    fireEvent.click(await screen.findByText('Geri Dönen Çizim'));
+    const dialog = await screen.findByRole('dialog', { name: /Geri Dönüşler/ });
+    fireEvent.click(await within(dialog).findByRole('button', { name: '2' }));
+    // Page 2 was asked for and is gone; the list is back on page 1.
+    await waitFor(() => {
+      const pages = callsTo('/projects/drawing-returns/').map(
+        (c) => (c.options.params as { page: number }).page,
+      );
+      expect(pages).toContain(2);
+      expect(within(dialog).getByRole('button', { name: '1' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+    });
+  });
+
+  it('says which days each column counts, and that a reason is "doğrulanmış", not "onaylanmış"', async () => {
+    renderPage();
+    expect(await screen.findByText(/bu yüzden oran %100'ü geçebilir/)).toBeInTheDocument();
+    expect(screen.getByText(/onayın kendisi daha önce verilmiş olabilir/)).toBeInTheDocument();
+    expect(screen.getAllByText('Nedeni Doğrulanmamış').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/onaylanmamış/i)).toBeNull();
   });
 });

@@ -14,7 +14,7 @@ import {
   formatDuration,
   VOTE_ROLE_LABELS,
 } from './checklist';
-import { ConfirmReturnModal } from './ConfirmReturnModal';
+import { apiErrorText } from './apiErrorText';
 import { ReturnCard } from './ReturnCard';
 
 /** "Dış inceleme gerekli" on a release that needs it; nothing otherwise. */
@@ -81,33 +81,36 @@ export function ReviewRounds({ release }: { release: DrawingRelease }) {
             </Text>
           </Group>
           {round.approvals.length ? (
-            <Table withTableBorder striped fz="sm">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>İnceleyen</Table.Th>
-                  <Table.Th>Tür</Table.Th>
-                  <Table.Th>Karar</Table.Th>
-                  <Table.Th>Tarih</Table.Th>
-                  <Table.Th>Gönderimden sonra</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {round.approvals.map((vote, index) => (
-                  <Table.Tr key={vote.id ?? index}>
-                    <Table.Td>
-                      {vote.approver_name || '-'}
-                      <ChecklistSummary vote={vote} />
-                    </Table.Td>
-                    <Table.Td>
-                      {vote.role_display || VOTE_ROLE_LABELS[vote.role ?? ''] || '-'}
-                    </Table.Td>
-                    <Table.Td>{vote.decision_display || vote.decision || '-'}</Table.Td>
-                    <Table.Td>{vote.created_at ? formatDateTime(vote.created_at) : '-'}</Table.Td>
-                    <Table.Td>{formatDuration(vote.seconds_from_submission)}</Table.Td>
+            // Scrolls inside its own box on a phone, instead of the whole window panning.
+            <Table.ScrollContainer minWidth={560}>
+              <Table withTableBorder striped fz="sm">
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>İnceleyen</Table.Th>
+                    <Table.Th>Tür</Table.Th>
+                    <Table.Th>Karar</Table.Th>
+                    <Table.Th>Tarih</Table.Th>
+                    <Table.Th>Gönderimden sonra</Table.Th>
                   </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
+                </Table.Thead>
+                <Table.Tbody>
+                  {round.approvals.map((vote, index) => (
+                    <Table.Tr key={vote.id ?? index}>
+                      <Table.Td>
+                        {vote.approver_name || '-'}
+                        <ChecklistSummary vote={vote} />
+                      </Table.Td>
+                      <Table.Td>
+                        {vote.role_display || VOTE_ROLE_LABELS[vote.role ?? ''] || '-'}
+                      </Table.Td>
+                      <Table.Td>{vote.decision_display || vote.decision || '-'}</Table.Td>
+                      <Table.Td>{vote.created_at ? formatDateTime(vote.created_at) : '-'}</Table.Td>
+                      <Table.Td>{formatDuration(vote.seconds_from_submission)}</Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
           ) : (
             <Text c="dimmed" size="sm">
               Bu turda henüz değerlendirme yok
@@ -119,7 +122,12 @@ export function ReviewRounds({ release }: { release: DrawingRelease }) {
   );
 }
 
-function SetExternalReviewModal({
+/**
+ * Adds or removes the external review requirement. Opened by the release
+ * window beside itself, not inside it: two windows stacked would both close
+ * on one Escape.
+ */
+export function SetExternalReviewModal({
   release,
   onClose,
 }: {
@@ -139,22 +147,22 @@ function SetExternalReviewModal({
       });
       notify.success(
         response?.message ||
-          (adding ? 'Dış inceleme gerekli olarak işaretlendi' : 'Dış inceleme gereği kaldırıldı'),
+          (adding ? 'Dış inceleme zorunluluğu eklendi' : 'Dış inceleme zorunluluğu kaldırıldı'),
       );
       onClose();
     } catch (error) {
       console.error('Error changing external review:', error);
-      notify.error('Dış inceleme durumu değiştirilirken hata oluştu');
+      notify.error(apiErrorText(error, 'Dış inceleme zorunluluğu değiştirilirken hata oluştu'));
     }
   };
   return (
     <FormModal
       opened
       onClose={onClose}
-      title={adding ? 'Dış İnceleme Gerekli Yap' : 'Dış İnceleme Gereğini Kaldır'}
+      title={adding ? 'Dış İnceleme Zorunluluğu Ekle' : 'Dış İnceleme Zorunluluğunu Kaldır'}
       icon="fas fa-user-shield"
       size={520}
-      submitLabel={adding ? 'Gerekli Yap' : 'Kaldır'}
+      submitLabel={adding ? 'Ekle' : 'Kaldır'}
       submitIcon="fas fa-check"
       submitting={setExternalReview.isPending}
       onSubmit={(event) => void submit(event)}
@@ -180,26 +188,50 @@ function SetExternalReviewModal({
   );
 }
 
+/**
+ * Whether the external review of the current round was given. The live state
+ * says so while the release is in review; once it is published or rejected
+ * there is no live state, and the votes of the round do.
+ */
+export function hasExternalApproval(release: DrawingRelease): boolean {
+  if (release.approval_state) return release.approval_state.has_external_approval === true;
+  const current = (release.review_rounds ?? []).find((round) => round.is_current);
+  return (current?.approvals ?? []).some(
+    (vote) => vote.role === 'external' && vote.decision === 'approved',
+  );
+}
+
 /** Whether a release needs the external review, why, what happened to that requirement, and the control to change it. */
-export function ExternalReviewPanel({ release }: { release: DrawingRelease }) {
-  const [changing, setChanging] = useState(false);
+export function ExternalReviewPanel({
+  release,
+  onChange,
+}: {
+  release: DrawingRelease;
+  /** Opens the window that adds or removes the requirement. */
+  onChange?: () => void;
+}) {
   const state = release.approval_state;
   const isPending = release.status === 'pending_approval';
   const reasons = release.external_review_reasons ?? [];
   const log = release.external_review_log ?? [];
+  const approved = hasExternalApproval(release);
+  // Published although it needed the review and never got it: nobody was left to give it.
+  const publishedWithout = release.status === 'released' && !approved;
   return (
     <Stack gap="sm">
       {release.external_review_required ? (
         <Alert color="grape" icon={<FaIcon icon="fas fa-user-shield" />}>
           <strong>Dış inceleme gerekli.</strong>{' '}
           {reasons.length ? `Neden: ${reasons.map((r) => r.label).join(', ')}. ` : ''}
-          {state?.has_external_approval
-            ? 'Dış inceleme onayı verildi.'
+          {approved
+            ? 'Dış inceleme onayı alındı.'
             : isPending
               ? state?.external_review_waived
                 ? 'Şu anda bu yayını inceleyebilecek bir dış inceleyici yok; iki tasarım onayıyla yayınlanır.'
                 : 'İki tasarım onayına ek olarak dış inceleme onayı bekleniyor.'
-              : ''}
+              : publishedWithout
+                ? 'İnceleyebilecek bir dış inceleyici olmadığı için dış inceleme onayı olmadan yayınlandı.'
+                : ''}
         </Alert>
       ) : (
         <Text size="sm" c="dimmed">
@@ -212,17 +244,17 @@ export function ExternalReviewPanel({ release }: { release: DrawingRelease }) {
           işaretledi.
         </Text>
       ) : null}
-      {isPending && release.can_set_external_review ? (
+      {isPending && release.can_set_external_review && onChange ? (
         <div>
           <Button
             size="xs"
             variant="default"
             leftSection={<FaIcon icon="fas fa-user-shield" />}
-            onClick={() => setChanging(true)}
+            onClick={onChange}
           >
             {release.external_review_required
-              ? 'Dış inceleme gereğini kaldır'
-              : 'Dış inceleme gerekli yap'}
+              ? 'Dış inceleme zorunluluğunu kaldır'
+              : 'Dış inceleme zorunluluğu ekle'}
           </Button>
         </div>
       ) : null}
@@ -242,19 +274,22 @@ export function ExternalReviewPanel({ release }: { release: DrawingRelease }) {
           ))}
         </Stack>
       ) : null}
-      {changing ? (
-        <SetExternalReviewModal release={release} onClose={() => setChanging(false)} />
-      ) : null}
     </Stack>
   );
 }
 
 /** Why this release came back, and why the one before it was revised. Reviewers confirm or correct the cause here. */
-export function ReleaseReturns({ release }: { release: DrawingRelease }) {
-  const [confirming, setConfirming] = useState<DrawingReturn | null>(null);
+export function ReleaseReturns({
+  release,
+  onConfirm: openConfirm,
+}: {
+  release: DrawingRelease;
+  /** Opens the window that confirms or corrects a return's cause. */
+  onConfirm?: (drawingReturn: DrawingReturn) => void;
+}) {
   const own = release.returns ?? [];
   const origin = release.origin_returns ?? [];
-  const onConfirm = release.can_confirm_returns ? setConfirming : undefined;
+  const onConfirm = release.can_confirm_returns ? openConfirm : undefined;
   if (!own.length && !origin.length) {
     return (
       <Text c="dimmed" size="sm">
@@ -283,9 +318,6 @@ export function ReleaseReturns({ release }: { release: DrawingRelease }) {
             <ReturnCard key={r.id} drawingReturn={r} onConfirm={onConfirm} />
           ))}
         </>
-      ) : null}
-      {confirming ? (
-        <ConfirmReturnModal drawingReturn={confirming} onClose={() => setConfirming(null)} />
       ) : null}
     </Stack>
   );

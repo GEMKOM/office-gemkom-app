@@ -40,7 +40,7 @@ function externalReviewCell(release: DrawingRelease) {
   const state = release.approval_state;
   const reasons = (release.external_review_reasons ?? []).map((r) => r.label).join(', ');
   const [color, label] = state?.has_external_approval
-    ? ['green', 'Onaylandı']
+    ? ['green', 'Alındı']
     : state?.external_review_waived
       ? ['gray', 'İnceleyici yok']
       : ['grape', 'Bekleniyor'];

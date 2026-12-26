@@ -3,13 +3,17 @@ import type { DrawingReturn } from '@/api/projects/design';
 import { formatDateTime } from '@/lib/format';
 import { FaIcon } from '@/ui';
 
-/** "Onaylandı" once a reviewer confirmed the cause; until then the cause is only what the returner chose. */
+/**
+ * "Neden doğrulandı" once a reviewer confirmed the cause; until then the cause
+ * is only what the returner chose. Never "onaylandı": beside a drawing that
+ * reads as the drawing being approved or not.
+ */
 export function ConfirmedBadge({ drawingReturn }: { drawingReturn: DrawingReturn }) {
   if (!drawingReturn.effective_cause) return <Badge color="gray">Sınıflandırılmamış</Badge>;
   return drawingReturn.is_confirmed ? (
-    <Badge color="green">Onaylandı</Badge>
+    <Badge color="green">Neden doğrulandı</Badge>
   ) : (
-    <Badge color="yellow">Onaylanmadı</Badge>
+    <Badge color="yellow">Neden doğrulanmadı</Badge>
   );
 }
 
@@ -68,7 +72,7 @@ export function ReturnCard({
             leftSection={<FaIcon icon="fas fa-clipboard-check" />}
             onClick={() => onConfirm(r)}
           >
-            {r.is_confirmed ? 'Düzelt' : 'Onayla / Düzelt'}
+            {r.is_confirmed ? 'Nedeni düzelt' : 'Nedeni doğrula / düzelt'}
           </Button>
         ) : null}
       </Group>

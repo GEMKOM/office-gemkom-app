@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { drawingReleaseQueryOptions, useRejectRelease, type VoteRole } from '@/api/projects/design';
 import { FormModal, ModalSection, notify } from '@/ui';
 import { VOTE_ROLE_LABELS } from './checklist';
+import { apiErrorText } from './apiErrorText';
 import { ReturnCategoryFields } from './ReturnCategoryFields';
 import {
   emptyReturnCategories,
@@ -11,6 +12,7 @@ import {
   validateReturnCategories,
   type ReturnCategoryErrors,
 } from './returnCategories';
+import { VoteNotReady, voteReadiness } from './voteReadiness';
 
 interface Props {
   releaseId: number;
@@ -37,9 +39,13 @@ export function RejectReleaseModal({ releaseId, subtitle, onClose, onRejected }:
   const [chosenRole, setChosenRole] = useState<VoteRole | null>(null);
   const role = chosenRole ?? roles[0] ?? null;
   const canChooseRole = roles.length > 1;
+  // As in the approval: nothing is sent before the release says what this
+  // user's vote may count as.
+  const readiness = voteReadiness(detail);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (readiness !== 'ready') return;
     const missing = validateReturnCategories(categories);
     setErrors(missing);
     if (!reason.trim()) {
@@ -58,7 +64,7 @@ export function RejectReleaseModal({ releaseId, subtitle, onClose, onRejected }:
       onRejected();
     } catch (error) {
       console.error('Error rejecting release:', error);
-      notify.error('Yayın reddedilirken hata oluştu');
+      notify.error(apiErrorText(error, 'Yayın reddedilirken hata oluştu'));
     }
   };
 
@@ -73,8 +79,10 @@ export function RejectReleaseModal({ releaseId, subtitle, onClose, onRejected }:
       submitLabel="Reddet"
       submitIcon="fas fa-times"
       submitting={reject.isPending}
+      submitDisabled={readiness !== 'ready'}
       onSubmit={(event) => void submit(event)}
     >
+      <VoteNotReady readiness={readiness} onRetry={() => void detail.refetch()} />
       <ModalSection title="Reddetme Nedeni" icon="fas fa-times-circle">
         <Stack gap="sm">
           <Textarea

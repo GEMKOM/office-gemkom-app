@@ -55,12 +55,12 @@ describe('DesignTab: Revizyon İste', () => {
     });
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
-    expect(await within(dialog).findByText('Neden seçilmelidir')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Neden türü seçilmelidir')).toBeInTheDocument();
     expect(within(dialog).getByText('Önem derecesi seçilmelidir')).toBeInTheDocument();
     expect(within(dialog).getByText('Nerede fark edildiği seçilmelidir')).toBeInTheDocument();
     expect(posts()).toHaveLength(0);
 
-    await pickOption(dialog, 'Neden', 'Tasarım hatası');
+    await pickOption(dialog, 'Neden Türü', 'Tasarım hatası');
     await pickOption(dialog, 'Hata Türü', 'Ölçü');
     await pickOption(dialog, 'Önem Derecesi', 'Yüksek');
     await pickOption(dialog, 'Nerede Fark Edildi', 'Saha');
@@ -90,9 +90,9 @@ describe('DesignTab: Revizyon İste', () => {
     fireEvent.change(within(dialog).getByLabelText(/Revizyon Nedeni/), {
       target: { value: 'Müşteri istedi' },
     });
-    await pickOption(dialog, 'Neden', 'Tasarım hatası');
+    await pickOption(dialog, 'Neden Türü', 'Tasarım hatası');
     await pickOption(dialog, 'Hata Türü', 'Kaynak');
-    await pickOption(dialog, 'Neden', 'Müşteri değişikliği');
+    await pickOption(dialog, 'Neden Türü', 'Müşteri değişikliği');
     expect(within(dialog).queryByRole('combobox', { name: 'Hata Türü' })).toBeNull();
     await pickOption(dialog, 'Önem Derecesi', 'Düşük');
     await pickOption(dialog, 'Nerede Fark Edildi', 'Planlama');

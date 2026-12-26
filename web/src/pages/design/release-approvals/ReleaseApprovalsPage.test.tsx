@@ -65,7 +65,7 @@ const CHECKLIST = [
 ];
 
 /** Answers one checklist item in the approval window. */
-function answer(dialog: HTMLElement, item: string, choice: 'Kontrol edildi' | 'Uygulanamaz') {
+function answer(dialog: HTMLElement, item: string, choice: 'Kontrol edildi' | 'Bu çizimde yok') {
   const group = within(dialog).getByRole('radiogroup', { name: item });
   fireEvent.click(within(group).getByRole('radio', { name: choice }));
 }
@@ -90,7 +90,7 @@ beforeEach(() => {
     if (path === '/projects/drawing-releases/completed_reviews/') return COMPLETED;
     if (path === '/projects/drawing-releases/41/') return { ...PENDING[0], ...detailExtra };
     if (path === '/projects/drawing-releases/41/set_external_review/' && method === 'POST')
-      return { message: 'Dış inceleme gereği kaldırıldı.', published: false };
+      return { message: 'Dış inceleme zorunluluğu kaldırıldı.', published: false };
     if (path === '/projects/drawing-returns/9/confirm/' && method === 'POST') return { id: 9 };
     if (path === '/projects/drawing-releases/41/approve/' && method === 'POST')
       return approveResponse;
@@ -159,7 +159,7 @@ describe('ReleaseApprovalsPage', () => {
     expect(await within(dialog).findByText('Bu madde yanıtlanmalıdır')).toBeInTheDocument();
     expect(callsTo('/projects/drawing-releases/41/approve/', 'POST')).toHaveLength(0);
 
-    answer(dialog, 'Karşı parçalarla uyum', 'Uygulanamaz');
+    answer(dialog, 'Karşı parçalarla uyum', 'Bu çizimde yok');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Olumlu Değerlendir' }));
     await waitFor(() => expect(success).toHaveBeenCalledWith('Değerlendirmeniz kaydedildi'));
     const sent = callsTo('/projects/drawing-releases/41/approve/', 'POST');
@@ -232,12 +232,12 @@ describe('ReleaseApprovalsPage', () => {
 
     // A reason alone is not enough: cause and severity are asked for.
     fireEvent.click(within(reject).getByRole('button', { name: 'Reddet' }));
-    expect(await within(reject).findByText('Neden seçilmelidir')).toBeInTheDocument();
+    expect(await within(reject).findByText('Neden türü seçilmelidir')).toBeInTheDocument();
     expect(within(reject).getByText('Önem derecesi seçilmelidir')).toBeInTheDocument();
     expect(callsTo('/projects/drawing-releases/41/reject/', 'POST')).toHaveLength(0);
 
     // A design error also asks which kind.
-    await pickOption(reject, 'Neden', 'Tasarım hatası');
+    await pickOption(reject, 'Neden Türü', 'Tasarım hatası');
     await pickOption(reject, 'Önem Derecesi', 'Yüksek');
     fireEvent.click(within(reject).getByRole('button', { name: 'Reddet' }));
     expect(await within(reject).findByText('Hata türü seçilmelidir')).toBeInTheDocument();
@@ -347,8 +347,10 @@ describe('ReleaseApprovalsPage', () => {
     ).toBeInTheDocument();
     expect(within(dialog).getByText(/Eklendi \(Rastgele örneklem\) · sistem/)).toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Dış inceleme gereğini kaldır' }));
-    const change = await screen.findByRole('dialog', { name: 'Dış İnceleme Gereğini Kaldır' });
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Dış inceleme zorunluluğunu kaldır' }),
+    );
+    const change = await screen.findByRole('dialog', { name: 'Dış İnceleme Zorunluluğunu Kaldır' });
     fireEvent.change(within(change).getByLabelText(/Not/), {
       target: { value: 'Küçük değişiklik' },
     });
@@ -365,7 +367,9 @@ describe('ReleaseApprovalsPage', () => {
     renderPage('/design/release-approvals?release_id=41');
     const dialog = await screen.findByRole('dialog', { name: '293-12 — Rev.B2' });
     expect(await within(dialog).findByText(/dış inceleme gerekmiyor/)).toBeInTheDocument();
-    expect(within(dialog).queryByRole('button', { name: /Dış inceleme gerekli yap/ })).toBeNull();
+    expect(
+      within(dialog).queryByRole('button', { name: /Dış inceleme zorunluluğu ekle/ }),
+    ).toBeNull();
   });
 
   it('a reviewer confirms or corrects why the drawing came back', async () => {
@@ -394,11 +398,11 @@ describe('ReleaseApprovalsPage', () => {
     };
     renderPage('/design/release-approvals?release_id=41');
     const dialog = await screen.findByRole('dialog', { name: '293-12 — Rev.B2' });
-    expect(await within(dialog).findByText('Onaylanmadı')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Onayla / Düzelt' }));
-    const confirm = await screen.findByRole('dialog', { name: 'Nedeni Onayla veya Düzelt' });
+    expect(await within(dialog).findByText('Neden doğrulanmadı')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Nedeni doğrula / düzelt' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Nedeni Doğrula veya Düzelt' });
     expect(within(confirm).getByText(/İlk seçilen: Müşteri değişikliği/)).toBeInTheDocument();
-    await pickOption(confirm, 'Neden', 'Tasarım hatası');
+    await pickOption(confirm, 'Neden Türü', 'Tasarım hatası');
     await pickOption(confirm, 'Hata Türü', 'Ölçü');
     fireEvent.click(within(confirm).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() =>
@@ -426,7 +430,175 @@ describe('ReleaseApprovalsPage', () => {
     };
     renderPage('/design/release-approvals?release_id=41');
     const dialog = await screen.findByRole('dialog', { name: '293-12 — Rev.B2' });
-    expect(await within(dialog).findByText('Onaylandı')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Neden doğrulandı')).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: /Düzelt/ })).toBeNull();
+  });
+});
+
+describe('ReleaseApprovalsPage: what the reviews of this change found', () => {
+  /** Makes the release's own request answer as given; everything else as usual. */
+  function detailAnswers(answer: () => Promise<unknown>) {
+    const usual = vi.mocked(apiFetch).getMockImplementation()!;
+    vi.mocked(apiFetch).mockImplementation(async (path: string, options: ApiFetchOptions = {}) =>
+      path === '/projects/drawing-releases/41/' ? answer() : usual(path, options),
+    );
+  }
+
+  it('sends no vote before the release has loaded: it says what the vote counts as', async () => {
+    // A superuser's vote sent without the choice would be saved as the external review.
+    detailAnswers(() => new Promise(() => {}));
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Olumlu' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Olumlu Değerlendirme' });
+    expect(within(dialog).getByText('Yayın bilgisi yükleniyor…')).toBeInTheDocument();
+
+    for (const item of CHECKLIST) answer(dialog, item, 'Kontrol edildi');
+    const submit = within(dialog).getByRole('button', { name: 'Olumlu Değerlendir' });
+    expect(submit).toBeDisabled();
+    fireEvent.submit(submit.closest('form')!);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(callsTo('/projects/drawing-releases/41/approve/', 'POST')).toHaveLength(0);
+  });
+
+  it('sends no vote when the release cannot be loaded, and says so', async () => {
+    detailAnswers(() => Promise.reject(new Error('500')));
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Olumlu' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Olumlu Değerlendirme' });
+    expect(await within(dialog).findByText(/Yayın bilgisi yüklenemedi/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Tekrar dene' })).toBeInTheDocument();
+
+    for (const item of CHECKLIST) answer(dialog, item, 'Kontrol edildi');
+    const submit = within(dialog).getByRole('button', { name: 'Olumlu Değerlendir' });
+    expect(submit).toBeDisabled();
+    fireEvent.submit(submit.closest('form')!);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(callsTo('/projects/drawing-releases/41/approve/', 'POST')).toHaveLength(0);
+  });
+
+  it('sends no rejection before the release has loaded either', async () => {
+    detailAnswers(() => new Promise(() => {}));
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Reddet' }));
+    const reject = await screen.findByRole('dialog', { name: 'Yayını Reddet' });
+    expect(within(reject).getByRole('button', { name: 'Reddet' })).toBeDisabled();
+    expect(within(reject).getByText('Yayın bilgisi yükleniyor…')).toBeInTheDocument();
+  });
+
+  it('a superuser who leaves the choice alone sends the external review, as shown', async () => {
+    detailExtra = { vote_roles: ['external', 'design'], external_review_required: true };
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Olumlu' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Olumlu Değerlendirme' });
+    await within(dialog).findByRole('radiogroup', { name: 'Bu onay ne olarak sayılsın?' });
+    for (const item of CHECKLIST) answer(dialog, item, 'Kontrol edildi');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Olumlu Değerlendir' }));
+    await waitFor(() =>
+      expect(
+        callsTo('/projects/drawing-releases/41/approve/', 'POST')[0]?.options.body,
+      ).toMatchObject({ role: 'external' }),
+    );
+  });
+
+  it('tells someone the release no longer waits for, instead of taking the checklist', async () => {
+    detailExtra = { can_approve: false };
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Olumlu' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Olumlu Değerlendirme' });
+    expect(
+      await within(dialog).findByText('Bu yayın artık sizin değerlendirmenizi beklemiyor.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Olumlu Değerlendir' })).toBeDisabled();
+  });
+
+  it('reads an amount typed the Turkish way: 1.250,50 is 1250.5, not 1.25', async () => {
+    renderPage('/design/release-approvals?release_id=41');
+    const dialog = await screen.findByRole('dialog', { name: '293-12 — Rev.B2' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reddet' }));
+    const reject = await screen.findByRole('dialog', { name: 'Yayını Reddet' });
+    fireEvent.change(within(reject).getByLabelText(/Reddetme Nedeni/), {
+      target: { value: 'Ölçü hatası' },
+    });
+    await pickOption(reject, 'Neden Türü', 'Müşteri değişikliği');
+    await pickOption(reject, 'Önem Derecesi', 'Düşük');
+    fireEvent.change(within(reject).getByLabelText(/Tahmini Maliyet/), {
+      target: { value: '1.250,50' },
+    });
+    fireEvent.change(within(reject).getByLabelText(/Kaybedilen Süre/), {
+      target: { value: '2,5' },
+    });
+    await waitFor(() =>
+      expect(within(reject).getByRole('button', { name: 'Reddet' })).toBeEnabled(),
+    );
+    fireEvent.click(within(reject).getByRole('button', { name: 'Reddet' }));
+    await waitFor(() =>
+      expect(
+        callsTo('/projects/drawing-releases/41/reject/', 'POST')[0]?.options.body,
+      ).toMatchObject({ estimated_cost_eur: '1250.5', hours_lost: '2.5' }),
+    );
+  });
+
+  it('a published release that needed the external review says the review was given', async () => {
+    // Nothing is "in review" any more, so there is no live state: the votes say it.
+    detailExtra = {
+      status: 'released',
+      can_approve: false,
+      approval_state: null,
+      external_review_required: true,
+      external_review_reasons: [
+        { code: 'high_risk', label: 'Yayınlayan yüksek riskli olarak işaretledi' },
+      ],
+      review_rounds: [
+        {
+          round: 1,
+          is_current: true,
+          submitted_at: '2026-11-01T09:00:00Z',
+          approvals: [
+            { id: 1, approver_name: 'Dış İnceleyici', decision: 'approved', role: 'external' },
+          ],
+        },
+      ],
+    };
+    renderPage('/design/release-approvals?release_id=41');
+    const dialog = await screen.findByRole('dialog', { name: '293-12 — Rev.B2' });
+    expect(await within(dialog).findByText(/Dış inceleme onayı alındı\./)).toBeInTheDocument();
+  });
+
+  it('a release published with nobody left to review it says so', async () => {
+    detailExtra = {
+      status: 'released',
+      can_approve: false,
+      approval_state: null,
+      external_review_required: true,
+      review_rounds: [{ round: 1, is_current: true, approvals: [] }],
+    };
+    renderPage('/design/release-approvals?release_id=41');
+    const dialog = await screen.findByRole('dialog', { name: '293-12 — Rev.B2' });
+    expect(
+      await within(dialog).findByText(/dış inceleme onayı olmadan yayınlandı/),
+    ).toBeInTheDocument();
+  });
+
+  it('the small windows open in place of the release window, not on top of it', async () => {
+    // Stacked, one Escape closed both and lost the release from the address.
+    detailExtra = {
+      external_review_required: true,
+      can_set_external_review: true,
+      approval_state: { approval_count: 2, required_count: 2, has_external_approval: false },
+    };
+    renderPage('/design/release-approvals?release_id=41');
+    const dialog = await screen.findByRole('dialog', { name: '293-12 — Rev.B2' });
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Dış inceleme zorunluluğunu kaldır' }),
+    );
+    const change = await screen.findByRole('dialog', {
+      name: 'Dış İnceleme Zorunluluğunu Kaldır',
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '293-12 — Rev.B2' })).toBeNull(),
+    );
+    fireEvent.click(within(change).getByRole('button', { name: 'İptal' }));
+    expect(await screen.findByRole('dialog', { name: '293-12 — Rev.B2' })).toBeInTheDocument();
+    expect(screen.getByTestId('location').textContent).toContain('release_id=41');
   });
 });

@@ -10,6 +10,8 @@ import {
 } from '@/api/projects/design';
 import { FaIcon, FormModal, ModalSection, notify } from '@/ui';
 import { CHECKLIST_ANSWERS, CHECKLIST_ITEMS, VOTE_ROLE_LABELS, unansweredItems } from './checklist';
+import { apiErrorText } from './apiErrorText';
+import { VoteNotReady, voteReadiness } from './voteReadiness';
 
 interface Props {
   releaseId: number;
@@ -21,8 +23,12 @@ interface Props {
 
 /**
  * The approval of a drawing release: every item of the checklist answered
- * "Kontrol edildi" or "Uygulanamaz" before the vote is sent. There is no
+ * "Kontrol edildi" or "Bu çizimde yok" before the vote is sent. There is no
  * "tick all": the point is that each one is looked at.
+ *
+ * Nothing is sent until the release has loaded: it says what this user's vote
+ * may count as, and a superuser's vote sent without that choice would be
+ * saved as whatever the backend picks first.
  */
 export function ApproveReleaseModal({ releaseId, subtitle, onClose, onApproved }: Props) {
   // The detail says what this user's vote may count as.
@@ -34,9 +40,11 @@ export function ApproveReleaseModal({ releaseId, subtitle, onClose, onApproved }
   const [showMissing, setShowMissing] = useState(false);
   const role = chosenRole ?? roles[0] ?? null;
   const canChooseRole = roles.length > 1;
+  const readiness = voteReadiness(detail);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (readiness !== 'ready') return;
     if (unansweredItems(answers).length) {
       setShowMissing(true);
       notify.error('Kontrol listesindeki her madde yanıtlanmalıdır');
@@ -52,7 +60,7 @@ export function ApproveReleaseModal({ releaseId, subtitle, onClose, onApproved }
       onApproved(response);
     } catch (error) {
       console.error('Error approving release:', error);
-      notify.error('Değerlendirme kaydedilirken hata oluştu');
+      notify.error(apiErrorText(error, 'Değerlendirme kaydedilirken hata oluştu'));
     }
   };
 
@@ -67,13 +75,16 @@ export function ApproveReleaseModal({ releaseId, subtitle, onClose, onApproved }
       submitLabel="Olumlu Değerlendir"
       submitIcon="fas fa-check"
       submitting={approve.isPending}
+      submitDisabled={readiness !== 'ready'}
       onSubmit={(event) => void submit(event)}
     >
+      <VoteNotReady readiness={readiness} onRetry={() => void detail.refetch()} />
       <ModalSection title="Kontrol Listesi" icon="fas fa-list-check">
         <Stack gap="sm">
           <Text size="sm" c="dimmed">
-            Her madde için çizimde kontrol ettiyseniz &quot;Kontrol edildi&quot;, bu çizimde yoksa
-            &quot;Uygulanamaz&quot; seçin. Yanıtlarınız değerlendirmenizle birlikte kaydedilir.
+            Her madde için çizimde kontrol ettiyseniz &quot;Kontrol edildi&quot;, o konu bu çizimde
+            hiç yoksa &quot;Bu çizimde yok&quot; seçin. Yanıtlarınız değerlendirmenizle birlikte
+            kaydedilir.
           </Text>
           {CHECKLIST_ITEMS.map((item) => (
             <Radio.Group

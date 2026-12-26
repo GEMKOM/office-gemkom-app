@@ -9,7 +9,7 @@ import {
 describe('return categories', () => {
   it('asks for cause, severity and where it was caught', () => {
     expect(validateReturnCategories(emptyReturnCategories())).toEqual({
-      cause: 'Neden seçilmelidir',
+      cause: 'Neden türü seçilmelidir',
       severity: 'Önem derecesi seçilmelidir',
       caught_at: 'Nerede fark edildiği seçilmelidir',
     });

@@ -75,7 +75,7 @@ export function validateReturnCategories(
   { withCaughtAt = true }: { withCaughtAt?: boolean } = {},
 ): ReturnCategoryErrors {
   const errors: ReturnCategoryErrors = {};
-  if (!values.cause) errors.cause = 'Neden seçilmelidir';
+  if (!values.cause) errors.cause = 'Neden türü seçilmelidir';
   if (values.cause === DESIGN_ERROR && !values.error_type) {
     errors.error_type = 'Hata türü seçilmelidir';
   }

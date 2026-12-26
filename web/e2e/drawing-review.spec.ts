@@ -251,7 +251,7 @@ test('an external reviewer outside design approves through the checklist', async
   }
   await approve
     .getByRole('radiogroup', { name: 'Karşı parçalarla uyum' })
-    .getByLabel('Uygulanamaz')
+    .getByLabel('Bu çizimde yok')
     .check();
   if (process.env.SHOT_DIR) {
     await page.screenshot({ path: `${process.env.SHOT_DIR}/drawing-review-checklist.png` });
@@ -294,10 +294,10 @@ test('rejecting from the list asks for the categories', async ({ page, consoleEr
   const reject = page.getByRole('dialog', { name: 'Yayını Reddet' });
   await reject.getByLabel('Reddetme Nedeni').fill('Kaynak sembolü eksik');
   await reject.getByRole('button', { name: 'Reddet' }).click();
-  await expect(reject.getByText('Neden seçilmelidir')).toBeVisible();
+  await expect(reject.getByText('Neden türü seçilmelidir')).toBeVisible();
   expect(backend.callsTo('/projects/drawing-releases/41/reject/', 'POST')).toHaveLength(0);
 
-  await reject.getByRole('combobox', { name: 'Neden' }).click();
+  await reject.getByRole('combobox', { name: 'Neden Türü' }).click();
   await page.getByRole('option', { name: 'Tasarım hatası' }).click();
   await reject.getByRole('combobox', { name: 'Hata Türü' }).click();
   await page.getByRole('option', { name: 'Kaynak', exact: true }).click();
@@ -338,7 +338,7 @@ test('Çizim Kalite Raporu: totals, who approved how fast, and the returns behin
 
   await page.goto('/design/drawing-quality/?date_from=2026-11-01');
   await expect(page.getByRole('heading', { name: 'Çizim Kalite Raporu' })).toBeVisible();
-  await expect(page.getByText('Geri Dönen Çizim')).toBeVisible();
+  await expect(page.getByText('Geri Dönen Çizim', { exact: true })).toBeVisible();
   await expect(page.getByText('5 (%71,4)')).toBeVisible();
   const approver = page.getByRole('row', { name: /Tasarımcı İki 5/ });
   await expect(approver.getByText('20 sn')).toBeVisible();
@@ -354,11 +354,60 @@ test('Çizim Kalite Raporu: totals, who approved how fast, and the returns behin
     .click();
   const drill = page.getByRole('dialog', { name: /Geri Dönüşler/ });
   await expect(drill.getByText('Tolerans eksik')).toBeVisible();
-  await expect(drill.getByText('Onaylanmadı')).toBeVisible();
+  await expect(drill.getByText('Neden doğrulanmadı')).toBeVisible();
   const asked = backend.callsTo('/projects/drawing-returns/', 'GET')[0]!;
   expect(asked.query).toContain('approver=12');
   expect(asked.query).toContain('cause=design_error');
   expect(asked.query).toContain('date_from=2026-11-01');
+  consoleErrors.expectNone();
+});
+
+test('on a phone the report and the release window stay inside the screen', async ({
+  page,
+  consoleErrors,
+}) => {
+  // The wide tables scroll inside their own box; the page itself must not pan sideways.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const session = await seedSession(page, REVIEWER);
+  await mockBackend(
+    page,
+    {
+      'GET /projects/drawing-quality/report/': { json: REPORT },
+      'GET /projects/drawing-quality/settings/': {
+        json: { external_sample_percent: 20, can_edit: false },
+      },
+      'GET /projects/drawing-releases/pending_approvals/': { json: paginated([RELEASE]) },
+      'GET /projects/drawing-releases/41/': { json: DETAIL },
+    },
+    { session },
+  );
+  const overflow = () =>
+    page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+
+  await page.goto('/design/drawing-quality/');
+  await expect(page.getByText('Geri Dönen Çizim', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'En Hızlı Onaylar' })).toBeVisible();
+  expect(await overflow()).toBeLessThanOrEqual(1);
+  if (process.env.SHOT_DIR) {
+    await page.screenshot({ path: `${process.env.SHOT_DIR}/phone-report.png`, fullPage: true });
+  }
+
+  await page.goto('/design/release-approvals/?release_id=41');
+  const dialog = page.getByRole('dialog', { name: /Rev\./ });
+  await expect(dialog.getByRole('columnheader', { name: 'İnceleyen' }).first()).toBeVisible();
+  // The window is as wide as the screen and no wider: its header and footer do not pan.
+  const box = await dialog.boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(391);
+  expect(
+    await dialog.evaluate((el) => {
+      const body = el.querySelector('.mantine-Modal-body') ?? el;
+      return body.scrollWidth - body.clientWidth;
+    }),
+  ).toBeLessThanOrEqual(1);
+  if (process.env.SHOT_DIR) {
+    await page.screenshot({ path: `${process.env.SHOT_DIR}/phone-release.png` });
+  }
   consoleErrors.expectNone();
 });
 

@@ -12,7 +12,7 @@ export const CHECKLIST_ITEMS = [
 
 export const CHECKLIST_ANSWERS: { value: ChecklistAnswer; label: string }[] = [
   { value: 'checked', label: 'Kontrol edildi' },
-  { value: 'na', label: 'Uygulanamaz' },
+  { value: 'na', label: 'Bu çizimde yok' },
 ];
 
 export function checklistAnswerLabel(answer: string | undefined): string {

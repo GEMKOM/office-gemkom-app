@@ -17,6 +17,11 @@ interface Props {
   withCaughtAt?: boolean;
 }
 
+// The largest amounts the API stores (12 and 8 digits, two of them decimals).
+// The fields refuse more instead of sending a number the API would refuse.
+const MAX_COST_EUR = 9_999_999_999.99;
+const MAX_HOURS_LOST = 999_999.99;
+
 /**
  * Why a drawing comes back: cause, error type (design errors only), severity,
  * where it was caught, and what it cost if known. Every form that sends a
@@ -33,7 +38,7 @@ export function ReturnCategoryFields({
   return (
     <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
       <Select
-        label="Neden"
+        label="Neden Türü"
         withAsterisk
         placeholder="Seçin"
         data={CAUSE_OPTIONS}
@@ -86,7 +91,12 @@ export function ReturnCategoryFields({
         label="Tahmini Maliyet (EUR)"
         description="Opsiyonel"
         min={0}
+        max={MAX_COST_EUR}
+        clampBehavior="strict"
+        allowNegative={false}
         decimalScale={2}
+        decimalSeparator=","
+        thousandSeparator="."
         hideControls
         value={values.estimated_cost_eur}
         onChange={(estimated_cost_eur) => set({ estimated_cost_eur })}
@@ -95,7 +105,12 @@ export function ReturnCategoryFields({
         label="Kaybedilen Süre (saat)"
         description="Opsiyonel"
         min={0}
+        max={MAX_HOURS_LOST}
+        clampBehavior="strict"
+        allowNegative={false}
         decimalScale={2}
+        decimalSeparator=","
+        thousandSeparator="."
         hideControls
         value={values.hours_lost}
         onChange={(hours_lost) => set({ hours_lost })}

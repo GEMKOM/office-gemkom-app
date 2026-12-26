@@ -1,4 +1,5 @@
 import { hasRouteAccess } from '@/auth/accessControl';
+import { hasPerm, isSuperuser } from '@/auth/authService';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { listPageQueryOptions } from '@/api/counts';
 import { scopeParams, type ApprovalScope } from '@/api/general/approvals';
@@ -167,7 +168,10 @@ export const QUEUES: QueueSource[] = [
   },
   {
     // Lists every release awaiting approval; can_approve marks the ones this
-    // user may review (design members, not the releaser, not yet reviewed).
+    // user may review (design members and external drawing reviewers, not the
+    // releaser, not yet reviewed). An external reviewer need not be in design.
+    // A superuser is granted every permission, so the permission alone does
+    // not put the queue on their own list; "Tümü" on Onaylar does, as before.
     id: 'drawing',
     label: 'Çizim onayları',
     icon: 'fas fa-drafting-compass',
@@ -175,7 +179,10 @@ export const QUEUES: QueueSource[] = [
     route: '/design/release-approvals',
     path: '/projects/drawing-releases/pending_approvals/',
     params: { page_size: 100 },
-    when: (ctx) => ctx.departmentCode === 'design' || ctx.scope === 'all',
+    when: (ctx) =>
+      ctx.departmentCode === 'design' ||
+      ctx.scope === 'all' ||
+      (hasPerm('review_drawings_externally') && !isSuperuser()),
     mine: (row) => row.can_approve === true,
     toRecord: (row) => ({
       code: [str(row.job_order_no) || str(row.job_order), str(row.revision_code)]

@@ -507,11 +507,12 @@ export function SelfStartRevisionDialog({ task, onClose }: Props & { task: Depar
       });
       notify.success('Revizyon başlatıldı');
       void refreshRow(task.id);
+      onClose();
     } catch (error) {
+      // Stays open: the reason and the categories are not typed twice.
       notify.error(legacyErrorText(error, 'Revizyon başlatılırken hata oluştu'));
     } finally {
       setBusy(false);
-      onClose();
     }
   };
   return (
