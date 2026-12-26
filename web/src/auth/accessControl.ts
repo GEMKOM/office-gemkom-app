@@ -88,6 +88,14 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
   '/human_resources/reports/wages': ['manage_hr'],
   // Bakım Deposu: the saha app's maintenance grant opens it too (the API admits both).
   '/manufacturing/maintenance/stock': ['access_maintenance'],
+  // The external drawing reviewer may sit outside the design department: the
+  // permission opens the review page, the revision requests they may decide,
+  // and the quality report (which the API gives to its holders and superusers only).
+  // The Dizayn hub opens too; its cards and figures show only what the user can open.
+  '/design': ['review_drawings_externally'],
+  '/design/release-approvals': ['review_drawings_externally'],
+  '/design/revision-requests': ['review_drawings_externally'],
+  '/design/drawing-quality': ['review_drawings_externally'],
 };
 
 // Routes that inherit access from another page's grant: whoever can open the

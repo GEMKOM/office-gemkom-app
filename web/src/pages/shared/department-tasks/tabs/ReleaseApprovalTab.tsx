@@ -1,8 +1,11 @@
 import { Alert, Badge, Button, Center, Group, Loader, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { drawingReleaseQueryOptions, useApproveRelease } from '@/api/projects/design';
+import { useState } from 'react';
+import { drawingReleaseQueryOptions } from '@/api/projects/design';
 import type { DepartmentTask } from '@/api/projects/departmentTasks';
-import { confirm, FaIcon, notify } from '@/ui';
+import { ApproveReleaseModal } from '@/pages/design/drawing-review/ApproveReleaseModal';
+import { VOTE_ROLE_LABELS } from '@/pages/design/drawing-review/checklist';
+import { FaIcon } from '@/ui';
 import { useDepartmentTasks } from '../context';
 import classes from '../DepartmentTasks.module.css';
 import { TabTitle } from './SimpleTabs';
@@ -15,7 +18,7 @@ export function ReleaseApprovalTab({ task }: { task: DepartmentTask }) {
     ...drawingReleaseQueryOptions(releaseId ?? 0),
     enabled: Boolean(releaseId),
   });
-  const approve = useApproveRelease();
+  const [approving, setApproving] = useState(false);
 
   if (!releaseId) return <Text c="dimmed">İnceleme bekleyen yayın bulunamadı.</Text>;
   if (query.isPending) {
@@ -25,29 +28,17 @@ export function ReleaseApprovalTab({ task }: { task: DepartmentTask }) {
       </Center>
     );
   }
-  if (query.isError) return <Text c="red">İçerik yüklenirken hata oluştu</Text>;
+  // Only when there is nothing to show: a refresh that fails while the
+  // approval window is open must not take the window and its answers away
+  // (the window itself then says the release could not be loaded).
   const release = query.data;
+  if (!release) return <Text c="red">İçerik yüklenirken hata oluştu</Text>;
   const state = {
     ...(task.pending_release_approval_state ?? {}),
-    ...((release.approval_state as Record<string, unknown> | null) ?? {}),
-  } as { approval_count?: number; required_count?: number; has_lead_approval?: boolean };
-  const approvals = (release.approvals ?? []).filter((a) => a.decision === 'approved');
-
-  const onApprove = async () => {
-    const ok = await confirm({
-      message: 'Bu teknik çizim yayınını olumlu değerlendirmek istediğinize emin misiniz?',
-      confirmLabel: 'Evet, Olumlu',
-    });
-    if (!ok) return;
-    try {
-      const response = await approve.mutateAsync(release.id);
-      notify.success(response?.message || 'Değerlendirmeniz kaydedildi');
-      await refreshRow(task.id);
-      closeTask();
-    } catch {
-      notify.error('Değerlendirme kaydedilirken hata oluştu');
-    }
+    ...(release.approval_state ?? {}),
   };
+  const approvals = (release.approvals ?? []).filter((a) => a.decision === 'approved');
+  const externalReasons = (release.external_review_reasons ?? []).map((r) => r.label).join(', ');
 
   return (
     <>
@@ -62,6 +53,20 @@ export function ReleaseApprovalTab({ task }: { task: DepartmentTask }) {
         ) : (
           <Badge color="yellow">Bekleniyor</Badge>
         )}
+        {release.external_review_required ? (
+          <>
+            <br />
+            <strong>Dış inceleme:</strong>{' '}
+            {state.has_external_approval ? (
+              <Badge color="green">Alındı</Badge>
+            ) : state.external_review_waived ? (
+              <Badge color="gray">İnceleyici yok, beklenmiyor</Badge>
+            ) : (
+              <Badge color="grape">Bekleniyor</Badge>
+            )}
+            {externalReasons ? ` (${externalReasons})` : ''}
+          </>
+        ) : null}
       </Alert>
       <Text mb="xs">
         <strong>Revizyon:</strong> {release.revision_code || release.revision_number}
@@ -85,6 +90,7 @@ export function ReleaseApprovalTab({ task }: { task: DepartmentTask }) {
             <li key={i}>
               {a.approver_name} —{' '}
               {a.created_at ? new Date(a.created_at).toLocaleString('tr-TR') : ''}
+              {a.role === 'external' ? ` (${VOTE_ROLE_LABELS.external})` : ''}
             </li>
           ))
         ) : (
@@ -107,9 +113,8 @@ export function ReleaseApprovalTab({ task }: { task: DepartmentTask }) {
         <Group mt="md">
           <Button
             color="green"
-            loading={approve.isPending}
             leftSection={<FaIcon icon="fas fa-check" />}
-            onClick={() => void onApprove()}
+            onClick={() => setApproving(true)}
           >
             Olumlu
           </Button>
@@ -128,6 +133,18 @@ export function ReleaseApprovalTab({ task }: { task: DepartmentTask }) {
           Bu yayını değerlendirme yetkiniz yok veya zaten oy kullandınız.
         </Text>
       )}
+      {approving ? (
+        <ApproveReleaseModal
+          releaseId={release.id}
+          subtitle={`${task.job_order || ''} · ${release.revision_code || release.revision_number || ''}`}
+          onClose={() => setApproving(false)}
+          onApproved={() => {
+            setApproving(false);
+            void refreshRow(task.id);
+            closeTask();
+          }}
+        />
+      ) : null}
     </>
   );
 }

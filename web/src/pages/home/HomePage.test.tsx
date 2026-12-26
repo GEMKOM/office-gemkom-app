@@ -3,7 +3,13 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@/test/render';
 import { HomePage } from './HomePage';
 
-vi.mock('@/auth/authService', () => ({ authedFetch: vi.fn() }));
+// The permission codenames the user holds (none unless a test gives one).
+const perms = vi.hoisted(() => ({ held: new Set<string>() }));
+vi.mock('@/auth/authService', () => ({
+  authedFetch: vi.fn(),
+  hasPerm: (codename: string) => perms.held.has(codename),
+  isSuperuser: () => false,
+}));
 vi.mock('@/lib/backend', () => ({ backendBase: 'https://api.test' }));
 
 // null: every route opens (admin); a set: only those routes (and the always-open ones).
@@ -42,6 +48,7 @@ const tile = (label: string) => screen.getByText(label, { selector: 'span' }).cl
 
 beforeEach(() => {
   access.granted = null;
+  perms.held = new Set();
   auth.user = { id: 7, username: 'ayse', first_name: 'Ayşe', department_code: 'procurement' };
   localStorage.clear();
   responses = {};
@@ -132,6 +139,26 @@ it('shows the tasks assigned to the user, overdue ones flagged, each opening on 
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('shows an external drawing reviewer outside design the drawings that wait for them', async () => {
+  // Their approval can be the only thing a release waits for, and they are not in design.
+  perms.held = new Set(['review_drawings_externally']);
+  auth.user = { id: 9, username: 'kalite', first_name: 'Kalite', department_code: 'quality_control' };
+  responses = {
+    '/projects/drawing-releases/pending_approvals/': page(
+      [
+        { id: 1, job_order_no: '900-12', revision_code: 'B2', job_order_title: 'Tank', can_approve: true },
+        { id: 2, job_order_no: '900-13', revision_code: 'A1', job_order_title: 'Silo', can_approve: false },
+      ],
+      2,
+    ),
+  };
+  renderWithProviders(<HomePage />);
+
+  await waitFor(() => expect(within(queueBar()).getByRole('link', { name: /Çizim onayları/ })).toHaveTextContent('1'));
+  expect(within(panel('Onayınızı Bekleyenler')).getByText('Tank')).toBeInTheDocument();
+  expect(within(panel('Onayınızı Bekleyenler')).queryByText('Silo')).not.toBeInTheDocument();
 });
 
 it('asks nothing of the lists a user cannot open and says so kindly when nothing waits', async () => {

@@ -3,7 +3,11 @@ import { screen, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '@/test/render';
 import { badgeCount, NavBadgesProvider, useNavBadgeCount, useWaitingSummary } from './navBadges';
 
-vi.mock('@/auth/authService', () => ({ authedFetch: vi.fn() }));
+vi.mock('@/auth/authService', () => ({
+  authedFetch: vi.fn(),
+  hasPerm: () => false,
+  isSuperuser: () => false,
+}));
 vi.mock('@/lib/backend', () => ({ backendBase: 'https://api.test' }));
 vi.mock('@/auth/accessControl', () => ({ hasRouteAccess: () => true }));
 vi.mock('@/auth/AuthProvider', () => ({ useAuth: () => ({ user: { id: 7, username: 'ayse', department_code: 'procurement' } }) }));
