@@ -33,11 +33,23 @@ export interface QuoteLinePlan {
   missingDays: boolean;
 }
 
+export interface DroppedOffer {
+  item: PrItem;
+  existing: PrOffer;
+}
+
 export interface QuoteImportPlan {
   supplier: PrSupplier;
   lines: QuoteLinePlan[];
   /** Talep lines the file does not have (added after the RFQ went out). */
   missing: PrItem[];
+  /**
+   * Offers already on the supplier that the file does not price, when the
+   * import also switches that supplier's currency. They cannot stay: Teklif
+   * Gir is one currency per supplier, so a leftover TRY amount would be
+   * submitted as EUR (or the other way) at the same number.
+   */
+  dropped: DroppedOffer[];
   /** The priced lines' currencies, empty ones left out. */
   currencies: string[];
   /** One currency for every priced line, or null when they differ or a currency is unknown. */
@@ -118,17 +130,30 @@ export function planQuoteImport(
       `Kalemler farklı para birimlerinde (${currencies.join(', ')}). Teklif Gir tedarikçi başına tek para birimi tutar: dosyayı tek para birimine çevirin ya da fiyatları elle girin.`,
     );
   }
+  const currency =
+    currencies.length === 1 && !unknown.length
+      ? currencies[0]!
+      : currencies.length === 0
+        ? supplier.default_currency || 'TRY'
+        : null;
+  const pricedIds = new Set(priced.map((l) => l.item!.id));
+  const switching = !!currency && currency !== (supplier.default_currency || 'TRY');
+  const dropped: DroppedOffer[] = switching
+    ? state.items
+        .filter((i) => !pricedIds.has(i.id))
+        .flatMap((item) => {
+          const existingOffer = offers[item.id];
+          const existing = existingOffer && existingOffer.unitPrice > 0 ? existingOffer : null;
+          return existing ? [{ item, existing }] : [];
+        })
+    : [];
   return {
     supplier,
     lines,
     missing: state.items.filter((i) => !used.has(i.id)),
+    dropped,
     currencies,
-    currency:
-      currencies.length === 1 && !unknown.length
-        ? currencies[0]!
-        : currencies.length === 0
-          ? supplier.default_currency || 'TRY'
-          : null,
+    currency,
     blockers,
     fillCount: priced.length,
   };
@@ -148,8 +173,11 @@ export function quoteSummary(quote: RfqQuote): string {
 
 /**
  * The talep with the file's prices as the supplier's offers. Lines the
- * supplier did not price keep what they had; the supplier takes the file's
- * currency. With `withQuote`, the quotation details follow each line's note.
+ * supplier did not price keep what they had unless the import switches
+ * currency, in which case those leftover amounts are dropped (they would
+ * otherwise be submitted in the new currency at the old number). The
+ * supplier takes the file's currency. With `withQuote`, the quotation
+ * details follow each line's note.
  */
 export function applyQuoteImport(
   state: PrState,
@@ -170,7 +198,15 @@ export function applyQuoteImport(
       notes: [line.answer.note, summary].filter(Boolean).join(' — '),
     };
   }
+  const droppedIds = new Set(plan.dropped.map((d) => d.item.id));
+  for (const id of droppedIds) delete offers[id];
   const currency = plan.currency ?? plan.supplier.default_currency;
+  const recommendations = Object.fromEntries(
+    Object.entries(state.recommendations).map(([itemId, supplierId]) => [
+      itemId,
+      supplierId === plan.supplier.id && droppedIds.has(itemId) ? null : supplierId,
+    ]),
+  );
   return {
     ...state,
     suppliers: state.suppliers.map((s) =>
@@ -179,5 +215,6 @@ export function applyQuoteImport(
         : s,
     ),
     offers: { ...state.offers, [plan.supplier.id]: offers },
+    recommendations,
   };
 }
