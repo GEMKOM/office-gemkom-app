@@ -4,7 +4,8 @@ import {
   hasSectionAccess,
   inheritedAccessRoutes,
 } from './accessControl';
-import type { NavTree } from '@/shell/navigationStructure';
+import { hasHubAccess } from './RequireRoute';
+import { NAVIGATION_STRUCTURE, type NavTree } from '@/shell/navigationStructure';
 
 // The access rules on top of the real permission cache (authService reads
 // localStorage), as a signed-in session leaves it.
@@ -64,6 +65,51 @@ describe('hasRouteAccess', () => {
     // Ambar Personeli: the warehouse grant only.
     grant({ access_warehouse: page('/warehouse/') });
     expect(hasRouteAccess('/general/maintenance-requests')).toBe(true);
+  });
+
+  it('opens Stok Sayımı, and nothing else in Depo, to someone who only keys a count in', () => {
+    // The payload as the backend sends it: every codename, granted or not.
+    grant({
+      access_warehouse: { granted: false, name: 'Page: /warehouse/' },
+      approve_stock_count: { granted: false, name: 'Sayımı onaylayabilir ve stoğa işleyebilir' },
+      enter_stock_count: { granted: true, name: 'Sayım veri girişi yapabilir' },
+    });
+    expect(hasRouteAccess('/warehouse/counts')).toBe(true);
+    expect(hasRouteAccess('/warehouse/counts?sayim=5&konum=4')).toBe(true);
+    for (const route of [
+      '/warehouse',
+      '/warehouse/count-approvals',
+      '/warehouse/goods-receipts',
+      '/warehouse/pull-requests',
+      '/warehouse/production-slips',
+      '/warehouse/transfers',
+      '/warehouse/cutting-plans',
+      '/warehouse/fason',
+      '/warehouse/stock',
+      '/warehouse/locations',
+      '/warehouse/stock-check',
+      '/general/maintenance-requests',
+    ]) {
+      expect(hasRouteAccess(route), route).toBe(false);
+    }
+    // Their menu: Depo with Sayım › Stok Sayımı under it and nothing more.
+    const depo = filterNavigationByAccess(NAVIGATION_STRUCTURE)['/warehouse'];
+    expect(Object.keys(depo?.children ?? {})).toEqual(['/warehouse#sayim']);
+    expect(Object.keys(depo?.children?.['/warehouse#sayim']?.children ?? {})).toEqual([
+      '/warehouse/counts',
+    ]);
+    // The Depo landing page opens for them (its cards are filtered the same way).
+    expect(hasHubAccess('/warehouse')).toBe(true);
+    expect(hasHubAccess('/procurement')).toBe(false);
+  });
+
+  it('Sayım Onayları follows the warehouse grant and the approver, not Stok Sayımı', () => {
+    grant({ access_warehouse: page('/warehouse/') });
+    expect(hasRouteAccess('/warehouse/count-approvals')).toBe(true);
+    expect(hasRouteAccess('/warehouse/counts')).toBe(true);
+    grant({ approve_stock_count: { granted: true, name: 'Sayımı onaylayabilir' } });
+    expect(hasRouteAccess('/warehouse/count-approvals')).toBe(true);
+    expect(hasRouteAccess('/warehouse/counts')).toBe(false);
   });
 
   it('opens the report center for anyone who can open one report in it', () => {

@@ -42,7 +42,6 @@ import { countSheetRows, exportCountExcel, type CountSheetRow } from './countShe
 import { CountSheetReport } from './CountSheetReport';
 import { CountSheets, SHEET_PARAM } from './CountSheets';
 import {
-  canWriteCounts,
   countMode,
   PARTIAL_TEXT,
   scopeText,
@@ -97,8 +96,8 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
   const c = count.data;
   const mode = countMode(c);
   const { printing, print } = usePaperPrint(c ? `Sayim-Foyu-${c.number}` : 'Sayim-Foyu');
-  const canCancel =
-    (c?.status === 'draft' && canWriteCounts()) || (c?.status === 'review' && c.can_approve);
+  // A cancelled count is not reopened: whoever approves only (the backend checks the same).
+  const canCancel = Boolean(c?.can_approve) && (c?.status === 'draft' || c?.status === 'review');
 
   // The tab is kept in the address (?sekme=), so a computer stays on Sac or Boy.
   const asked = searchParams.get(TAB_PARAM) as DetailTab | null;
@@ -279,7 +278,7 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
                   İptal
                 </Button>
               ) : null}
-              {mode.counting || (c.status === 'draft' && c.can_approve) ? (
+              {mode.managing || (c.status === 'draft' && c.can_approve) ? (
                 <Tooltip
                   label="Her raf, föy ve kutu ayrı ayrı onaylandıktan sonra sayım son kontrole alınır"
                   withArrow

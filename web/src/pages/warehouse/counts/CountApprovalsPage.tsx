@@ -195,6 +195,8 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
   const shownKind = kind && kinds.some((k) => k.value === kind) ? kind : kinds[0]?.value;
   const editMode: CountMode = {
     counting: waiting && canApprove,
+    // Föyler are the warehouse's, on the count's own page.
+    managing: false,
     reviewing: false,
     showsSystem: false,
     posted: false,

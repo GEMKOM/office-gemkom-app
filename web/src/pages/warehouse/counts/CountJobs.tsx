@@ -110,7 +110,7 @@ function JobBox({
     setPreparing(true);
     try {
       let sheet = existing;
-      if (!sheet || boxMode.counting) {
+      if (!sheet || boxMode.managing) {
         // Making it (or asking again) also brings the box's list onto the count.
         const updated = await create.mutateAsync(job.job_no);
         sheet = (updated.sheets ?? []).find((s) => s.kind === 'job' && s.job_no === job.job_no);
@@ -154,7 +154,7 @@ function JobBox({
                 Kutunun Listesini Getir
               </Button>
             ) : null}
-            {boxMode.counting || existing ? (
+            {boxMode.managing || existing ? (
               <Button
                 leftSection={<FaIcon icon="fas fa-print" />}
                 loading={preparing}
