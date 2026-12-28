@@ -1,6 +1,7 @@
 import {
   Badge,
   Button,
+  Checkbox,
   Group,
   Paper,
   Progress,
@@ -196,11 +197,17 @@ function JobBox({
   );
 }
 
+/** A listed job the system has nothing in and nobody has entered a line for (an active job). */
+const isEmpty = (job: StockCountJobProgress) =>
+  job.lines === 0 && job.held_cards === 0 && job.held_bars === 0 && job.sheet == null;
+
 /**
  * İş Kutuları (İş Emri): each job's material is in a box of its own. The list
- * shows every box the system has stock in and how far each one's count has
- * got; the counter picks a box (kept in the address), prints its föy and types
- * it in.
+ * shows every box the system has stock in, every active job (its box may hold
+ * what the system does not know of) and how far each one's count has got; the
+ * counter picks a box (kept in the address), prints its föy and types it in.
+ * A job with no stock and no lines is not a box to count: it is left out of
+ * "kutu sayıldı" and can be hidden.
  */
 export function CountJobs({ count, mode }: { count: StockCount; mode: CountMode }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -222,15 +229,22 @@ export function CountJobs({ count, mode }: { count: StockCount; mode: CountMode 
       },
       { replace: true },
     );
+  const [hideEmpty, setHideEmpty] = useState(false);
   const term = search.trim().toLocaleLowerCase('tr');
+  // A search looks in every job: a hidden empty one must still be found by its number.
   const shown = term
     ? rows.filter((r) =>
         [r.job_no, r.job_title, r.customer_name].some((v) =>
           v.toLocaleLowerCase('tr').includes(term),
         ),
       )
-    : rows;
+    : hideEmpty
+      ? rows.filter((r) => !isEmpty(r))
+      : rows;
   const done = rows.filter((r) => r.lines > 0 && r.counted === r.lines).length;
+  // Boxes to count: those holding stock or lines. An active job with neither is only offered.
+  const emptyJobs = rows.filter(isEmpty).length;
+  const boxes = rows.length - emptyJobs;
 
   return (
     <Stack gap="md">
@@ -245,9 +259,20 @@ export function CountJobs({ count, mode }: { count: StockCount; mode: CountMode 
               value={search}
               onChange={(e) => setSearch(e.currentTarget.value)}
             />
-            <Text size="sm" c="dimmed">
-              {done} / {rows.length} kutu sayıldı
-            </Text>
+            <Stack gap={2}>
+              <Text size="sm" c="dimmed">
+                {done} / {boxes} kutu sayıldı
+                {emptyJobs ? ` · ${emptyJobs} aktif işte stok yok` : ''}
+              </Text>
+              {emptyJobs ? (
+                <Checkbox
+                  size="xs"
+                  label="Stoksuz işleri gizle"
+                  checked={hideEmpty}
+                  onChange={(e) => setHideEmpty(e.currentTarget.checked)}
+                />
+              ) : null}
+            </Stack>
             {mode.counting ? (
               <Group gap="xs" align="flex-end">
                 <TextInput
@@ -315,7 +340,15 @@ export function CountJobs({ count, mode }: { count: StockCount; mode: CountMode 
                             </Text>
                           ) : null}
                         </Table.Td>
-                        <Table.Td>{heldText(r)}</Table.Td>
+                        <Table.Td>
+                          {isEmpty(r) ? (
+                            <Text span size="sm" c="dimmed">
+                              stok yok
+                            </Text>
+                          ) : (
+                            heldText(r)
+                          )}
+                        </Table.Td>
                         <Table.Td ta="right">
                           {r.lines ? (
                             `${r.counted} / ${r.lines}`
