@@ -34,6 +34,7 @@ import {
   usePaperPrint,
 } from '@/ui';
 import { CountCardLines } from './CountCardLines';
+import { CountHistory } from './CountHistory';
 import { CountJobs } from './CountJobs';
 import { CountLocations } from './CountLocations';
 import { CountPieceLines } from './CountPieceLines';
@@ -72,11 +73,11 @@ export interface StockCountDetailProps {
   countId: number;
 }
 
-type DetailTab = 'jobs' | 'cards' | 'plate' | 'boy' | 'review';
+type DetailTab = 'jobs' | 'cards' | 'plate' | 'boy' | 'review' | 'history';
 const TAB_PARAM = 'sekme';
 // Hammadde: Kartlar / Sac / Boy. İş Emri: İş Kutuları, then all its lines (no plates there).
-const HAMMADDE_TABS: DetailTab[] = ['cards', 'plate', 'boy', 'review'];
-const JOB_TABS: DetailTab[] = ['jobs', 'cards', 'boy', 'review'];
+const HAMMADDE_TABS: DetailTab[] = ['cards', 'plate', 'boy', 'review', 'history'];
+const JOB_TABS: DetailTab[] = ['jobs', 'cards', 'boy', 'review', 'history'];
 
 /**
  * One count: header, its tabs and Kontrol, and the step its status allows.
@@ -113,7 +114,12 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
           : 'cards';
   const tabs = mode.perJob ? JOB_TABS : HAMMADDE_TABS;
   const tab: DetailTab =
-    asked && tabs.includes(asked) && (asked !== 'review' || c?.shows_system) ? asked : fallback;
+    asked &&
+    tabs.includes(asked) &&
+    (asked !== 'review' || c?.shows_system) &&
+    (asked !== 'history' || c?.shows_history)
+      ? asked
+      : fallback;
   const setTab = (value: string | null) =>
     setSearchParams(
       (prev) => {
@@ -424,6 +430,11 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
                   Kontrol
                 </Tabs.Tab>
               ) : null}
+              {c.shows_history ? (
+                <Tabs.Tab value="history" leftSection={<FaIcon icon="fas fa-history" />}>
+                  Geçmiş
+                </Tabs.Tab>
+              ) : null}
             </Tabs.List>
             {mode.perJob ? (
               <Tabs.Panel value="jobs">
@@ -457,6 +468,11 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
                   posting={post.isPending}
                   onPost={() => void doPost()}
                 />
+              </Tabs.Panel>
+            ) : null}
+            {c.shows_history ? (
+              <Tabs.Panel value="history">
+                <CountHistory countId={countId} perJob={mode.perJob} />
               </Tabs.Panel>
             ) : null}
           </Tabs>
