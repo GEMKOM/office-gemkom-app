@@ -694,6 +694,34 @@ export async function fetchAllCountLines(id: number, signal?: AbortSignal, jobNo
   return { cards, pieces };
 }
 
+/**
+ * The line a card already has on one shelf (`location`) or in one job box
+ * (`jobNo`), read from the server now: the list on screen is one page of it and
+ * may be minutes old. Saving an amount for the same card and place writes that
+ * line, so whoever adds a found card has to know it is there.
+ */
+export async function fetchCountCardLine(
+  id: number,
+  where: { item: number; code: string; location?: number; jobNo?: string },
+  signal?: AbortSignal,
+): Promise<StockCountLine | null> {
+  const rows = await fetchAll<StockCountLine>(`${detail(id)}lines/`, signal, {
+    search: where.code,
+    ...(where.location !== undefined ? { location: where.location } : {}),
+    ...(where.jobNo !== undefined ? { job_no: jobParam(where.jobNo) } : {}),
+  });
+  // The search also finds by name, job and shelf: only this card's own line counts.
+  return (
+    rows.find(
+      (row) =>
+        row.item === where.item &&
+        (where.location !== undefined
+          ? row.location === where.location
+          : row.location === null && row.job_no === (where.jobNo ?? '')),
+    ) ?? null
+  );
+}
+
 /** Every review row of one kind (with the status filter / search shown), for the Excel. */
 export function fetchAllReviewRows(
   id: number,

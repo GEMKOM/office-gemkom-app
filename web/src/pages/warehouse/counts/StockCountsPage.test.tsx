@@ -36,6 +36,10 @@ let sheets: Record<string, unknown>[] = [];
 // R-01's card line is counted (it can go to approval), and the parts sent so far.
 let shelfDone = false;
 let parts: Record<string, unknown>[] = [];
+// The amount the one card line already holds while the count is open (null: none yet),
+// and whether reading the lines of one card (the check before adding) fails.
+let lineCounted: string | null = null;
+let lineCheckError = false;
 
 const LABELS: Record<string, string> = {
   draft: 'Sayımda',
@@ -243,9 +247,9 @@ const LINE = () => ({
   job_no: warehouse === 'IS_EMRI' ? '24-118' : '',
   location: warehouse === 'IS_EMRI' ? null : 4,
   location_code: warehouse === 'IS_EMRI' ? null : 'R-01',
-  counted_quantity: status === 'draft' ? null : '5.000',
-  counted_at: status === 'draft' ? null : '2026-12-04T08:30:00Z',
-  counted_by_name: status === 'draft' ? null : 'Ayşe',
+  counted_quantity: status === 'draft' ? lineCounted : '5.000',
+  counted_at: status === 'draft' && lineCounted === null ? null : '2026-12-04T08:30:00Z',
+  counted_by_name: status === 'draft' && lineCounted === null ? null : 'Ayşe',
   recount: false,
   auto_zero: false,
   system_quantity: showsSystem() ? '2.000' : null,
@@ -480,6 +484,8 @@ beforeEach(() => {
   sheets = [];
   shelfDone = false;
   parts = [];
+  lineCounted = null;
+  lineCheckError = false;
   fetchMock.mockReset();
   fetchMock.mockImplementation((url, init) => {
     const method = init?.method ?? 'GET';
@@ -491,7 +497,10 @@ beforeEach(() => {
     }
     if (method === 'POST' && path === '/warehouse/stock-counts/') return json(COUNT(), 201);
     if (method === 'GET' && path === base) return json(COUNT());
-    if (method === 'GET' && path === `${base}lines/`) return json({ count: 1, results: [LINE()] });
+    if (method === 'GET' && path === `${base}lines/`) {
+      if (lineCheckError && u.searchParams.get('search')) return json({ detail: 'Hata' }, 500);
+      return json({ count: 1, results: [LINE()] });
+    }
     if (method === 'GET' && path === `${base}piece-lines/`) return json({ count: 0, results: [] });
     if (method === 'GET' && path === `${base}history/`) {
       if (historyError) return json({ detail: 'Sunucu hatası' }, 500);
@@ -691,6 +700,104 @@ it('counts a shelf: picks the location (kept in the address) and adds a card lin
   // Cleared and back on the code for the next card.
   await waitFor(() => expect(within(panel).getByLabelText('Stok kodu')).toHaveValue(''));
   expect(within(panel).getByLabelText('Stok kodu')).toHaveFocus();
+});
+
+/** Types a found card and its amount into a shelf's / box's entry panel and presses Enter. */
+async function enterFound(title: string, amount: string) {
+  const panel = (await screen.findByText(title)).closest('div')!.parentElement!;
+  await typeCode(panel, 'Stok kodu', '0018 0012 0040 000 002', /— CİVATA M12x40/);
+  const quantity = within(panel).getByLabelText('Sayılan');
+  fireEvent.change(quantity, { target: { value: amount } });
+  fireEvent.keyDown(quantity, { key: 'Enter' });
+  return panel;
+}
+
+it('a code entered again on the same shelf never replaces the first amount: it asks, then adds on top', async () => {
+  lineCounted = '5.000';
+  renderPage('/warehouse/counts?sayim=5&konum=4');
+  const panel = await enterFound('R-01 · Raf 1 rafında bulunanlar', '7');
+  // The server is asked for this card's line on this shelf, and nothing is saved yet.
+  const dialog = await screen.findByRole('dialog', { name: 'Bu kod zaten girilmiş' });
+  const check = gets('/5/lines/').find((c) => c.url.searchParams.get('search'))!;
+  expect(check.url.searchParams.get('search')).toBe('0018 0012 0040 000 002');
+  expect(check.url.searchParams.get('location')).toBe('4');
+  expect(dialog).toHaveTextContent('0018 0012 0040 000 002 R-01 · Raf 1 rafında daha önce girilmiş');
+  expect(dialog).toHaveTextContent('Önce girilen: 5 (Ayşe');
+  expect(dialog).toHaveTextContent('Şimdi girilen: 7');
+  expect(dialog).toHaveTextContent('Toplam: 12');
+  expect(posts('/5/lines/')).toHaveLength(0);
+
+  // Vazgeç: nothing saved, and what was typed stays to be looked at.
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(posts('/5/lines/')).toHaveLength(0);
+  expect(within(panel).getByLabelText('Stok kodu')).toHaveValue('0018 0012 0040 000 002');
+  expect(notify.success).not.toHaveBeenCalled();
+
+  // Again, and this time on top: the line is saved with the total.
+  fireEvent.click(within(panel).getByRole('button', { name: 'Ekle' }));
+  const again = await screen.findByRole('dialog', { name: 'Bu kod zaten girilmiş' });
+  fireEvent.click(within(again).getByRole('button', { name: 'Üstüne ekle (toplam 12)' }));
+  await waitFor(() => expect(posts('/5/lines/')).toHaveLength(1));
+  expect(posts('/5/lines/')[0]!.body).toEqual([{ item: 7, location: 4, counted_quantity: '12' }]);
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith(
+      '0018 0012 0040 000 002: üstüne eklendi, toplam 12',
+    ),
+  );
+  await waitFor(() => expect(within(panel).getByLabelText('Stok kodu')).toHaveValue(''));
+});
+
+it('a code entered again in the same job box asks too, and adds decimals exactly', async () => {
+  warehouse = 'IS_EMRI';
+  lineCounted = '0.100';
+  renderPage('/warehouse/counts?sayim=5&is=24-118');
+  await enterFound('24-118 · Vinç kutusunda bulunan, listede olmayan kart', '0.2');
+  const dialog = await screen.findByRole('dialog', { name: 'Bu kod zaten girilmiş' });
+  const check = gets('/5/lines/').find((c) => c.url.searchParams.get('search'))!;
+  expect(check.url.searchParams.get('job_no')).toBe('24-118');
+  expect(dialog).toHaveTextContent('24-118 · Vinç kutusunda daha önce girilmiş');
+  expect(posts('/5/lines/')).toHaveLength(0);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Üstüne ekle (toplam 0,3)' }));
+  await waitFor(() => expect(posts('/5/lines/')).toHaveLength(1));
+  expect(posts('/5/lines/')[0]!.body).toEqual([
+    { item: 7, job_no: '24-118', counted_quantity: '0.3' },
+  ]);
+});
+
+it('does not add on top of an amount that changed while the question was open', async () => {
+  lineCounted = '5.000';
+  renderPage('/warehouse/counts?sayim=5&konum=4');
+  await enterFound('R-01 · Raf 1 rafında bulunanlar', '7');
+  const dialog = await screen.findByRole('dialog', { name: 'Bu kod zaten girilmiş' });
+  // Someone else corrects the line meanwhile: 12 would be wrong now.
+  lineCounted = '6.000';
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Üstüne ekle (toplam 12)' }));
+  await waitFor(() =>
+    expect(notify.warning).toHaveBeenCalledWith(
+      '0018 0012 0040 000 002 satırı az önce değişti. Listeyi kontrol edip yeniden deneyin',
+    ),
+  );
+  expect(posts('/5/lines/')).toHaveLength(0);
+});
+
+it('adds nothing when the line could not be checked first', async () => {
+  lineCheckError = true;
+  renderPage('/warehouse/counts?sayim=5&konum=4');
+  await enterFound('R-01 · Raf 1 rafında bulunanlar', '7');
+  await waitFor(() => expect(notify.error).toHaveBeenCalled());
+  expect(posts('/5/lines/')).toHaveLength(0);
+  expect(notify.success).not.toHaveBeenCalled();
+});
+
+it('a second Enter while a found card is being added does not enter it twice', async () => {
+  renderPage('/warehouse/counts?sayim=5&konum=4');
+  const panel = await enterFound('R-01 · Raf 1 rafında bulunanlar', '7');
+  fireEvent.keyDown(within(panel).getByLabelText('Sayılan'), { key: 'Enter' });
+  await waitFor(() => expect(posts('/5/lines/')).toHaveLength(1));
+  await waitFor(() => expect(within(panel).getByLabelText('Stok kodu')).toHaveValue(''));
+  expect(posts('/5/lines/')).toHaveLength(1);
+  expect(gets('/5/lines/').filter((c) => c.url.searchParams.get('search'))).toHaveLength(1);
 });
 
 it('saves a typed count on its own shelf line, and "Yok" saves 0', async () => {
