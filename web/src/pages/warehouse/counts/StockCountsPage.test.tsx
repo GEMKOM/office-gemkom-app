@@ -498,8 +498,11 @@ beforeEach(() => {
     if (method === 'POST' && path === '/warehouse/stock-counts/') return json(COUNT(), 201);
     if (method === 'GET' && path === base) return json(COUNT());
     if (method === 'GET' && path === `${base}lines/`) {
-      if (lineCheckError && u.searchParams.get('search')) return json({ detail: 'Hata' }, 500);
-      return json({ count: 1, results: [LINE()] });
+      if (!u.searchParams.get('search')) return json({ count: 1, results: [LINE()] });
+      if (lineCheckError) return json({ detail: 'Hata' }, 500);
+      // A search finds by name, job and shelf too: another card's counted line comes first.
+      const other = { ...LINE(), id: 32, item: 8, counted_quantity: '99.000' };
+      return json({ count: 2, results: [other, LINE()] });
     }
     if (method === 'GET' && path === `${base}piece-lines/`) return json({ count: 0, results: [] });
     if (method === 'GET' && path === `${base}history/`) {
@@ -721,7 +724,9 @@ it('a code entered again on the same shelf never replaces the first amount: it a
   const check = gets('/5/lines/').find((c) => c.url.searchParams.get('search'))!;
   expect(check.url.searchParams.get('search')).toBe('0018 0012 0040 000 002');
   expect(check.url.searchParams.get('location')).toBe('4');
-  expect(dialog).toHaveTextContent('0018 0012 0040 000 002 R-01 · Raf 1 rafında daha önce girilmiş');
+  expect(dialog).toHaveTextContent(
+    '0018 0012 0040 000 002 R-01 · Raf 1 rafında daha önce girilmiş',
+  );
   expect(dialog).toHaveTextContent('Önce girilen: 5 (Ayşe');
   expect(dialog).toHaveTextContent('Şimdi girilen: 7');
   expect(dialog).toHaveTextContent('Toplam: 12');
@@ -785,9 +790,44 @@ it('adds nothing when the line could not be checked first', async () => {
   lineCheckError = true;
   renderPage('/warehouse/counts?sayim=5&konum=4');
   await enterFound('R-01 · Raf 1 rafında bulunanlar', '7');
-  await waitFor(() => expect(notify.error).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(notify.error).toHaveBeenCalledWith('Satır kontrol edilemedi, kart eklenmedi: Hata'),
+  );
   expect(posts('/5/lines/')).toHaveLength(0);
   expect(notify.success).not.toHaveBeenCalled();
+});
+
+it('the unassigned box is checked as its own box: a line in another job is not asked about', async () => {
+  warehouse = 'IS_EMRI';
+  lineCounted = '0.000';
+  renderPage('/warehouse/counts?sayim=5&is=none');
+  const panel = (await screen.findByText(/kutusunda bulunan, listede olmayan kart/)).closest(
+    'div',
+  )!.parentElement!;
+  await typeCode(panel, 'Stok kodu', '0018 0012 0040 000 002', /— CİVATA M12x40/);
+  fireEvent.change(within(panel).getByLabelText('Sayılan'), { target: { value: '3' } });
+  fireEvent.click(within(panel).getByRole('button', { name: 'Ekle' }));
+  // The fake backend's one line is in job 24-118, not in the unassigned box: no question here.
+  await waitFor(() => expect(posts('/5/lines/')).toHaveLength(1));
+  expect(
+    gets('/5/lines/')
+      .find((c) => c.url.searchParams.get('search'))!
+      .url.searchParams.get('job_no'),
+  ).toBe('none');
+  expect(posts('/5/lines/')[0]!.body).toEqual([{ item: 7, job_no: '', counted_quantity: '3' }]);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('an earlier "Yok" (0) on the shelf asks too, and the add button does not hold the focus', async () => {
+  lineCounted = '0.000';
+  renderPage('/warehouse/counts?sayim=5&konum=4');
+  await enterFound('R-01 · Raf 1 rafında bulunanlar', '3');
+  const dialog = await screen.findByRole('dialog', { name: 'Bu kod zaten girilmiş' });
+  expect(dialog).toHaveTextContent('Önce girilen: 0');
+  expect(dialog).toHaveTextContent('Toplam: 3');
+  // Whatever holds the focus when the question opens, it is not the add button.
+  expect(within(dialog).getByRole('button', { name: 'Üstüne ekle (toplam 3)' })).not.toHaveFocus();
+  expect(posts('/5/lines/')).toHaveLength(0);
 });
 
 it('a second Enter while a found card is being added does not enter it twice', async () => {
@@ -1248,7 +1288,9 @@ describe('someone who only keys a count in (enter_stock_count)', () => {
     fireEvent.change(input, { target: { value: '12' } });
     fireEvent.blur(input);
     await waitFor(() => expect(posts('/5/lines/')).toHaveLength(1));
-    expect(screen.getByRole('button', { name: /0018 0012 0040 000 002.*satırını kaldır/ })).toBeEnabled();
+    expect(
+      screen.getByRole('button', { name: /0018 0012 0040 000 002.*satırını kaldır/ }),
+    ).toBeEnabled();
     for (const name of ['Kontrole Gönder', 'İptal']) {
       expect(screen.queryByRole('button', { name })).toBeNull();
     }

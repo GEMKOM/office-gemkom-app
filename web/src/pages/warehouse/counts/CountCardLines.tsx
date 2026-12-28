@@ -85,7 +85,7 @@ function confirmAddOnTop(
     icon: 'fas fa-layer-group',
     message: `${code} ${place} daha önce girilmiş. Şimdi girdiğiniz miktar öncekinin üstüne eklensin mi?`,
     description:
-      'Önceki miktarı değiştirmek istiyorsanız Vazgeç deyin ve miktarı listedeki satırında düzeltin.',
+      'Bu miktarı az önce siz girdiyseniz ya da önceki miktarı değiştirmek istiyorsanız Vazgeç deyin; miktar listedeki satırında düzeltilir.',
     details: (
       <Stack gap={2}>
         <Text size="sm">
@@ -138,7 +138,7 @@ function FoundEntryPanel({
   const add = async () => {
     if (adding.current) return;
     if (!card) return notify.warning(codeProblem(code, NOT_COUNTED_HERE) ?? 'Stok kodunu girin');
-    if (quantity === '' || Number(quantity) < 0) return notify.warning('Sayılan miktarı girin');
+    if (quantity === '' || !(Number(quantity) >= 0)) return notify.warning('Sayılan miktarı girin');
     adding.current = true;
     setBusy(true);
     try {
@@ -350,6 +350,8 @@ export function CountCardLines({
       checked = true;
       let total = counted;
       if (existing && existing.counted_quantity !== null) {
+        // The list may be older than this line: after Vazgeç its row is the place to look.
+        void lines.refetch();
         total = addQuantities(existing.counted_quantity, counted);
         if (!(await confirmAddOnTop(code, place, existing, counted, total))) return false;
         // Read again: the total is only right for the amount that was shown.
@@ -376,11 +378,12 @@ export function CountCardLines({
       );
       return true;
     } catch (error) {
+      // A failed check says so itself: the server's own words alone ("HTTP 500")
+      // would not tell the counter that nothing was saved.
       notify.error(
-        countErrorMessage(
-          error,
-          checked ? 'Kart eklenemedi' : 'Satır kontrol edilemedi, kart eklenmedi',
-        ),
+        checked
+          ? countErrorMessage(error, 'Kart eklenemedi')
+          : `Satır kontrol edilemedi, kart eklenmedi: ${countErrorMessage(error, 'bağlantı hatası')}`,
       );
       return false;
     }
