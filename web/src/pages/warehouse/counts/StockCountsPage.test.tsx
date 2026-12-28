@@ -40,6 +40,8 @@ let parts: Record<string, unknown>[] = [];
 // and whether reading the lines of one card (the check before adding) fails.
 let lineCounted: string | null = null;
 let lineCheckError = false;
+// İş Emri: an active job with no stock is listed too.
+let activeJob = false;
 
 const LABELS: Record<string, string> = {
   draft: 'Sayımda',
@@ -129,6 +131,26 @@ const JOBS = () => [
     counted_by: [],
     sheet: sheets.some((s) => s.kind === 'job') ? 2 : null,
   },
+  // An active job the system holds nothing for: listed, but not a box to count.
+  ...(activeJob
+    ? [
+        {
+          job_no: '24-200',
+          job_title: 'Konveyör',
+          customer_name: 'Müşteri A.Ş.',
+          job_closed: false,
+          held_cards: 0,
+          held_bars: 0,
+          lines: 0,
+          counted: 0,
+          recount: 0,
+          cards: tally(),
+          boy: tally(),
+          counted_by: [],
+          sheet: null,
+        },
+      ]
+    : []),
 ];
 
 const REVIEW = { rows: 2, differs: 1, over_limit: 1, missing: 1, new: 0 };
@@ -486,6 +508,7 @@ beforeEach(() => {
   parts = [];
   lineCounted = null;
   lineCheckError = false;
+  activeJob = false;
   fetchMock.mockReset();
   fetchMock.mockImplementation((url, init) => {
     const method = init?.method ?? 'GET';
@@ -1267,6 +1290,39 @@ it('İş Emri is counted box by box: a job is opened, filled, its föy printed',
   fireEvent.click(screen.getByRole('tab', { name: /Kartlar/ }));
   const row = (await screen.findByText('CİVATA M12x40 DIN 933 8.8')).closest('tr')!;
   expect(within(row).getByText('24-118')).toBeInTheDocument();
+});
+
+it('lists an active job with no stock, apart from the boxes to count, and can hide it', async () => {
+  warehouse = 'IS_EMRI';
+  activeJob = true;
+  renderPage('/warehouse/counts?sayim=5');
+  const boxes = await screen.findByRole('table', { name: 'İş kutuları' });
+  const job = within(boxes).getByText('24-200').closest('tr')!;
+  expect(job).toHaveTextContent('Konveyör');
+  expect(job).toHaveTextContent('stok yok');
+  expect(job).toHaveTextContent('açılmadı');
+  // Two boxes hold stock; the empty job is not one of the boxes to count.
+  expect(screen.getByText('0 / 2 kutu sayıldı · 1 aktif işte stok yok')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Stoksuz işleri gizle' }));
+  expect(within(boxes).queryByText('24-200')).toBeNull();
+  expect(within(boxes).getByText('24-118')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Stoksuz işleri gizle' }));
+
+  // Its box opens like any other, for what is found in it.
+  fireEvent.click(within(boxes).getByText('24-200'));
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('is=24-200'));
+  expect(
+    await screen.findByText('24-200 · Konveyör kutusunda bulunan, listede olmayan kart'),
+  ).toBeInTheDocument();
+});
+
+it('says nothing about empty jobs when every listed job holds stock', async () => {
+  warehouse = 'IS_EMRI';
+  renderPage('/warehouse/counts?sayim=5');
+  await screen.findByRole('table', { name: 'İş kutuları' });
+  expect(screen.getByText('0 / 2 kutu sayıldı')).toBeInTheDocument();
+  expect(screen.queryByRole('checkbox', { name: 'Stoksuz işleri gizle' })).toBeNull();
 });
 
 describe('someone who only keys a count in (enter_stock_count)', () => {
