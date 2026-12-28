@@ -246,6 +246,18 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
     const picked = rejecting === 'selected' ? [...selected.values()] : [];
     const line_ids = picked.filter((r) => r.kind === 'cards').flatMap((r) => r.here_line_ids);
     const piece_line_ids = picked.filter((r) => r.kind !== 'cards').flatMap((r) => r.here_line_ids);
+    if (keep) {
+      // Asked again just before sending: a backend that does not know the flag would
+      // empty every line, and what this page read earlier may be about another release.
+      const fresh = await count.refetch();
+      if (fresh.isError || fresh.data?.reopens_parts !== true) {
+        notify.error(
+          'Bölüm açılmadı: sunucu miktarları silmeden geri açamıyor. Sayfayı yenileyin.',
+        );
+        setRejecting(null);
+        return;
+      }
+    }
     try {
       await reject.mutateAsync({
         key: partKey,

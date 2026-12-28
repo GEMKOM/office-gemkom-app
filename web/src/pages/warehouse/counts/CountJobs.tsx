@@ -199,7 +199,7 @@ function JobBox({
 
 /** A listed job the system has nothing in and nobody has entered a line for (an active job). */
 const isEmpty = (job: StockCountJobProgress) =>
-  job.lines === 0 && job.held_cards === 0 && job.held_bars === 0;
+  job.lines === 0 && job.held_cards === 0 && job.held_bars === 0 && job.sheet == null;
 
 /**
  * İş Kutuları (İş Emri): each job's material is in a box of its own. The list
@@ -231,14 +231,16 @@ export function CountJobs({ count, mode }: { count: StockCount; mode: CountMode 
     );
   const [hideEmpty, setHideEmpty] = useState(false);
   const term = search.trim().toLocaleLowerCase('tr');
-  const listed = hideEmpty ? rows.filter((r) => !isEmpty(r)) : rows;
+  // A search looks in every job: a hidden empty one must still be found by its number.
   const shown = term
-    ? listed.filter((r) =>
+    ? rows.filter((r) =>
         [r.job_no, r.job_title, r.customer_name].some((v) =>
           v.toLocaleLowerCase('tr').includes(term),
         ),
       )
-    : listed;
+    : hideEmpty
+      ? rows.filter((r) => !isEmpty(r))
+      : rows;
   const done = rows.filter((r) => r.lines > 0 && r.counted === r.lines).length;
   // Boxes to count: those holding stock or lines. An active job with neither is only offered.
   const emptyJobs = rows.filter(isEmpty).length;

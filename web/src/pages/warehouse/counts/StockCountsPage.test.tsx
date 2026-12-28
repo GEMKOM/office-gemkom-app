@@ -1307,6 +1307,14 @@ it('lists an active job with no stock, apart from the boxes to count, and can hi
   fireEvent.click(screen.getByRole('checkbox', { name: 'Stoksuz işleri gizle' }));
   expect(within(boxes).queryByText('24-200')).toBeNull();
   expect(within(boxes).getByText('24-118')).toBeInTheDocument();
+  // Hidden, it is still found by its number.
+  fireEvent.change(screen.getByRole('textbox', { name: 'İş kutusu ara' }), {
+    target: { value: '24-200' },
+  });
+  expect(within(boxes).getByText('24-200')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('textbox', { name: 'İş kutusu ara' }), {
+    target: { value: '' },
+  });
   fireEvent.click(screen.getByRole('checkbox', { name: 'Stoksuz işleri gizle' }));
 
   // Its box opens like any other, for what is found in it.

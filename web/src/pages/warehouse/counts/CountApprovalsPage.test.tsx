@@ -296,6 +296,21 @@ it('does not offer it on a backend that would empty the lines instead', async ()
   expect(screen.queryByRole('button', { name: 'Eklemek için Geri Aç' })).toBeNull();
 });
 
+it('sends nothing when the backend no longer keeps the amounts (an older release came back)', async () => {
+  renderPage('/warehouse/count-approvals?sayim=5&bolum=loc%3A4');
+  fireEvent.click(await screen.findByRole('button', { name: 'Eklemek için Geri Aç' }));
+  const dialog = await screen.findByRole('dialog');
+  // The page read the count from the newer backend; the one answering now would empty every line.
+  reopensParts = undefined;
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Geri Aç' }));
+  await waitFor(() =>
+    expect(notify.error).toHaveBeenCalledWith(
+      'Bölüm açılmadı: sunucu miktarları silmeden geri açamıyor. Sayfayı yenileyin.',
+    ),
+  );
+  expect(posts('/5/reject-part/')).toHaveLength(0);
+});
+
 it('shows no system side to whoever cannot approve', async () => {
   canApprove = false;
   renderPage('/warehouse/count-approvals?sayim=5&bolum=loc%3A4');
