@@ -227,6 +227,8 @@ export interface StockCount {
   shows_history?: boolean;
   /** Whether this user may send lines back for a recount and post (approve_stock_count). */
   can_approve: boolean;
+  /** The backend can open a part again without emptying it (reject-part `keep_amounts`). */
+  reopens_parts?: boolean;
 }
 
 export interface StockCountLine {
@@ -807,9 +809,18 @@ export interface RejectPartInput {
   line_ids?: number[];
   piece_line_ids?: number[];
   note?: string;
+  /**
+   * Only open the part again, emptying no line (something was forgotten). Send
+   * it only to a backend that says `reopens_parts`: an older one ignores it and
+   * empties every line.
+   */
+  keep_amounts?: true;
 }
 
-/** Back to its counters with the chosen lines (or all) emptied (approver only). */
+/**
+ * Back to its counters (approver only): the chosen lines (or all) emptied, or,
+ * with `keep_amounts`, only opened again with every amount kept.
+ */
 export function rejectCountPart(id: number, data: RejectPartInput) {
   return apiFetch<StockCount>(`${detail(id)}reject-part/`, { method: 'POST', body: data });
 }

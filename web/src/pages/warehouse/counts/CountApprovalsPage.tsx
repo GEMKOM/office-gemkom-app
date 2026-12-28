@@ -9,6 +9,7 @@ import {
   Tabs,
   Text,
   Textarea,
+  Tooltip,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -52,6 +53,8 @@ import { PlateSheetEntry } from './PlateSheetEntry';
 const COUNT_PARAM = 'sayim';
 const PART_PARAM = 'bolum';
 const STATUS_PARAM = 'durum';
+/** Shown to a part's counters when it is opened again with no note typed. */
+const KEEP_NOTE = 'Unutulanı ekleyin; girilen miktarlar silinmedi';
 const EMPTY_PARTS: CountPartRow[] = [];
 
 const KINDS: { value: ReviewKind; label: string }[] = [
@@ -78,14 +81,19 @@ function hereColumn<T extends ReviewRow>(): DataTableColumn<T> {
   };
 }
 
-/** Why it goes back, asked before sending lines (or the whole part) back. */
+/**
+ * Why it goes back, asked before sending lines (or the whole part) back.
+ * `keep`: the part is only opened again for what was forgotten; nothing is emptied.
+ */
 function RejectModal({
   title,
+  keep = false,
   submitting,
   onClose,
   onSubmit,
 }: {
   title: string;
+  keep?: boolean;
   submitting: boolean;
   onClose: () => void;
   onSubmit: (note: string) => void;
@@ -96,9 +104,9 @@ function RejectModal({
       opened
       onClose={onClose}
       title={title}
-      icon="fas fa-undo"
-      submitLabel="Geri Gönder"
-      submitIcon="fas fa-undo"
+      icon={keep ? 'fas fa-lock-open' : 'fas fa-undo'}
+      submitLabel={keep ? 'Geri Aç' : 'Geri Gönder'}
+      submitIcon={keep ? 'fas fa-lock-open' : 'fas fa-undo'}
       submitting={submitting}
       onSubmit={(event) => {
         event.preventDefault();
@@ -107,12 +115,25 @@ function RejectModal({
     >
       <Stack gap="sm">
         <Text size="sm" c="dimmed">
-          Satırların sayılanı silinir, &quot;Tekrar say&quot; işaretlenir ve bölüm sayanlara döner.
-          Notunuz onlara gösterilir.
+          {keep ? (
+            <>
+              Hiçbir miktar silinmez. Bölüm sayanlara yeniden açılır; unutulanı ekleyip yeniden
+              onaya gönderirler. Notunuz onlara gösterilir.
+            </>
+          ) : (
+            <>
+              Satırların sayılanı silinir, &quot;Tekrar say&quot; işaretlenir ve bölüm sayanlara
+              döner. Notunuz onlara gösterilir.
+            </>
+          )}
         </Text>
         <Textarea
           label="Not"
-          placeholder="Örn. Civata kutuları eksik sayılmış, arka rafa da bakın"
+          placeholder={
+            keep
+              ? 'Örn. Alt raftaki kutular eklenmemiş'
+              : 'Örn. Civata kutuları eksik sayılmış, arka rafa da bakın'
+          }
           rows={3}
           maxLength={255}
           value={note}
@@ -176,7 +197,7 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
   const review = useQuery({ ...partReviewQueryOptions(countId, partKey), enabled: canApprove });
   const [kind, setKind] = useState<ReviewKind | null>(null);
   const [selected, setSelected] = useState<Map<string, PartReviewRow>>(() => new Map());
-  const [rejecting, setRejecting] = useState<'all' | 'selected' | null>(null);
+  const [rejecting, setRejecting] = useState<'all' | 'selected' | 'keep' | null>(null);
   const approve = useCountMutation(() => approveCountPart(countId, partKey));
   const reject = useCountMutation((data: RejectPartInput) => rejectCountPart(countId, data));
 
@@ -221,20 +242,25 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
   };
 
   const doReject = async (note: string) => {
+    const keep = rejecting === 'keep';
     const picked = rejecting === 'selected' ? [...selected.values()] : [];
     const line_ids = picked.filter((r) => r.kind === 'cards').flatMap((r) => r.here_line_ids);
     const piece_line_ids = picked.filter((r) => r.kind !== 'cards').flatMap((r) => r.here_line_ids);
     try {
       await reject.mutateAsync({
         key: partKey,
+        ...(keep ? { keep_amounts: true as const } : {}),
         ...(line_ids.length ? { line_ids } : {}),
         ...(piece_line_ids.length ? { piece_line_ids } : {}),
-        note: note.trim(),
+        // Its counters see the note: with none they would not know why it is open again.
+        note: note.trim() || (keep ? KEEP_NOTE : ''),
       });
       notify.success(
-        picked.length
-          ? `${picked.length} satır ${part.label} sayanlarına geri gönderildi`
-          : `${part.label} sayanlarına geri gönderildi`,
+        keep
+          ? `${part.label} sayanlarına geri açıldı; miktarlar duruyor`
+          : picked.length
+            ? `${picked.length} satır ${part.label} sayanlarına geri gönderildi`
+            : `${part.label} sayanlarına geri gönderildi`,
       );
       setRejecting(null);
       setSelected(new Map());
@@ -314,6 +340,21 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
               >
                 Tümünü Geri Gönder
               </Button>
+              {/* Only where the backend keeps the amounts: an older one would empty them all. */}
+              {c.reopens_parts === true ? (
+                <Tooltip
+                  label="Hiçbir miktar silinmez: sayanlar unuttuklarını ekleyip yeniden gönderir"
+                  withArrow
+                >
+                  <Button
+                    variant="default"
+                    leftSection={<FaIcon icon="fas fa-lock-open" />}
+                    onClick={() => setRejecting('keep')}
+                  >
+                    Eklemek için Geri Aç
+                  </Button>
+                </Tooltip>
+              ) : null}
               {waiting ? (
                 <Button
                   leftSection={<FaIcon icon="fas fa-check" />}
@@ -376,10 +417,13 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
       {rejecting ? (
         <RejectModal
           title={
-            rejecting === 'selected'
-              ? `${selected.size} satırı geri gönder · ${part.label}`
-              : `${part.label} · tümünü geri gönder`
+            rejecting === 'keep'
+              ? `${part.label} · eklemek için geri aç`
+              : rejecting === 'selected'
+                ? `${selected.size} satırı geri gönder · ${part.label}`
+                : `${part.label} · tümünü geri gönder`
           }
+          keep={rejecting === 'keep'}
           submitting={reject.isPending}
           onClose={() => setRejecting(null)}
           onSubmit={(note) => void doReject(note)}

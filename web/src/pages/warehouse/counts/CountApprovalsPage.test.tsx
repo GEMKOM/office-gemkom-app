@@ -18,6 +18,8 @@ const fetchMock = vi.mocked(authedFetch);
 
 let partStatus = 'review';
 let canApprove = true;
+// Whether the backend says it can open a part again without emptying it.
+let reopensParts: boolean | undefined = true;
 
 const PART = () => ({
   key: 'loc:4',
@@ -66,6 +68,7 @@ const COUNT = () => ({
   review: null,
   shows_system: false,
   can_approve: canApprove,
+  ...(reopensParts === undefined ? {} : { reopens_parts: reopensParts }),
 });
 
 const cardRow = (item: number, code: string, name: string, here: string, line: number) => ({
@@ -153,6 +156,7 @@ function renderPage(route = '/warehouse/count-approvals') {
 beforeEach(() => {
   partStatus = 'review';
   canApprove = true;
+  reopensParts = true;
   fetchMock.mockReset();
   fetchMock.mockImplementation((url, init) => {
     const method = init?.method ?? 'GET';
@@ -242,6 +246,54 @@ it('sends the chosen lines back with a note', async () => {
     line_ids: [32],
     note: 'Somun kutusunu tekrar sayın',
   });
+});
+
+it('opens a part again for what was forgotten: no lines are sent, nothing is emptied', async () => {
+  renderPage('/warehouse/count-approvals?sayim=5&bolum=loc%3A4');
+  const nut = (await screen.findAllByText('SOMUN M16'))[0]!.closest('tr')!;
+  // A ticked line is not sent along: this route never empties anything.
+  fireEvent.click(within(nut).getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Eklemek için Geri Aç' }));
+  const dialog = await screen.findByRole('dialog', { name: 'R-01 · Raf 1 · eklemek için geri aç' });
+  expect(dialog).toHaveTextContent('Hiçbir miktar silinmez');
+  expect(dialog).not.toHaveTextContent('Tekrar say');
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Not' }), {
+    target: { value: 'Alt raf eklenmemiş' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Geri Aç' }));
+  await waitFor(() => expect(posts('/5/reject-part/')).toHaveLength(1));
+  expect(posts('/5/reject-part/')[0]!.body).toEqual({
+    key: 'loc:4',
+    keep_amounts: true,
+    note: 'Alt raf eklenmemiş',
+  });
+  await waitFor(() =>
+    expect(notify.success).toHaveBeenCalledWith(
+      'R-01 · Raf 1 sayanlarına geri açıldı; miktarlar duruyor',
+    ),
+  );
+});
+
+it('an approved part can be opened again the same way', async () => {
+  partStatus = 'approved';
+  renderPage('/warehouse/count-approvals?durum=approved&sayim=5&bolum=loc%3A4');
+  fireEvent.click(await screen.findByRole('button', { name: 'Eklemek için Geri Aç' }));
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Geri Aç' }));
+  await waitFor(() => expect(posts('/5/reject-part/')).toHaveLength(1));
+  // No note typed: its counters are still told why it is open again.
+  expect(posts('/5/reject-part/')[0]!.body).toEqual({
+    key: 'loc:4',
+    keep_amounts: true,
+    note: 'Unutulanı ekleyin; girilen miktarlar silinmedi',
+  });
+});
+
+it('does not offer it on a backend that would empty the lines instead', async () => {
+  reopensParts = undefined;
+  renderPage('/warehouse/count-approvals?sayim=5&bolum=loc%3A4');
+  expect(await screen.findByRole('button', { name: 'Tümünü Geri Gönder' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Eklemek için Geri Aç' })).toBeNull();
 });
 
 it('shows no system side to whoever cannot approve', async () => {
