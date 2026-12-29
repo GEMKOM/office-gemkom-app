@@ -9,10 +9,11 @@ import {
   Tabs,
   Text,
   Textarea,
+  TextInput,
   Tooltip,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
   approveCountPart,
@@ -34,25 +35,32 @@ import {
 } from '@/api/warehouse/counts';
 import { formatDate, formatDateTime, formatQuantity } from '@/lib/format';
 import {
+  compareValues,
   confirm,
   DataTable,
   FaIcon,
   FormModal,
+  fromOrdering,
   notify,
   PageHeader,
+  toOrdering,
   type DataTableColumn,
+  type SortDir,
 } from '@/ui';
+import { fold } from '@/ui/FilterBar/SuggestField';
 import { CountCardLines } from './CountCardLines';
 import { partOf, PartStatusBadge } from './CountPartBar';
 import { CountPieceLines } from './CountPieceLines';
 import { barColumns, cardColumns, plateColumns } from './CountReview';
-import { type CountMode, mono } from './countShared';
+import { type CountMode, mono, REVIEW_STATUS_LABELS } from './countShared';
 import { BarSheetEntry } from './BarSheetEntry';
 import { PlateSheetEntry } from './PlateSheetEntry';
 
 const COUNT_PARAM = 'sayim';
 const PART_PARAM = 'bolum';
 const STATUS_PARAM = 'durum';
+const SEARCH_PARAM = 'ara';
+const SORT_PARAM = 'sira';
 /** Shown to a part's counters when it is opened again with no note typed. */
 const KEEP_NOTE = 'Unutulanı ekleyin; girilen miktarlar silinmedi';
 const EMPTY_PARTS: CountPartRow[] = [];
@@ -62,6 +70,54 @@ const KINDS: { value: ReviewKind; label: string }[] = [
   { value: 'plate', label: 'Sac' },
   { value: 'boy', label: 'Boy' },
 ];
+
+/** Case, accents and the dotted / dotless i are ignored: "i12" finds the shelf "I12". */
+const foldText = (text: string) => fold(text).replaceAll('ı', 'i');
+
+/** Whether every word typed is somewhere in the texts. */
+function matchesSearch(term: string, texts: (string | number | null | undefined)[]) {
+  const words = foldText(term).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = texts.map((text) => foldText(String(text ?? ''))).join('\n');
+  return words.every((word) => hay.includes(word));
+}
+
+const amount = (value: string | number | null | undefined) =>
+  value === null || value === undefined || value === '' ? null : Number(value);
+const time = (iso: string | null) => (iso ? Date.parse(iso) : null);
+
+/** What each column of the list sorts by. */
+const PART_SORT: Record<string, (row: CountPartRow) => unknown> = {
+  count_number: (row) => row.count_number,
+  warehouse_name: (row) => row.warehouse_name,
+  label: (row) => row.label,
+  lines: (row) => row.card_lines + row.piece_lines,
+  submitted: (row) => row.submitted_by_name,
+  submitted_at: (row) => time(row.submitted_at),
+  decided: (row) => row.decided_by_name,
+  decided_at: (row) => time(row.decided_at),
+  status: (row) => row.status_label,
+};
+
+/**
+ * What each column of "Sistemle karşılaştırma" sorts by. Fark sorts by how
+ * far off the row is, whichever way: the rows to look at end up together.
+ */
+const REVIEW_SORT: Record<string, (row: PartReviewRow) => unknown> = {
+  card: (row) => row.item_code,
+  code: (row) => (row.kind === 'plate' ? row.code : null),
+  item_unit: (row) => (row.kind === 'cards' ? row.item_unit : null),
+  here: (row) => amount(row.here),
+  length: (row) => (row.kind === 'boy' ? amount(row.length_mm) : null),
+  counted: (row) => amount(row.counted),
+  system: (row) => amount(row.system),
+  quantity: (row) => amount(row.counted),
+  difference: (row) => {
+    const value = row.kind === 'plate' ? null : amount(row.difference);
+    return value === null ? null : Math.abs(value);
+  },
+  status: (row) => REVIEW_STATUS_LABELS[row.status] ?? row.status,
+};
 
 /** "Burada": what this shelf / föy / box counted of the row (a card's row is its total over every shelf). */
 function hereColumn<T extends ReviewRow>(): DataTableColumn<T> {
@@ -198,6 +254,7 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
   const [kind, setKind] = useState<ReviewKind | null>(null);
   const [selected, setSelected] = useState<Map<string, PartReviewRow>>(() => new Map());
   const [rejecting, setRejecting] = useState<'all' | 'selected' | 'keep' | null>(null);
+  const [lineSearch, setLineSearch] = useState('');
   const approve = useCountMutation(() => approveCountPart(countId, partKey));
   const reject = useCountMutation((data: RejectPartInput) => rejectCountPart(countId, data));
 
@@ -294,13 +351,46 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
   };
 
   const perJob = editMode.perJob;
+  const kindRows = rows?.[shownKind ?? 'cards'] ?? [];
+  // A ticked row that the search hides stays ticked: the button counts every ticked row.
+  const shownRows = lineSearch.trim()
+    ? kindRows.filter((row) =>
+        matchesSearch(lineSearch, [
+          row.item_code,
+          row.item_name,
+          row.kind === 'plate' ? row.code : row.job_no,
+        ]),
+      )
+    : kindRows;
   const table = <T extends ReviewRow>(columnsKey: string, columns: DataTableColumn<T>[]) => (
     <DataTable<T>
+      // Each kind has its own columns: a sort on one is not carried to the next.
+      key={columnsKey}
       columnsKey={columnsKey}
-      columns={[columns[0]!, hereColumn<T>(), ...columns.slice(1)]}
-      data={(rows?.[shownKind ?? 'cards'] ?? []) as unknown as T[]}
+      columns={[columns[0]!, hereColumn<T>(), ...columns.slice(1)].map((column) => {
+        const value = REVIEW_SORT[column.key];
+        return value
+          ? {
+              ...column,
+              sortable: true,
+              accessor: (row: T) => value(row as unknown as PartReviewRow),
+            }
+          : column;
+      })}
+      data={shownRows as unknown as T[]}
       getRowId={(row) => row.key}
       loading={review.isFetching}
+      toolbar={
+        <TextInput
+          size="xs"
+          w={220}
+          aria-label="Satırlarda ara"
+          placeholder="Kod veya ad ara…"
+          leftSection={<FaIcon icon="fas fa-search" />}
+          value={lineSearch}
+          onChange={(e) => setLineSearch(e.currentTarget.value)}
+        />
+      }
       selection={
         canApprove && part.status !== 'counting'
           ? { selectedIds: [...selected.keys()], onChange: changeSelection }
@@ -308,7 +398,7 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
       }
       title="Sistemle karşılaştırma"
       icon="fas fa-balance-scale"
-      emptyMessage="Satır yok"
+      emptyMessage={lineSearch.trim() ? 'Aramaya uyan satır yok' : 'Satır yok'}
     />
   );
 
@@ -445,10 +535,20 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
   );
 }
 
+/** The list in the order of a sorted column; unsorted, as the server sent it (oldest first). */
+function sortParts(rows: CountPartRow[], sortBy: string | null, sortDir: SortDir) {
+  const value = sortBy ? PART_SORT[sortBy] : undefined;
+  if (!value) return rows;
+  const way = sortDir === 'desc' ? -1 : 1;
+  return [...rows].sort((a, b) => way * compareValues(value(a), value(b)));
+}
+
 /**
  * Sayım Onayları: the shelves, föyler and job boxes sent to approval (each on
- * its own), across the open counts. Whoever approves opens one, sees it against
- * the system, corrects it and approves it or sends lines back.
+ * its own), across the open counts. Whoever approves searches or sorts the
+ * list and opens one: it then takes the list's place, so what is checked is at
+ * the top of the page, and Önceki / Sonraki step through the list as it was
+ * searched and sorted.
  */
 export function CountApprovalsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -468,7 +568,48 @@ export function CountApprovalsPage() {
       },
       { replace: true },
     );
-  const isChosen = (row: CountPartRow) => row.count === countId && row.key === partKey;
+  // Typed here and copied to the address, so a refresh keeps the search.
+  const [search, setSearch] = useState(() => searchParams.get(SEARCH_PARAM) ?? '');
+  const { sortBy, sortDir } = fromOrdering(searchParams.get(SORT_PARAM));
+  const all = parts.data ?? EMPTY_PARTS;
+  const rows = useMemo(
+    () =>
+      sortParts(
+        all.filter((row) =>
+          matchesSearch(search, [
+            row.count_number,
+            row.warehouse_name,
+            row.label,
+            row.submitted_by_name,
+            row.decided_by_name,
+          ]),
+        ),
+        sortBy,
+        sortDir,
+      ),
+    [all, search, sortBy, sortDir],
+  );
+
+  const chosenId = Number.isFinite(countId) && partKey ? `${countId}:${partKey}` : null;
+  const rowId = (row: CountPartRow) => `${row.count}:${row.key}`;
+  const index = chosenId ? rows.findIndex((row) => rowId(row) === chosenId) : -1;
+  // Where the open part was in the list: once it is approved it leaves the
+  // list, and Sonraki must still lead to the part that came after it.
+  const [seen, setSeen] = useState<{ id: string; index: number } | null>(null);
+  if (chosenId && index >= 0 && (seen?.id !== chosenId || seen.index !== index)) {
+    setSeen({ id: chosenId, index });
+  }
+  const at = index >= 0 ? index : seen && seen.id === chosenId ? seen.index : -1;
+  const previous = at > 0 ? rows[Math.min(at, rows.length) - 1] : undefined;
+  const next = index >= 0 ? rows[index + 1] : at >= 0 ? rows[at] : undefined;
+  const open = (row: CountPartRow) =>
+    set({ [COUNT_PARAM]: String(row.count), [PART_PARAM]: row.key });
+
+  // The opened part starts at the top, wherever in a long list it was clicked.
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (chosenId) top.current?.scrollIntoView?.({ block: 'start' });
+  }, [chosenId]);
 
   const columns: DataTableColumn<CountPartRow>[] = [
     {
@@ -484,23 +625,25 @@ export function CountApprovalsPage() {
       align: 'right',
       render: (row) => row.card_lines + row.piece_lines,
     },
+    { key: 'submitted', header: 'Gönderen', render: (row) => row.submitted_by_name || '-' },
     {
-      key: 'submitted',
-      header: 'Gönderen',
-      render: (row) => `${row.submitted_by_name || '-'} · ${formatDateTime(row.submitted_at)}`,
+      key: 'submitted_at',
+      header: 'Gönderilme',
+      render: (row) => formatDateTime(row.submitted_at),
     },
     ...(status === 'approved'
-      ? [
+      ? ([
+          { key: 'decided', header: 'Onaylayan', render: (row) => row.decided_by_name || '-' },
           {
-            key: 'decided',
-            header: 'Onaylayan',
-            render: (row: CountPartRow) =>
-              `${row.decided_by_name || '-'} · ${formatDateTime(row.decided_at)}`,
-          } satisfies DataTableColumn<CountPartRow>,
-        ]
+            key: 'decided_at',
+            header: 'Onaylanma',
+            render: (row) => formatDateTime(row.decided_at),
+          },
+        ] satisfies DataTableColumn<CountPartRow>[])
       : []),
     { key: 'status', header: 'Durum', render: (row) => <PartStatusBadge status={row.status} /> },
   ];
+  const listed = status === 'review' ? 'onay bekleyen' : 'onaylanan';
 
   return (
     <>
@@ -510,46 +653,101 @@ export function CountApprovalsPage() {
         icon="user-check"
         backTo="/warehouse/counts"
       />
-      <Stack gap="md">
+      {chosenId && partKey ? (
+        <Stack gap="md">
+          <Paper withBorder p="xs" ref={top} style={{ scrollMarginTop: 72 }}>
+            <Group justify="space-between">
+              <Button
+                variant="default"
+                leftSection={<FaIcon icon="fas fa-arrow-left" />}
+                onClick={() => set({ [COUNT_PARAM]: null, [PART_PARAM]: null })}
+              >
+                Listeye dön
+              </Button>
+              <Group gap="xs">
+                <Text size="sm" c="dimmed">
+                  {index >= 0 ? `${index + 1} / ${rows.length}` : rows.length} {listed}
+                  {search.trim() ? ` · arama: ${search.trim()}` : ''}
+                </Text>
+                <Button
+                  variant="default"
+                  leftSection={<FaIcon icon="fas fa-chevron-left" />}
+                  disabled={!previous}
+                  onClick={() => previous && open(previous)}
+                >
+                  Önceki
+                </Button>
+                <Button
+                  variant="default"
+                  rightSection={<FaIcon icon="fas fa-chevron-right" />}
+                  disabled={!next}
+                  onClick={() => next && open(next)}
+                >
+                  Sonraki
+                </Button>
+              </Group>
+            </Group>
+          </Paper>
+          <PartDetail key={chosenId} countId={countId} partKey={partKey} />
+        </Stack>
+      ) : (
         <DataTable
           columnsKey="count-approval-parts"
           title={status === 'review' ? 'Onay bekleyenler' : 'Onaylananlar'}
           icon="fas fa-user-check"
           filters={
-            <SegmentedControl
-              size="xs"
-              aria-label="Onay durumu"
-              data={[
-                { value: 'review', label: 'Onayda' },
-                { value: 'approved', label: 'Onaylandı' },
-              ]}
-              value={status}
-              onChange={(value) =>
-                set({ [STATUS_PARAM]: value === 'approved' ? 'approved' : null })
-              }
-            />
+            <Group gap="sm">
+              <SegmentedControl
+                size="xs"
+                aria-label="Onay durumu"
+                data={[
+                  { value: 'review', label: 'Onayda' },
+                  { value: 'approved', label: 'Onaylandı' },
+                ]}
+                value={status}
+                onChange={(value) =>
+                  set({ [STATUS_PARAM]: value === 'approved' ? 'approved' : null })
+                }
+              />
+              <TextInput
+                size="xs"
+                w={260}
+                maw="100%"
+                aria-label="Onaylarda ara"
+                placeholder="Bölüm, sayım, depo veya kişi ara…"
+                leftSection={<FaIcon icon="fas fa-search" />}
+                value={search}
+                onChange={(e) => {
+                  const value = e.currentTarget.value;
+                  setSearch(value);
+                  set({ [SEARCH_PARAM]: value.trim() || null });
+                }}
+              />
+              <Text size="xs" c="dimmed">
+                {search.trim() ? `${rows.length} / ${all.length}` : all.length} {listed}
+              </Text>
+            </Group>
           }
-          data={parts.data ?? EMPTY_PARTS}
+          data={rows}
           columns={columns}
-          getRowId={(row) => `${row.count}:${row.key}`}
+          sortable
+          sort={{
+            sortBy,
+            sortDir,
+            onSortChange: (by, dir) => set({ [SORT_PARAM]: toOrdering(by, dir) ?? null }),
+          }}
+          getRowId={rowId}
           loading={parts.isFetching}
-          onRowClick={(row) =>
-            isChosen(row)
-              ? set({ [COUNT_PARAM]: null, [PART_PARAM]: null })
-              : set({ [COUNT_PARAM]: String(row.count), [PART_PARAM]: row.key })
-          }
-          rowStyle={(row) =>
-            isChosen(row) ? { background: 'var(--mantine-color-red-light)' } : undefined
-          }
-          extraData={`${countId}:${partKey}`}
+          onRowClick={open}
           emptyMessage={
-            status === 'review' ? 'Onay bekleyen raf, föy ya da kutu yok' : 'Onaylanan bölüm yok'
+            search.trim() && all.length
+              ? 'Aramaya uyan bölüm yok'
+              : status === 'review'
+                ? 'Onay bekleyen raf, föy ya da kutu yok'
+                : 'Onaylanan bölüm yok'
           }
         />
-        {Number.isFinite(countId) && partKey ? (
-          <PartDetail key={`${countId}:${partKey}`} countId={countId} partKey={partKey} />
-        ) : null}
-      </Stack>
+      )}
     </>
   );
 }
