@@ -79,6 +79,15 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
   // so the codenames are asked here rather than inheriting the route. The API
   // admits any signed-in user.
   '/general/maintenance-requests': ['access_general', 'access_warehouse'],
+  // İş Emri Parçaları: read by the four departments that share Fason, and by
+  // whoever loads its count lists (the API checks the same five).
+  '/warehouse/job-parts': [
+    'access_manufacturing',
+    'access_warehouse',
+    'access_planning',
+    'access_procurement',
+    'manage_job_parts',
+  ],
   // Their own views of the fason jobs: the warehouse's and procurement's.
   '/warehouse/fason': ['access_warehouse'],
   // Kesim Planı Çıkışı: the warehouse hands Lineer Kesim plans to the workshop.

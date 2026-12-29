@@ -112,6 +112,24 @@ describe('hasRouteAccess', () => {
     expect(hasRouteAccess('/warehouse/counts')).toBe(false);
   });
 
+  it('opens İş Emri Parçaları to the four departments that follow the parts and to its loader', () => {
+    grant({});
+    expect(hasRouteAccess('/warehouse/job-parts')).toBe(false);
+    for (const codename of [
+      'access_manufacturing',
+      'access_warehouse',
+      'access_planning',
+      'access_procurement',
+      'manage_job_parts',
+    ]) {
+      grant({ [codename]: { granted: true, name: codename } });
+      expect(hasRouteAccess('/warehouse/job-parts?state=on_hand')).toBe(true);
+    }
+    // The people who only key a stock count in do not get it.
+    grant({ enter_stock_count: { granted: true, name: 'Stok sayımı girebilir' } });
+    expect(hasRouteAccess('/warehouse/job-parts')).toBe(false);
+  });
+
   it('opens the report center for anyone who can open one report in it', () => {
     grant({});
     expect(hasRouteAccess('/reports')).toBe(false);

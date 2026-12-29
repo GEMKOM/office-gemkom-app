@@ -256,6 +256,13 @@ export const appRoutes: RouteObject[] = [
       Component: (await import('@/pages/warehouse/inventories/InventoryPages')).IsEmriPage,
     }),
   },
+  // İş Emri Parçaları: made-to-order parts per job, and the count lists loaded from Excel.
+  {
+    path: '/warehouse/job-parts',
+    lazy: async () => ({
+      Component: (await import('@/pages/warehouse/job-parts/JobPartsPage')).JobPartsPage,
+    }),
+  },
   {
     path: '/warehouse/transfers',
     lazy: async () => ({
