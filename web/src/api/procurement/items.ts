@@ -67,6 +67,33 @@ export interface Item {
   created_at?: string | null;
   /** Who opened it on the stock cards page (null for older or imported cards). */
   created_by_name?: string | null;
+  /**
+   * Plate / bar cards (item list and one card; null for every other card): what the
+   * card holds as pieces. Its stock is not in stock_quantity and the two beside it,
+   * which stay 0 for these cards.
+   */
+  piece_stock?: ItemPieceStock | null;
+}
+
+/** A plate / bar card's pieces in one warehouse (İş Emri: over all its jobs). */
+export interface PiecePlaceTotal {
+  /** Rows: sheets of a plate card, lots of equal bars of a bar card. */
+  lots: number;
+  pieces: number;
+  /** Bar cards: the total length in metres; null for a plate card. */
+  length_m: number | string | null;
+  /** The pieces that have a weight, summed. */
+  kg: number | string;
+  /** Some piece has no weight: the card lacks its thickness or kg/m. */
+  kg_unknown: boolean;
+}
+
+export type PiecePlaceCode = 'HAMMADDE' | 'IS_EMRI' | 'MAMUL' | 'FASON';
+
+export interface ItemPieceStock {
+  kind: 'plate' | 'boy';
+  /** Only the places that hold something. FASON: at suppliers. */
+  places: Partial<Record<PiecePlaceCode, PiecePlaceTotal>>;
 }
 
 export type MaterialClass =

@@ -43,15 +43,28 @@ it('groups Depo into Stoklar, Giriş / Çıkış, Sayım and Raporlar', async ()
       .map((a) => a.textContent?.trim());
   expect(links('Stoklar')).toEqual(
     expect.arrayContaining([
+      'Stok Kartları',
       'Hammadde',
       'İş Emri',
-      'Sac Stoğu',
-      'Boy Stoğu',
-      'Tüm Stok Kartları',
+      'Sac',
+      'Boy',
+      'İş Emri Parçaları',
       'Ekipman',
       'Mikro Karşılaştırması',
     ]),
   );
+  // One row for every card; the four inventories are listed under it, each still a link.
+  const stockCards = within(card('Stoklar')).getByRole('link', { name: 'Stok Kartları' });
+  expect(stockCards).toHaveAttribute('href', '/warehouse/stock');
+  const under = within(stockCards.closest('li')!).getAllByRole('link');
+  expect(under.map((a) => [a.textContent?.trim(), a.getAttribute('href')])).toEqual([
+    ['Stok Kartları', '/warehouse/stock'],
+    ['Hammadde', '/warehouse/raw-materials'],
+    ['İş Emri', '/warehouse/job-stock'],
+    ['Sac', '/warehouse/plate-stock'],
+    ['Boy', '/warehouse/bar-stock'],
+  ]);
+  expect(links('Stoklar')).not.toContain('Tüm Stok Kartları');
   expect(links('Giriş / Çıkış')).toEqual(
     expect.arrayContaining([
       'Mal Kabul',
@@ -69,7 +82,7 @@ it('groups Depo into Stoklar, Giriş / Çıkış, Sayım and Raporlar', async ()
 });
 
 it('shows a planner only the stock pages they can open', async () => {
-  // A planner who had Planlama › Stok › Stok Kartları (now Tüm Stok Kartları).
+  // A planner who had Planlama › Stok › Stok Kartları.
   granted.routes = new Set(['/warehouse/stock']);
   renderWithProviders(<WarehouseHubPage />, { route: '/warehouse/' });
 
@@ -79,7 +92,17 @@ it('shows a planner only the stock pages they can open', async () => {
     within(card('Stoklar'))
       .getAllByRole('link')
       .map((a) => a.textContent?.trim()),
-  ).toEqual(['Tüm Stok Kartları']);
+  ).toEqual(['Stok Kartları']);
   await waitFor(() => expect(card('Stoklar')).toHaveTextContent('1.240 stok kartı'));
   expect(calls().some((url) => url.pathname === '/warehouse/stock-counts/')).toBe(false);
+});
+
+it('keeps Stok Kartları as a heading for someone who opens only an inventory under it', () => {
+  // A CNC planner: Sac Stoğu, not the cards page.
+  granted.routes = new Set(['/warehouse/plate-stock']);
+  renderWithProviders(<WarehouseHubPage />, { route: '/warehouse/' });
+
+  const stoklar = within(card('Stoklar'));
+  expect(stoklar.getAllByRole('link').map((a) => a.textContent?.trim())).toEqual(['Sac']);
+  expect(stoklar.getByText('Stok Kartları').closest('a')).toBeNull();
 });

@@ -53,12 +53,20 @@ export function WarehouseHubPage() {
           ? { value: countValue(equipment), label: 'aktif ekipman' }
           : undefined,
       features: [
-        { label: 'Hammadde', icon: 'fas fa-cubes', link: HAMMADDE },
-        { label: 'İş Emri', icon: 'fas fa-clipboard-list', link: IS_EMRI },
+        // Every card on one page; the four inventories are views of them.
+        {
+          label: 'Stok Kartları',
+          icon: 'fas fa-boxes',
+          link: STOCK,
+          children: [
+            { label: 'Hammadde', icon: 'fas fa-cubes', link: HAMMADDE },
+            { label: 'İş Emri', icon: 'fas fa-clipboard-list', link: IS_EMRI },
+            { label: 'Sac', icon: 'fas fa-layer-group', link: PLATE_STOCK_ROUTE },
+            { label: 'Boy', icon: 'fas fa-ruler-horizontal', link: BAR_STOCK_ROUTE },
+          ],
+        },
+        // Made-to-order parts kept per job: not a view of the stock cards, a row of its own.
         { label: 'İş Emri Parçaları', icon: 'fas fa-puzzle-piece', link: '/warehouse/job-parts' },
-        { label: 'Sac Stoğu', icon: 'fas fa-layer-group', link: PLATE_STOCK_ROUTE },
-        { label: 'Boy Stoğu', icon: 'fas fa-ruler-horizontal', link: BAR_STOCK_ROUTE },
-        { label: 'Tüm Stok Kartları', icon: 'fas fa-boxes', link: STOCK },
         { label: 'Ekipman', icon: 'fas fa-toolbox', link: EQUIPMENT },
         { label: 'Konumlar', icon: 'fas fa-map-marker-alt', link: '/warehouse/locations' },
         { label: 'Makineler', icon: 'fas fa-cogs', link: '/warehouse/machines' },
