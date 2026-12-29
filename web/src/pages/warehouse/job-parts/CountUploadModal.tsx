@@ -11,7 +11,7 @@ import {
 import { DateInput } from '@mantine/dates';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   jobPartsKeys,
   previewCount,
@@ -35,7 +35,7 @@ import {
   StatusBadge,
   type DataTableColumn,
 } from '@/ui';
-import { readCountFile } from './countFile';
+import { readCountFile, type CountFile } from './countFile';
 
 type Show = 'saved' | 'errors' | 'warnings' | 'skipped' | 'all';
 
@@ -107,12 +107,29 @@ const COLUMNS: DataTableColumn<CheckedCountRow>[] = [
       row.action ? (
         <Stack gap={2} align="flex-start">
           <StatusBadge color={STATE_COLORS[row.action]}>{outcome(row)}</StatusBadge>
-          {row.place ? <Text size="xs">{row.place}</Text> : null}
           {row.creates && row.ref === null ? (
             <Text size="xs" c="dimmed">
               Yeni parça
             </Text>
           ) : null}
+        </Stack>
+      ) : (
+        '–'
+      ),
+  },
+  {
+    // Shown on every row, saved or not: what a person wrote is never dropped unseen.
+    key: 'place',
+    header: 'Yer / Not',
+    sortable: false,
+    maxWidth: 240,
+    render: (row) =>
+      row.place || row.note ? (
+        <Stack gap={0}>
+          <Text size="sm">{row.place}</Text>
+          <Text size="xs" c="dimmed">
+            {row.note}
+          </Text>
         </Stack>
       ) : (
         '–'
@@ -158,28 +175,34 @@ export function CountUploadModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const today = dayjs().format('YYYY-MM-DD');
   const [file, setFile] = useState<File | null>(null);
-  const [rows, setRows] = useState<CountRow[] | null>(null);
+  const [read, setRead] = useState<CountFile | null>(null);
+  const rows: CountRow[] | null = read?.rows ?? null;
+  // The newest pick wins, however long an older file takes to read.
+  const picked = useRef(0);
   const [problem, setProblem] = useState('');
   const [date, setDate] = useState(today);
   const [note, setNote] = useState('');
   const [show, setShow] = useState<Show>('saved');
 
   const pick = async (next: File | null) => {
+    picked.current += 1;
+    const mine = picked.current;
     setFile(next);
-    setRows(null);
+    setRead(null);
     setProblem('');
     setShow('saved');
     if (!next) return;
     try {
-      setRows(await readCountFile(next));
+      const found = await readCountFile(next);
+      if (mine === picked.current) setRead(found);
     } catch (error) {
-      setProblem(errorMessage(error));
+      if (mine === picked.current) setProblem(errorMessage(error));
     }
   };
 
   const preview = useQuery({
-    queryKey: [...jobPartsKeys.loads, 'preview', file?.name, file?.lastModified, file?.size],
-    queryFn: ({ signal }) => previewCount(rows!, signal),
+    queryKey: [...jobPartsKeys.loads, 'preview', file?.name, file?.lastModified, file?.size, date],
+    queryFn: ({ signal }) => previewCount(rows!, date, signal),
     enabled: rows !== null,
     gcTime: 0,
     retry: false,
@@ -208,6 +231,7 @@ export function CountUploadModal({ onClose }: { onClose: () => void }) {
 
   const visible = useMemo(() => (checked?.rows ?? []).filter(SHOWN[show]), [checked, show]);
   const count = (n: number) => formatNumber(n, 0);
+  const unread = (read?.sheets ?? []).filter((sheet) => sheet.rows === null);
 
   return (
     <Modal
@@ -252,8 +276,30 @@ export function CountUploadModal({ onClose }: { onClose: () => void }) {
               {problem || errorMessage(preview.error)}
             </Alert>
           ) : null}
-          {rows && !problem ? (
+          {read && !problem ? (
             <>
+              <Text size="sm" c="dimmed">
+                Okunan sayfalar:{' '}
+                {read.sheets
+                  .filter((sheet) => sheet.rows !== null)
+                  .map(
+                    (sheet) =>
+                      `${sheet.name} (${count(sheet.rows ?? 0)} satır, ${count(sheet.counted)} sayılı)`,
+                  )
+                  .join(' · ')}
+              </Text>
+              {unread.length ? (
+                <Alert
+                  color="yellow"
+                  variant="light"
+                  title="Okunmayan sayfa var"
+                  icon={<FaIcon icon="fas fa-exclamation-triangle" />}
+                >
+                  {unread.map((sheet) => `${sheet.name}: ${sheet.problem}`).join(' · ')}. Bu
+                  sayfalardaki hiçbir satır yüklenmez. Başlık satırını listedeki gibi bırakıp
+                  dosyayı yeniden seçin.
+                </Alert>
+              ) : null}
               {checked ? (
                 <>
                   <Text size="sm">

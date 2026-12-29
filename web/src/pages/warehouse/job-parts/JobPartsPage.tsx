@@ -128,7 +128,7 @@ const COLUMNS: DataTableColumn<JobPart>[] = [
   },
   {
     key: 'quantity',
-    header: 'Elde',
+    header: 'Eldeki adet',
     align: 'right',
     render: (row) => (
       <Text size="sm" fw={600}>
@@ -355,9 +355,9 @@ export function JobPartsPage() {
         subtitle="Lazer kesim, sac kesimi, malzemeli imalat ve döküm parçaları: hangi işte, kaç adet, nerede"
         icon="puzzle-piece"
         stats={[
-          { id: 'on_hand', label: 'Elde', value: figure(summary?.on_hand) },
-          { id: 'jobs', label: 'İş', value: figure(summary?.jobs) },
-          { id: 'not_counted', label: 'Sayılmadı', value: figure(summary?.not_counted) },
+          { id: 'on_hand', label: 'Eldeki Parça', value: figure(summary?.on_hand) },
+          { id: 'jobs', label: 'İş Emri', value: figure(summary?.jobs) },
+          { id: 'not_counted', label: 'Sayılmayan Parça', value: figure(summary?.not_counted) },
           { id: 'unlinked', label: 'Siparişiyle Eşleşmemiş', value: figure(summary?.unlinked) },
         ]}
         actions={

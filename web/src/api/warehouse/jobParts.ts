@@ -196,8 +196,13 @@ export function countLoadQueryOptions(id: number) {
   });
 }
 
-export function previewCount(rows: CountRow[], signal?: AbortSignal) {
-  return apiFetch<CountPreview>(`${LOADS}preview/`, { method: 'POST', body: { rows }, signal });
+/** Checks the rows and saves nothing. `countedOn`: to point out a part that already holds a newer count. */
+export function previewCount(rows: CountRow[], countedOn: string, signal?: AbortSignal) {
+  return apiFetch<CountPreview>(`${LOADS}preview/`, {
+    method: 'POST',
+    body: { rows, counted_on: countedOn },
+    signal,
+  });
 }
 
 export function saveCount(body: {

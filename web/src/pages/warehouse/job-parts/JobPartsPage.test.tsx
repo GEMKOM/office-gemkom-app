@@ -116,7 +116,11 @@ beforeEach(() => {
           checked(2, 101, { quantity: '3', action: 'on_hand', creates: true, place: 'Kutu 7' }),
           checked(3, 102, { quantity: '0', action: 'used', creates: true }),
           checked(4, 103, { action: 'not_counted', creates: true }),
-          checked(5, 104, { quantity: '1', errors: ['Bu Ref uygulamada yok.'] }),
+          checked(5, 104, {
+            quantity: '1',
+            note: 'elle yazılan not',
+            errors: ['Bu Ref uygulamada yok.'],
+          }),
           checked(6, 105, { skipped: 'Teslim alınmamış ve sayılmamış.' }),
         ],
         ok: 3,
@@ -156,6 +160,14 @@ function countFile() {
       ['YENİ', '000-01'],
     ]),
     'Sayım listesi',
+  );
+  utils.book_append_sheet(
+    book,
+    utils.aoa_to_sheet([
+      ['Ref', 'İş no', 'Sayım'],
+      [9, '000-01', 2],
+    ]),
+    'Eski sayfa',
   );
   return new File([write(book, { type: 'array', bookType: 'xlsx' })], 'sayim.xlsx');
 }
@@ -202,14 +214,26 @@ it('checks the file first, then saves the good rows and skips the wrong ones', a
     ['104', '1'],
     ['105', ''],
   ]);
+  expect(bodyOf('/job-parts/loads/preview/').counted_on).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   expect(bodyOf('/job-parts/loads/')).toBeUndefined();
+  // Every sheet is accounted for: what was read, and what could not be.
+  expect(
+    screen.getByText(/Okunan sayfalar: Sayım listesi \(5 satır, 3 sayılı\)/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/Eski sayfa: "Ref", "İş no" ve "SAYILAN" başlıkları bulunamadı/),
+  ).toBeInTheDocument();
   expect(screen.getByText('Elde 3')).toBeInTheDocument();
+  expect(screen.getByText('Kutu 7')).toBeInTheDocument();
   expect(screen.getByText('Yok (0)')).toBeInTheDocument();
 
   fireEvent.click(screen.getByText('Hatalı (1)'));
   expect(await screen.findByText('Bu Ref uygulamada yok.')).toBeInTheDocument();
   fireEvent.click(screen.getByText('Atlanan (1)'));
   expect(await screen.findByText('Teslim alınmamış ve sayılmamış.')).toBeInTheDocument();
+  // A note is shown on a row that will not be saved, too.
+  fireEvent.click(screen.getByText('Hatalı (1)'));
+  expect(await screen.findByText('elle yazılan not')).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: 'Hatalıları atla, 3 satırı kaydet' }));
   await waitFor(() =>
