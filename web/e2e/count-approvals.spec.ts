@@ -160,8 +160,10 @@ test('approver: search and sort the waiting list, open a shelf at the top, step 
   await expect(page).toHaveURL(/bolum=loc%3A140/);
   await expect(main.getByRole('button', { name: 'Sonraki', exact: true })).toBeDisabled();
 
-  await main.getByRole('button', { name: 'Listeye dön' }).click();
+  // A double click is one step back to the list, not two steps out of the page.
+  await main.getByRole('button', { name: 'Listeye dön' }).dblclick();
   await expect(main.locator('tbody tr')).toHaveCount(140);
+  await expect(page).toHaveURL(/\/warehouse\/count-approvals\/?\?sira=label$/);
   // Still sorted by shelf.
   await expect(main.locator('tbody tr').nth(1)).toContainText('I2 · Raf 2');
 

@@ -79,9 +79,9 @@ const foldText = (text: string) => fold(text).replaceAll('ı', 'i');
 type SearchText = string | number | null | undefined;
 
 /**
- * Whether every word typed is somewhere in the texts. `long` texts are only
- * looked at for words of four characters or more: a count's number holds the
- * year, so a short number typed for a shelf ("2", "26") would find every row.
+ * Whether every word typed is somewhere in the texts. Inside a `long` text
+ * only words of four characters or more are looked for: a count's number holds
+ * the year, so a short number typed for a shelf ("2", "26") would find every row.
  */
 function matchesSearch(term: string, texts: SearchText[], long: SearchText[] = []) {
   const words = foldText(term).split(/\s+/).filter(Boolean);
@@ -89,7 +89,11 @@ function matchesSearch(term: string, texts: SearchText[], long: SearchText[] = [
   const join = (list: SearchText[]) => list.map((text) => foldText(String(text ?? ''))).join('\n');
   const hay = join(texts);
   const longHay = join(long);
-  return words.every((word) => hay.includes(word) || (word.length >= 4 && longHay.includes(word)));
+  // From its start a long text is found at any length: "say" finds "SAY-2026-0005".
+  const starts = (word: string) => longHay.split('\n').some((text) => text.startsWith(word));
+  return words.every(
+    (word) => hay.includes(word) || starts(word) || (word.length >= 4 && longHay.includes(word)),
+  );
 }
 
 /**
@@ -404,12 +408,9 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
     sorted && hasOwn(REVIEW_SORT, sorted.sortBy) ? REVIEW_SORT[sorted.sortBy] : null;
   const shownRows =
     sorted && sortValue ? sortRows(foundRows, sortValue, sorted.sortDir) : foundRows;
-  // A ticked row that the search hides stays ticked and is sent back with the rest:
-  // the button counts it, and this says that it is not on screen.
-  const shownKeys = new Set(shownRows.map((row) => row.key));
-  const hiddenTicked = kindRows.filter(
-    (row) => selected.has(row.key) && !shownKeys.has(row.key),
-  ).length;
+  // A ticked row that the search (or another tab) hides stays ticked and is sent back
+  // with the rest: the button counts it, and this says that it is not on screen.
+  const hiddenTicked = selected.size - shownRows.filter((row) => selected.has(row.key)).length;
   const table = <T extends ReviewRow>(columnsKey: string, columns: DataTableColumn<T>[]) => (
     <DataTable<T>
       columnsKey={columnsKey}
@@ -430,7 +431,7 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
         <Group gap="xs">
           {hiddenTicked ? (
             <Text size="xs" c="red.8" fw={600}>
-              {hiddenTicked} seçili satır aramada gizli
+              {hiddenTicked} seçili satır şu an görünmüyor
             </Text>
           ) : null}
           <TextInput
@@ -675,12 +676,26 @@ export function CountApprovalsPage() {
         : undefined;
   const next =
     index >= 0 ? rows[index + 1] : left ? (byId(left.next) ?? rows[left.index]) : undefined;
-  const open = (row: CountPartRow, push = false) =>
-    set({ [COUNT_PARAM]: String(row.count), [PART_PARAM]: row.key }, push);
+  // A step in the browser's history is on its way: a second click before the page
+  // has followed it (a double click) must not take another step, out of the page.
+  const stepping = useRef(false);
+  useEffect(() => {
+    stepping.current = false;
+  }, [location.key]);
+  const open = (row: CountPartRow) =>
+    set({ [COUNT_PARAM]: String(row.count), [PART_PARAM]: row.key });
+  const openFromList = (row: CountPartRow) => {
+    if (stepping.current) return;
+    stepping.current = true;
+    set({ [COUNT_PARAM]: String(row.count), [PART_PARAM]: row.key }, true);
+  };
   const backToList = () => {
     // Opened from the list: the same step back as the browser's Back button.
-    if ((location.state as typeof FROM_LIST | null)?.fromList) void navigate(-1);
-    else set({ [COUNT_PARAM]: null, [PART_PARAM]: null });
+    if ((location.state as typeof FROM_LIST | null)?.fromList) {
+      if (stepping.current) return;
+      stepping.current = true;
+      void navigate(-1);
+    } else set({ [COUNT_PARAM]: null, [PART_PARAM]: null });
   };
 
   // The opened part starts at the top, wherever in a long list it was clicked.
@@ -824,7 +839,7 @@ export function CountApprovalsPage() {
           }}
           getRowId={rowId}
           loading={parts.isFetching}
-          onRowClick={(row) => open(row, true)}
+          onRowClick={openFromList}
           emptyMessage={
             search.trim() && all.length
               ? 'Aramaya uyan bölüm yok'

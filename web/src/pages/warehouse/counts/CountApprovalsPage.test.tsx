@@ -404,6 +404,9 @@ it('searches the list by shelf, count or person, whatever the case, accent or i'
   expect(labels()).toEqual(['I2 · Raf 2']);
   fireEvent.change(box, { target: { value: 'say-2026' } });
   expect(labels()).toHaveLength(4);
+  // From its start the count's number is found at any length.
+  fireEvent.change(box, { target: { value: 'say i12' } });
+  expect(labels()).toEqual(['I12 · Raf 12']);
 
   fireEvent.change(box, { target: { value: 'yok böyle bir raf' } });
   expect(screen.getByText('Aramaya uyan bölüm yok')).toBeInTheDocument();
@@ -484,6 +487,7 @@ it('opens a part in the place of the list and steps through the list as sorted',
   fireEvent.click(screen.getByRole('button', { name: 'Listeye dön' }));
   await screen.findByText('I12 · Raf 12');
   expect(screen.getByTestId('location')).not.toHaveTextContent('bolum=');
+  expect(screen.getByTestId('location')).toHaveTextContent('sira=label');
   // Still sorted as it was.
   expect(labels()).toEqual(['254-01 · Şase', 'I2 · Raf 2', 'I12 · Raf 12', 'R-01 · Raf 1']);
 });
@@ -569,7 +573,7 @@ it('searches inside a part; a ticked row the search hides is still counted and s
   expect(comparedCodes()).toEqual(['0018 0012 0040 000 002']);
   // The button still says one row is ticked, though it is not on screen.
   expect(screen.getByRole('button', { name: 'Seçilenleri Geri Gönder (1)' })).toBeEnabled();
-  expect(screen.getByText('1 seçili satır aramada gizli')).toBeInTheDocument();
+  expect(screen.getByText('1 seçili satır şu an görünmüyor')).toBeInTheDocument();
   const bolt = within(screen.getByText('Sistemle karşılaştırma').closest('section')!)
     .getByText('CİVATA M12')
     .closest('tr')!;
