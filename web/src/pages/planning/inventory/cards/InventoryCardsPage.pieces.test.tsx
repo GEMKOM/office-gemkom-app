@@ -125,16 +125,46 @@ beforeEach(() => {
     }
     if (pathname === '/warehouse/pieces/card-movements/') {
       return json({
-        count: 1,
+        count: 2,
         next: null,
         previous: null,
         results: [
+          // A whole lot that moved: its count did not change (quantity 0),
+          // the line says how many bars went.
+          {
+            id: 901,
+            piece: 390,
+            movement_type: 'transfer',
+            movement_type_label: 'Transfer',
+            quantity: 0,
+            moved_quantity: 11,
+            unit_kg: '60.000',
+            from_warehouse_code: 'HAMMADDE',
+            from_job_no: '',
+            from_supplier: null,
+            from_supplier_name: null,
+            to_warehouse_code: 'IS_EMRI',
+            to_job_no: 'T-03',
+            to_supplier: null,
+            to_supplier_name: null,
+            related_piece: null,
+            note: '',
+            created_by_username: 'depo',
+            created_by_name: 'Deneme Kullanıcı',
+            created_at: '2026-12-11T08:00:00Z',
+            piece_code: null,
+            width_mm: null,
+            length_mm: '6000.0',
+            shape: 'rectangle',
+            area_m2: null,
+          },
           {
             id: 900,
             piece: 391,
             movement_type: 'receipt',
             movement_type_label: 'Mal kabul',
             quantity: 1,
+            moved_quantity: null,
             unit_kg: '60.000',
             from_warehouse_code: null,
             from_job_no: '',
@@ -313,7 +343,8 @@ it('the sizes button lists the bar lots: length, count, total, weight and where'
     name: /^Boylar ve Adetler - DENEME PROFİL 100/,
   });
 
-  // The totals the list showed, with the counts.
+  // The card's totals, with the counts.
+  await within(dialog).findByText(/Hammadde: 2,5 m \(1 boy\)/);
   expect(dialog).toHaveTextContent('Hammadde: 2,5 m (1 boy) · İş Emri: 66 m (12 boy)');
   const lot = (await within(dialog).findByText('İş Emri · T-01')).closest('tr')!;
   expect(cells(lot)).toEqual(['6 m', '11', '66 m', '660 kg', 'İş Emri · T-01', 'B3', 'H-1']);
@@ -324,6 +355,27 @@ it('the sizes button lists the bar lots: length, count, total, weight and where'
   expect(asked.searchParams.get('item')).toBe('10');
   // Changing them is Boy Stoğu's job: a way there, for whoever may open it.
   expect(within(dialog).getByRole('button', { name: "Boy Stoğu'nda Aç" })).toBeInTheDocument();
+});
+
+it('the sizes window totals the whole card when the list is narrowed to one job', async () => {
+  // İş No = T-02 on the page: the row shows that job's share only.
+  items = [
+    {
+      ...BAR,
+      piece_stock: {
+        kind: 'boy',
+        places: { HAMMADDE: place(1, '2.500', '25.000'), IS_EMRI: place(1, '6.000', '60.000') },
+      },
+    },
+  ];
+  renderPage();
+  const row = await rowOf(BAR.code);
+  expect(cells(row)).toEqual(expect.arrayContaining(['6 m']));
+  fireEvent.click(within(row).getByRole('button', { name: 'Boylar ve Adetler' }));
+  const dialog = await screen.findByRole('dialog', { name: /^Boylar ve Adetler/ });
+  // The window lists every lot of the card, so its totals are the card's too.
+  await within(dialog).findByText(/İş Emri: 66 m \(12 boy\)/);
+  expect(dialog).toHaveTextContent('Hammadde: 2,5 m (1 boy) · İş Emri: 66 m (12 boy)');
 });
 
 it('Stok Hareketleri of a bar card reads its pieces, not the empty ledger', async () => {
@@ -345,6 +397,19 @@ it('Stok Hareketleri of a bar card reads its pieces, not the empty ledger', asyn
     'İş Emri · T-02',
     'Deneme Kullanıcı',
     'deneme notu',
+  ]);
+
+  // A move says how many pieces went, never the "0" its lot is booked with.
+  const move = within(dialog).getByText('Transfer').closest('tr')!;
+  expect(cells(move)).toEqual([
+    formatDateTime('2026-12-11T08:00:00Z'),
+    'Transfer',
+    '6 m',
+    '11',
+    'Hammadde',
+    'İş Emri · T-03',
+    'Deneme Kullanıcı',
+    '-',
   ]);
 
   const asked = paths().map((url) => url.pathname);

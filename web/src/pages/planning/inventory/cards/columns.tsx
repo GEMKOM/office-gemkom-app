@@ -346,11 +346,55 @@ export const fasonColumn: DataTableColumn<Item> = {
     pieceStock(row) ? <PlaceQuantity row={row} place="FASON" ledger={null} /> : '-',
 };
 
-/** The list's columns: Fasonda sits after Mamul when it is shown. */
-export function itemColumnsWith(fason: boolean): DataTableColumn<Item>[] {
-  if (!fason) return itemColumns;
-  const at = itemColumns.findIndex((column) => column.key === 'finished_quantity') + 1;
-  return [...itemColumns.slice(0, at), fasonColumn, ...itemColumns.slice(at)];
+/**
+ * Excel only: what the quantity columns of the row are counted in. On screen
+ * a bar card's total says "m" and a plate card's "kg" beside the number; in a
+ * sheet the cells are bare numbers, and the card's own unit (Birim) can be
+ * another one.
+ */
+export const stockMeasure = (row: Item): string => {
+  const stock = pieceStock(row);
+  if (!stock) return unitLabel(row) === '-' ? '' : unitLabel(row);
+  return stock.kind === 'boy' ? 'm' : 'kg';
+};
+
+const measureColumn: DataTableColumn<Item> = {
+  key: 'stock_measure',
+  header: 'Stok Ölçüsü',
+  exportOnly: true,
+  exportValue: stockMeasure,
+  render: stockMeasure,
+};
+
+export interface ItemColumnOptions {
+  /** Fasonda, after Mamul: only while a card on the page has pieces at a supplier. */
+  fason?: boolean;
+  /**
+   * Columns a narrow screen hides by default that the list is being filtered
+   * on (Durum, Mamul): they stay on screen whatever its width.
+   */
+  keep?: readonly string[];
+}
+
+const plainColumns = withMeasure(itemColumns);
+
+function withMeasure(columns: DataTableColumn<Item>[]): DataTableColumn<Item>[] {
+  const at = columns.findIndex((column) => column.key === 'latest_unit_price_eur');
+  return [...columns.slice(0, at), measureColumn, ...columns.slice(at)];
+}
+
+/** The list's columns. */
+export function itemColumnsWith({
+  fason = false,
+  keep = [],
+}: ItemColumnOptions = {}): DataTableColumn<Item>[] {
+  if (!fason && keep.length === 0) return plainColumns;
+  const kept = itemColumns.map((column) =>
+    keep.includes(column.key) ? { ...column, hideBelow: undefined } : column,
+  );
+  if (!fason) return withMeasure(kept);
+  const at = kept.findIndex((column) => column.key === 'finished_quantity') + 1;
+  return withMeasure([...kept.slice(0, at), fasonColumn, ...kept.slice(at)]);
 }
 
 /**

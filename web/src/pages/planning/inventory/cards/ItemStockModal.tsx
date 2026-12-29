@@ -154,8 +154,18 @@ const movementPlace = (
 ): string =>
   has ? placeLabel({ warehouse_code: code, job_no: job, supplier_name: supplier }) : '-';
 
-/** Pieces in (+) or out (−) of a lot, signed and coloured. */
-function PieceDelta({ value }: { value: number }) {
+/**
+ * Pieces in (+) or out (−) of stock, signed and coloured. A move between places
+ * changes no count: it shows how many pieces went, plain, with no sign.
+ */
+function PieceDelta({ value, moved }: { value: number; moved?: number | null }) {
+  if (typeof moved === 'number') {
+    return (
+      <Text span size="sm" fw={500} title="Yer değiştirdi; stok adedi değişmedi">
+        {formatNumber(moved, 0)}
+      </Text>
+    );
+  }
   return (
     <Text span size="sm" fw={500} c={value < 0 ? 'red.8' : value > 0 ? 'green.8' : 'dimmed'}>
       {value > 0 ? `+${formatNumber(value, 0)}` : formatNumber(value, 0)}
@@ -180,7 +190,7 @@ const pieceMovementColumns: DataTableColumn<CardMovement>[] = [
     key: 'quantity',
     header: 'Adet',
     align: 'right',
-    render: (row) => <PieceDelta value={row.quantity} />,
+    render: (row) => <PieceDelta value={row.quantity} moved={row.moved_quantity} />,
   },
   {
     key: 'from',

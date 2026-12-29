@@ -348,6 +348,12 @@ export interface CardMovement extends PieceMovement {
   shape?: PieceShape;
   area_m2?: string | null;
   created_by_name: string | null;
+  /**
+   * A move between places (transfer, fason out / in): how many pieces went.
+   * `quantity` is 0 when a whole lot moves. null on every other line; absent
+   * from a backend that does not send it yet.
+   */
+  moved_quantity?: number | null;
 }
 
 /** The piece ledger of one card over all its lots, newest first (GET pieces/card-movements/). */

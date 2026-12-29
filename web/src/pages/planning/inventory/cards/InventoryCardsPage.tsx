@@ -226,8 +226,19 @@ export function InventoryCardsPage() {
   const [creating, setCreating] = useState(false);
   const [stockOf, setStockOf] = useState<Item | null>(null);
   const [piecesOf, setPiecesOf] = useState<Item | null>(null);
-  // Fasonda shows only while a card on the page has pieces at a supplier.
-  const columns = useMemo(() => itemColumnsWith(hasFasonPieces(rows)), [rows]);
+  // Fasonda shows only while a card on the page has pieces at a supplier. A
+  // column a laptop hides by default stays when the list is filtered on it:
+  // Durum once inactive cards are listed too, Mamul under Depo = Mamul.
+  const keepDurum = filters.is_active !== 'true';
+  const keepMamul = filters.warehouse === 'MAMUL';
+  const columns = useMemo(
+    () =>
+      itemColumnsWith({
+        fason: hasFasonPieces(rows),
+        keep: [...(keepDurum ? ['is_active'] : []), ...(keepMamul ? ['finished_quantity'] : [])],
+      }),
+    [rows, keepDurum, keepMamul],
+  );
   const [requests, setRequests] = useState<{ item: Item; kind: ItemRequestsKind } | null>(null);
   const closeRequests = useCallback(() => setRequests(null), []);
 
@@ -390,7 +401,7 @@ export function InventoryCardsPage() {
         <ItemPiecesModal
           key={piecesOf.id}
           item={piecesOf}
-          stock={pieceStock(piecesOf)!}
+          kind={pieceStock(piecesOf)!.kind}
           onClose={() => setPiecesOf(null)}
         />
       ) : null}

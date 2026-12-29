@@ -3,11 +3,14 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import type { Item, ItemPieceStock, PiecePlaceCode } from '@/api/procurement/items';
 import {
+  cardStockQueryOptions,
   missingWeightText,
   piecesQueryOptions,
   placeLabel,
   sizeLabel,
+  type CardPlaceStock,
   type MaterialPiece,
+  type PieceKind,
 } from '@/api/warehouse/pieces';
 import { hasRouteAccess } from '@/auth/accessControl';
 import { barMetres, formatNumber, toNumber } from '@/lib/format';
@@ -113,9 +116,30 @@ function totalsLine(stock: ItemPieceStock): string {
   return parts.length > 0 ? parts.join(' · ') : 'Stokta parça yok';
 }
 
+const placeOf = (row: CardPlaceStock): PiecePlaceCode =>
+  row.warehouse_code === null ? 'FASON' : (row.warehouse_code as PiecePlaceCode);
+
+/** The card's places (İş Emri per job, a row per supplier) folded per warehouse. */
+export function foldPlaces(kind: PieceKind, rows: CardPlaceStock[]): ItemPieceStock {
+  const places: ItemPieceStock['places'] = {};
+  for (const row of rows) {
+    const code = placeOf(row);
+    const total = places[code] ?? { lots: 0, pieces: 0, length_m: null, kg: 0, kg_unknown: false };
+    places[code] = {
+      lots: total.lots + row.lots,
+      pieces: total.pieces + row.pieces,
+      length_m:
+        kind === 'boy' ? (toNumber(total.length_m) ?? 0) + (toNumber(row.length_m) ?? 0) : null,
+      kg: (toNumber(total.kg) ?? 0) + (toNumber(row.kg) ?? 0),
+      kg_unknown: total.kg_unknown || row.kg_unknown,
+    };
+  }
+  return { kind, places };
+}
+
 export interface ItemPiecesModalProps {
   item: Item;
-  stock: ItemPieceStock;
+  kind: PieceKind;
   onClose: () => void;
 }
 
@@ -124,7 +148,7 @@ export interface ItemPiecesModalProps {
  * lot of bars with its length and count. The list shows only what they add up
  * to (kg, metres); Sac Stoğu / Boy Stoğu is where they are changed.
  */
-export function ItemPiecesModal({ item, stock, onClose }: ItemPiecesModalProps) {
+export function ItemPiecesModal({ item, kind, onClose }: ItemPiecesModalProps) {
   const navigate = useAppNavigate();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
@@ -132,17 +156,24 @@ export function ItemPiecesModal({ item, stock, onClose }: ItemPiecesModalProps) 
     ...piecesQueryOptions({ item: item.id, page, page_size: pageSize }),
     placeholderData: keepPreviousData,
   });
-  const action = PIECES_ACTION[stock.kind];
-  const stockRoute = stock.kind === 'plate' ? PLATE_STOCK_ROUTE : BAR_STOCK_ROUTE;
-  const stockPage = stock.kind === 'plate' ? 'Sac Stoğu' : 'Boy Stoğu';
-  const summary = useMemo(() => totalsLine(stock), [stock]);
+  // The totals are read with the list below, for the whole card: the row on
+  // the page can be older, or narrowed to one job by the İş No filter.
+  const stock = useQuery(cardStockQueryOptions(item.id));
+  const action = PIECES_ACTION[kind];
+  const stockRoute = kind === 'plate' ? PLATE_STOCK_ROUTE : BAR_STOCK_ROUTE;
+  const stockPage = kind === 'plate' ? 'Sac Stoğu' : 'Boy Stoğu';
+  const places = stock.data?.places;
+  const summary = useMemo(
+    () => (places ? totalsLine(foldPlaces(kind, places)) : ''),
+    [kind, places],
+  );
 
   return (
     <DetailModal
       opened
       onClose={onClose}
       title={`${action.title} - ${item.name || item.code}`}
-      subtitle={`${item.code} · ${summary}`}
+      subtitle={summary ? `${item.code} · ${summary}` : item.code}
       icon={action.icon}
       size="xl"
       footerActions={
@@ -160,13 +191,13 @@ export function ItemPiecesModal({ item, stock, onClose }: ItemPiecesModalProps) 
       }
       sections={[
         {
-          title: stock.kind === 'plate' ? 'Stoktaki Saclar' : 'Stoktaki Boylar',
+          title: kind === 'plate' ? 'Stoktaki Saclar' : 'Stoktaki Boylar',
           icon: action.icon,
           content: (
             <DataTable
-              columnsKey={`inventory-card-pieces-${stock.kind}`}
+              columnsKey={`inventory-card-pieces-${kind}`}
               data={pieces.data?.results ?? NO_PIECES}
-              columns={stock.kind === 'plate' ? plateColumns : barColumns}
+              columns={kind === 'plate' ? plateColumns : barColumns}
               getRowId={(row) => String(row.id)}
               loading={pieces.isFetching}
               pagination={{
