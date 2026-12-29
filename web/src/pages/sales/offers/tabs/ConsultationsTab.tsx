@@ -31,11 +31,14 @@ interface Row {
 /**
  * Long cells end in "…" past these widths; the detail window shows them whole.
  * Together they keep the nine columns inside the offer window (96vw, at most
- * 1400px) without a sideways scroll on a laptop screen.
+ * 1400px) without a sideways scroll from a 1200px screen up, also with a long
+ * department, status and assignee; e2e/sales-offers.spec.ts measures it. The
+ * upper bounds are the widths at 1440px, where the window stops growing.
  */
-const TITLE_WIDTH = 'clamp(80px, 10vw, 160px)';
-const NOTE_WIDTH = 'clamp(80px, 9vw, 150px)';
-const FILES_WIDTH = 'clamp(80px, 8vw, 130px)';
+const TITLE_WIDTH = 'clamp(72px, 8.5vw, 130px)';
+const NAME_WIDTH = 'clamp(72px, 7.5vw, 115px)';
+const NOTE_WIDTH = 'clamp(72px, 7.5vw, 115px)';
+const FILES_WIDTH = 'clamp(72px, 7.5vw, 108px)';
 
 /**
  * A note on one line, cut with "…" where the column ends: the whole text is in
@@ -104,7 +107,7 @@ function FileLinks({ files }: { files: ConsultationFile[] | undefined }) {
 }
 
 const columns: DataTableColumn<Row>[] = [
-  { key: 'department', header: 'Departman', sortable: true },
+  { key: 'department', header: 'Departman', sortable: true, maxWidth: NAME_WIDTH },
   { key: 'title', header: 'Başlık', sortable: true, maxWidth: TITLE_WIDTH },
   {
     key: 'status',
@@ -115,7 +118,7 @@ const columns: DataTableColumn<Row>[] = [
       return <StatusBadge color={s.family}>{s.label}</StatusBadge>;
     },
   },
-  { key: 'assigned', header: 'Atanan', sortable: true, maxWidth: 160 },
+  { key: 'assigned', header: 'Atanan', sortable: true, maxWidth: NAME_WIDTH },
   { key: 'deadline', header: 'Hedef Tarih', sortable: true },
   {
     key: 'notes',
@@ -150,9 +153,9 @@ export function ConsultationsTab({ offer }: TabProps) {
   const [editing, setEditing] = useState<number | null>(null);
   // ?consult_task=<id> (a comment notification's link) opens that task's detail window.
   const [searchParams, setSearchParams] = useSearchParams();
-  const [detail, setDetail] = useState<number | null>(() => {
+  const [detail, setDetail] = useState<{ taskId: number; toComments?: boolean } | null>(() => {
     const linked = Number(searchParams.get('consult_task'));
-    return Number.isInteger(linked) && linked > 0 ? linked : null;
+    return Number.isInteger(linked) && linked > 0 ? { taskId: linked, toComments: true } : null;
   });
   const closeDetail = () => {
     setDetail(null);
@@ -207,13 +210,13 @@ export function ConsultationsTab({ offer }: TabProps) {
           columns={columns}
           getRowId={(row) => String(row.task.id)}
           loading={query.isPending}
-          onRowClick={(row) => setDetail(row.task.id)}
+          onRowClick={(row) => setDetail({ taskId: row.task.id })}
           rowActions={(row) => [
             {
               key: 'view_consultation_comments',
               label: 'Detay ve Yorumlar',
               icon: 'fas fa-comments',
-              onClick: () => setDetail(row.task.id),
+              onClick: () => setDetail({ taskId: row.task.id }),
             },
             {
               key: 'edit_consultation',
@@ -236,7 +239,8 @@ export function ConsultationsTab({ offer }: TabProps) {
         <ConsultationDetailModal
           offerId={offer.id}
           offerNo={offer.offer_no}
-          taskId={detail}
+          taskId={detail.taskId}
+          toComments={detail.toComments}
           onClose={closeDetail}
         />
       ) : null}

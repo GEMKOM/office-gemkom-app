@@ -222,6 +222,12 @@
   }
 }
 
+.consultStale {
+  margin: 0 0 12px;
+  color: var(--gk-muted);
+  font-size: var(--mantine-font-size-xs);
+}
+
 .consultNote {
   margin-bottom: 14px;
   padding: 10px 12px;
@@ -231,7 +237,6 @@
 
 .consultNoteText {
   margin: 0;
-  overflow-y: auto;
   font-size: var(--mantine-font-size-sm);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -536,6 +541,7 @@
 }
 
 .previewTable {
+  max-height: 260px;
   overflow: auto;
   border: 1px solid var(--gk-line);
   border-radius: var(--gk-radius-md);

@@ -316,14 +316,15 @@ const CONSULT_TASK = {
   ],
 };
 
+// The widest a row gets: a long department, the longest status and a long name.
 const CONSULT_PENDING = {
   ...CONSULT_TASK,
   id: 502,
-  department: 'logistics',
-  department_display: 'Lojistik',
-  status: 'pending',
-  status_display: 'Bekliyor',
-  assigned_to_name: '',
+  department: 'procurement',
+  department_display: 'Satın Alma ve Tedarik',
+  status: 'in_progress',
+  status_display: 'Devam Ediyor',
+  assigned_to_name: 'Satın Alma Sorumlusu Kullanıcı',
   started_at: null,
   completed_at: null,
   completed_by_name: '',
@@ -339,7 +340,11 @@ test('Danışmalar keeps each consultation on one short row and opens it whole i
     [`GET /sales/offers/${OFFER.id}/consultations/`]: {
       json: [
         { department: 'design', department_display: 'Dizayn', tasks: [CONSULT_TASK] },
-        { department: 'logistics', department_display: 'Lojistik', tasks: [CONSULT_PENDING] },
+        {
+          department: 'procurement',
+          department_display: 'Satın Alma ve Tedarik',
+          tasks: [CONSULT_PENDING],
+        },
       ],
     },
     [`GET /sales/offers/${OFFER.id}/consultations/501/`]: {
@@ -359,19 +364,22 @@ test('Danışmalar keeps each consultation on one short row and opens it whole i
   await page.goto(`/sales/offers/?offer_no=${OFFER.offer_no}&tab=consultations`);
   const offer = page.getByRole('dialog', { name: `${OFFER.offer_no} — ${OFFER.title}` });
   const row = offer.locator('tbody tr').filter({ hasText: 'Dizayn' });
+  const wide = offer.locator('tbody tr').filter({ hasText: 'Devam Ediyor' });
   await expect(row).toBeVisible();
 
   // Six files and two long notes, yet the row is one line and the table needs no sideways
-  // scroll, on a desktop and on a laptop screen.
+  // scroll, from a large desktop screen down to a small laptop.
   const table = offer.locator('table');
-  for (const width of [1440, 1280]) {
+  for (const width of [1920, 1440, 1366, 1280, 1200]) {
     await page.setViewportSize({ width, height: 900 });
     expect((await row.boundingBox())!.height).toBeLessThan(56);
+    expect((await wide.boundingBox())!.height).toBeLessThan(56);
     const overflow = await table.evaluate((el) => {
       const box = el.parentElement!;
       return box.scrollWidth - box.clientWidth;
     });
     expect(overflow, `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
+    await expect(wide.getByRole('button', { name: 'Düzenle' })).toBeInViewport();
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(row.getByRole('link')).toHaveCount(2);

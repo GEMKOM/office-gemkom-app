@@ -3,6 +3,7 @@ import { useLocation } from 'react-router';
 import { apiFetch } from '@/api/client';
 import type { OfferDetail } from '@/api/sales/offers';
 import { renderWithProviders } from '@/test/render';
+import { notify } from '@/ui';
 import { ConsultationsTab } from './ConsultationsTab';
 
 vi.mock('@/api/client', async (importOriginal) => ({
@@ -197,6 +198,129 @@ it('opens no window without the parameter', async () => {
   });
   await waitFor(() =>
     expect(apiFetch).toHaveBeenCalledWith('/sales/offers/5/consultations/', expect.anything()),
+  );
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+it('counts the comments and goes to them only when a notification opened the window', async () => {
+  const scrollIntoView = vi.fn();
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scrollIntoView;
+  try {
+    // From the row button: the window starts at the top.
+    listReturns([TASK]);
+    const first = renderWithProviders(<ConsultationsTab offer={OFFER} />, {
+      route: '/sales/offers?offer_no=OF-2026-0375&tab=consultations',
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Detay ve Yorumlar' }));
+    expect(await screen.findByRole('heading', { name: 'Yorumlar (1)' })).toBeInTheDocument();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    first.unmount();
+
+    // From a comment notification's link: the discussion is brought into view.
+    renderWithProviders(<ConsultationsTab offer={OFFER} />, {
+      route: '/sales/offers?offer_no=OF-2026-0375&tab=consultations&consult_task=8378',
+    });
+    const heading = await screen.findByRole('heading', { name: 'Yorumlar (1)' });
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+    expect(scrollIntoView.mock.contexts[0]).toContainElement(heading);
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
+});
+
+it('shows the saved note at once after Düzenle, in the window and in the next Düzenle', async () => {
+  listReturns([TASK]);
+  const base = vi.mocked(apiFetch).getMockImplementation()!;
+  let saved = false;
+  vi.mocked(apiFetch).mockImplementation(async (path: string, options?: { method?: string }) => {
+    if (path === '/sales/offers/5/files/') return [];
+    if (path === '/sales/offers/5/consultations/8378/') {
+      if (options?.method === 'PATCH') {
+        saved = true;
+        return { ...TASK, description: 'YENİ NOT', discussion_topic: { id: 2455 } };
+      }
+      // After the save the server is slow: the window must not wait for it.
+      if (saved) return new Promise(() => {});
+    }
+    return (base as (...args: unknown[]) => Promise<unknown>)(path, options);
+  });
+  renderWithProviders(<ConsultationsTab offer={OFFER} />, {
+    route: '/sales/offers?offer_no=OF-2026-0375&tab=consultations',
+  });
+
+  // The window has been open once, so an older copy of the task is kept.
+  fireEvent.click(await screen.findByRole('button', { name: 'Detay ve Yorumlar' }));
+  const before = await screen.findByRole('dialog', { name: 'TUNDISH - Danışma Detayı' });
+  fireEvent.keyDown(before, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  fireEvent.click(screen.getByRole('button', { name: 'Düzenle' }));
+  const form = await screen.findByRole('dialog', { name: 'Danışma Görevini Düzenle' });
+  fireEvent.change(within(form).getByLabelText('Notlar'), { target: { value: 'YENİ NOT' } });
+  fireEvent.click(within(form).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  fireEvent.click(screen.getByRole('button', { name: 'Detay ve Yorumlar' }));
+  const after = await screen.findByRole('dialog', { name: 'TUNDISH - Danışma Detayı' });
+  expect(within(after).getByRole('region', { name: 'Danışma Notu' })).toHaveTextContent('YENİ NOT');
+  expect(within(after).getByRole('status')).toHaveTextContent('Güncelleniyor');
+  fireEvent.keyDown(after, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  // The form too: saving it again must not send the old note back.
+  fireEvent.click(screen.getByRole('button', { name: 'Düzenle' }));
+  const again = await screen.findByRole('dialog', { name: 'Danışma Görevini Düzenle' });
+  expect(within(again).getByLabelText('Notlar')).toHaveValue('YENİ NOT');
+});
+
+it('stays open with what it has when a refresh fails, and opens again afterwards', async () => {
+  listReturns([TASK]);
+  const base = vi.mocked(apiFetch).getMockImplementation()!;
+  let fail = false;
+  vi.mocked(apiFetch).mockImplementation(async (path: string, ...rest: unknown[]) => {
+    if (fail && path === '/sales/offers/5/consultations/8378/') throw new Error('502');
+    return (base as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
+  });
+  renderWithProviders(<ConsultationsTab offer={OFFER} />, {
+    route: '/sales/offers?offer_no=OF-2026-0375&tab=consultations',
+  });
+  const open = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Detay ve Yorumlar' }));
+    return screen.findByRole('dialog', { name: 'TUNDISH - Danışma Detayı' });
+  };
+  const close = async (dialog: HTMLElement) => {
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  };
+
+  await close(await open());
+
+  // The server fails once: the earlier copy stays on screen and says it may be old.
+  fail = true;
+  const stale = await open();
+  expect(await within(stale).findByRole('alert')).toHaveTextContent('Son hali alınamadı');
+  expect(within(stale).getByRole('region', { name: 'Yanıt Notu' })).toHaveTextContent(
+    'Çizimler incelendi, uygundur.',
+  );
+  await close(stale);
+
+  // Healthy again: the window opens and the warning is gone.
+  fail = false;
+  const fresh = await open();
+  await waitFor(() => expect(within(fresh).queryByRole('alert')).not.toBeInTheDocument());
+  expect(within(fresh).getByRole('region', { name: 'Yanıt Notu' })).toBeInTheDocument();
+});
+
+it('closes with a message when the consultation cannot be loaded at all', async () => {
+  const error = vi.spyOn(notify, 'error').mockImplementation(() => '');
+  listReturns([{ ...TASK, id: 9999 }]);
+  renderWithProviders(<ConsultationsTab offer={OFFER} />, {
+    route: '/sales/offers?offer_no=OF-2026-0375&tab=consultations',
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Detay ve Yorumlar' }));
+  await waitFor(() =>
+    expect(error).toHaveBeenCalledWith('unexpected /sales/offers/5/consultations/9999/'),
   );
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
