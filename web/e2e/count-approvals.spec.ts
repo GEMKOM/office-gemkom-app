@@ -164,5 +164,15 @@ test('approver: search and sort the waiting list, open a shelf at the top, step 
   await expect(main.locator('tbody tr')).toHaveCount(140);
   // Still sorted by shelf.
   await expect(main.locator('tbody tr').nth(1)).toContainText('I2 · Raf 2');
+
+  // The browser's Back button returns from an opened shelf to the list as it was searched.
+  await main.getByRole('textbox', { name: 'Onaylarda ara' }).fill('i13');
+  await expect(main.locator('tbody tr')).toHaveCount(11);
+  await main.getByText('I135 · Raf 135').click();
+  await expect(approve).toBeInViewport();
+  await page.goBack();
+  await expect(main.getByRole('heading', { level: 1, name: 'Sayım Onayları' })).toBeVisible();
+  await expect(main.locator('tbody tr')).toHaveCount(11);
+  await expect(main.getByRole('textbox', { name: 'Onaylarda ara' })).toHaveValue('i13');
   consoleErrors.expectNone();
 });

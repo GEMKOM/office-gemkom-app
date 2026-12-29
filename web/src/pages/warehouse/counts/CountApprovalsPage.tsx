@@ -14,7 +14,7 @@ import {
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
   approveCountPart,
   countErrorMessage,
@@ -64,6 +64,8 @@ const SORT_PARAM = 'sira';
 /** Shown to a part's counters when it is opened again with no note typed. */
 const KEEP_NOTE = 'Unutulanı ekleyin; girilen miktarlar silinmedi';
 const EMPTY_PARTS: CountPartRow[] = [];
+/** Marks a part opened from the list: "Listeye dön" is then one step back in history. */
+const FROM_LIST = { fromList: true };
 
 const KINDS: { value: ReviewKind; label: string }[] = [
   { value: 'cards', label: 'Kartlar' },
@@ -74,13 +76,37 @@ const KINDS: { value: ReviewKind; label: string }[] = [
 /** Case, accents and the dotted / dotless i are ignored: "i12" finds the shelf "I12". */
 const foldText = (text: string) => fold(text).replaceAll('ı', 'i');
 
-/** Whether every word typed is somewhere in the texts. */
-function matchesSearch(term: string, texts: (string | number | null | undefined)[]) {
+type SearchText = string | number | null | undefined;
+
+/**
+ * Whether every word typed is somewhere in the texts. `long` texts are only
+ * looked at for words of four characters or more: a count's number holds the
+ * year, so a short number typed for a shelf ("2", "26") would find every row.
+ */
+function matchesSearch(term: string, texts: SearchText[], long: SearchText[] = []) {
   const words = foldText(term).split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const hay = texts.map((text) => foldText(String(text ?? ''))).join('\n');
-  return words.every((word) => hay.includes(word));
+  const join = (list: SearchText[]) => list.map((text) => foldText(String(text ?? ''))).join('\n');
+  const hay = join(texts);
+  const longHay = join(long);
+  return words.every((word) => hay.includes(word) || (word.length >= 4 && longHay.includes(word)));
 }
+
+/**
+ * Rows in the order of one value, a new array. Rows with no value stay at the
+ * end whichever way it is sorted; equal rows keep the order they came in.
+ */
+function sortRows<T>(rows: readonly T[], value: (row: T) => unknown, sortDir: SortDir): T[] {
+  const way = sortDir === 'desc' ? -1 : 1;
+  const empty = (v: unknown) => v === null || v === undefined || v === '';
+  return [...rows].sort((a, b) => {
+    const [x, y] = [value(a), value(b)];
+    if (empty(x) || empty(y)) return empty(x) === empty(y) ? 0 : empty(x) ? 1 : -1;
+    return way * compareValues(x, y);
+  });
+}
+
+const hasOwn = (object: object, key: string) => Object.hasOwn(object, key);
 
 const amount = (value: string | number | null | undefined) =>
   value === null || value === undefined || value === '' ? null : Number(value);
@@ -255,10 +281,22 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
   const [selected, setSelected] = useState<Map<string, PartReviewRow>>(() => new Map());
   const [rejecting, setRejecting] = useState<'all' | 'selected' | 'keep' | null>(null);
   const [lineSearch, setLineSearch] = useState('');
+  // The sort of one kind's table: each kind has its own columns.
+  const [lineSort, setLineSort] = useState<{
+    kind: ReviewKind;
+    sortBy: string;
+    sortDir: SortDir;
+  } | null>(null);
   const approve = useCountMutation(() => approveCountPart(countId, partKey));
   const reject = useCountMutation((data: RejectPartInput) => rejectCountPart(countId, data));
 
-  if (!c) return null;
+  if (!c) {
+    return count.isError ? (
+      <Alert color="red" icon={<FaIcon icon="fas fa-exclamation-triangle" />}>
+        Sayım yüklenemedi. Sayfayı yenileyin ya da listeye dönün.
+      </Alert>
+    ) : null;
+  }
   const part = partOf(c, partKey);
   if (!part) {
     return (
@@ -352,8 +390,7 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
 
   const perJob = editMode.perJob;
   const kindRows = rows?.[shownKind ?? 'cards'] ?? [];
-  // A ticked row that the search hides stays ticked: the button counts every ticked row.
-  const shownRows = lineSearch.trim()
+  const foundRows = lineSearch.trim()
     ? kindRows.filter((row) =>
         matchesSearch(lineSearch, [
           row.item_code,
@@ -362,34 +399,50 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
         ]),
       )
     : kindRows;
+  const sorted = lineSort && lineSort.kind === shownKind ? lineSort : null;
+  const sortValue =
+    sorted && hasOwn(REVIEW_SORT, sorted.sortBy) ? REVIEW_SORT[sorted.sortBy] : null;
+  const shownRows =
+    sorted && sortValue ? sortRows(foundRows, sortValue, sorted.sortDir) : foundRows;
+  // A ticked row that the search hides stays ticked and is sent back with the rest:
+  // the button counts it, and this says that it is not on screen.
+  const shownKeys = new Set(shownRows.map((row) => row.key));
+  const hiddenTicked = kindRows.filter(
+    (row) => selected.has(row.key) && !shownKeys.has(row.key),
+  ).length;
   const table = <T extends ReviewRow>(columnsKey: string, columns: DataTableColumn<T>[]) => (
     <DataTable<T>
-      // Each kind has its own columns: a sort on one is not carried to the next.
-      key={columnsKey}
       columnsKey={columnsKey}
-      columns={[columns[0]!, hereColumn<T>(), ...columns.slice(1)].map((column) => {
-        const value = REVIEW_SORT[column.key];
-        return value
-          ? {
-              ...column,
-              sortable: true,
-              accessor: (row: T) => value(row as unknown as PartReviewRow),
-            }
-          : column;
-      })}
+      columns={[columns[0]!, hereColumn<T>(), ...columns.slice(1)].map((column) =>
+        hasOwn(REVIEW_SORT, column.key) ? { ...column, sortable: true } : column,
+      )}
       data={shownRows as unknown as T[]}
       getRowId={(row) => row.key}
       loading={review.isFetching}
+      // Sorted here, not by the table: rows with no value stay last either way.
+      sort={{
+        sortBy: sorted?.sortBy ?? null,
+        sortDir: sorted?.sortDir ?? 'asc',
+        onSortChange: (sortBy, sortDir) =>
+          setLineSort(shownKind ? { kind: shownKind, sortBy, sortDir } : null),
+      }}
       toolbar={
-        <TextInput
-          size="xs"
-          w={220}
-          aria-label="Satırlarda ara"
-          placeholder="Kod veya ad ara…"
-          leftSection={<FaIcon icon="fas fa-search" />}
-          value={lineSearch}
-          onChange={(e) => setLineSearch(e.currentTarget.value)}
-        />
+        <Group gap="xs">
+          {hiddenTicked ? (
+            <Text size="xs" c="red.8" fw={600}>
+              {hiddenTicked} seçili satır aramada gizli
+            </Text>
+          ) : null}
+          <TextInput
+            size="xs"
+            w={220}
+            aria-label="Satırlarda ara"
+            placeholder="Kod veya ad ara…"
+            leftSection={<FaIcon icon="fas fa-search" />}
+            value={lineSearch}
+            onChange={(e) => setLineSearch(e.currentTarget.value)}
+          />
+        </Group>
       }
       selection={
         canApprove && part.status !== 'counting'
@@ -535,14 +588,6 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
   );
 }
 
-/** The list in the order of a sorted column; unsorted, as the server sent it (oldest first). */
-function sortParts(rows: CountPartRow[], sortBy: string | null, sortDir: SortDir) {
-  const value = sortBy ? PART_SORT[sortBy] : undefined;
-  if (!value) return rows;
-  const way = sortDir === 'desc' ? -1 : 1;
-  return [...rows].sort((a, b) => way * compareValues(value(a), value(b)));
-}
-
 /**
  * Sayım Onayları: the shelves, föyler and job boxes sent to approval (each on
  * its own), across the open counts. Whoever approves searches or sorts the
@@ -552,11 +597,14 @@ function sortParts(rows: CountPartRow[], sortBy: string | null, sortDir: SortDir
  */
 export function CountApprovalsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const status = searchParams.get(STATUS_PARAM) === 'approved' ? 'approved' : 'review';
   const parts = useQuery(countPartsQueryOptions(status));
   const countId = Number.parseInt(searchParams.get(COUNT_PARAM) ?? '', 10);
   const partKey = searchParams.get(PART_PARAM);
-  const set = (changes: Record<string, string | null>) =>
+  /** `push`: a new step in the browser's history, so its Back button returns here. */
+  const set = (changes: Record<string, string | null>, push = false) =>
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -566,44 +614,74 @@ export function CountApprovalsPage() {
         }
         return next;
       },
-      { replace: true },
+      push ? { state: FROM_LIST } : { replace: true, state: location.state },
     );
   // Typed here and copied to the address, so a refresh keeps the search.
   const [search, setSearch] = useState(() => searchParams.get(SEARCH_PARAM) ?? '');
-  const { sortBy, sortDir } = fromOrdering(searchParams.get(SORT_PARAM));
-  const all = parts.data ?? EMPTY_PARTS;
-  const rows = useMemo(
-    () =>
-      sortParts(
-        all.filter((row) =>
-          matchesSearch(search, [
-            row.count_number,
-            row.warehouse_name,
-            row.label,
-            row.submitted_by_name,
-            row.decided_by_name,
-          ]),
-        ),
-        sortBy,
-        sortDir,
+  const sort = fromOrdering(searchParams.get(SORT_PARAM));
+  const sortBy = sort.sortBy && hasOwn(PART_SORT, sort.sortBy) ? sort.sortBy : null;
+  const sortDir = sort.sortDir;
+  // Anything but a list (an error page from a proxy, say) is no rows, not a crash.
+  const loaded = Array.isArray(parts.data);
+  const all = Array.isArray(parts.data) ? parts.data : EMPTY_PARTS;
+  const rows = useMemo(() => {
+    const found = all.filter((row) =>
+      matchesSearch(
+        search,
+        [row.warehouse_name, row.label, row.submitted_by_name, row.decided_by_name],
+        [row.count_number],
       ),
-    [all, search, sortBy, sortDir],
-  );
+    );
+    // Unsorted: as the server sent them, the longest waiting first.
+    return sortBy ? sortRows(found, PART_SORT[sortBy]!, sortDir) : found;
+  }, [all, search, sortBy, sortDir]);
 
   const chosenId = Number.isFinite(countId) && partKey ? `${countId}:${partKey}` : null;
   const rowId = (row: CountPartRow) => `${row.count}:${row.key}`;
   const index = chosenId ? rows.findIndex((row) => rowId(row) === chosenId) : -1;
-  // Where the open part was in the list: once it is approved it leaves the
-  // list, and Sonraki must still lead to the part that came after it.
-  const [seen, setSeen] = useState<{ id: string; index: number } | null>(null);
-  if (chosenId && index >= 0 && (seen?.id !== chosenId || seen.index !== index)) {
-    setSeen({ id: chosenId, index });
+  // The open part's neighbours while it was on the list: once it is approved it
+  // leaves the list, and Sonraki must still lead to the part that came after it
+  // (by its id; by its place if that one has left the list too).
+  const [seen, setSeen] = useState<{
+    id: string;
+    index: number;
+    previous: string | null;
+    next: string | null;
+  } | null>(null);
+  if (chosenId && index >= 0) {
+    const now = {
+      id: chosenId,
+      index,
+      previous: index > 0 ? rowId(rows[index - 1]!) : null,
+      next: index + 1 < rows.length ? rowId(rows[index + 1]!) : null,
+    };
+    if (
+      !seen ||
+      seen.id !== now.id ||
+      seen.index !== now.index ||
+      seen.previous !== now.previous ||
+      seen.next !== now.next
+    ) {
+      setSeen(now);
+    }
   }
-  const at = index >= 0 ? index : seen && seen.id === chosenId ? seen.index : -1;
-  const previous = at > 0 ? rows[Math.min(at, rows.length) - 1] : undefined;
-  const next = index >= 0 ? rows[index + 1] : at >= 0 ? rows[at] : undefined;
-  const open = (row: CountPartRow) =>
-    set({ [COUNT_PARAM]: String(row.count), [PART_PARAM]: row.key });
+  const left = index < 0 && seen && seen.id === chosenId ? seen : null;
+  const byId = (id: string | null) => (id ? rows.find((row) => rowId(row) === id) : undefined);
+  const previous =
+    index >= 0
+      ? rows[index - 1]
+      : left
+        ? (byId(left.previous) ?? rows[Math.min(left.index, rows.length) - 1])
+        : undefined;
+  const next =
+    index >= 0 ? rows[index + 1] : left ? (byId(left.next) ?? rows[left.index]) : undefined;
+  const open = (row: CountPartRow, push = false) =>
+    set({ [COUNT_PARAM]: String(row.count), [PART_PARAM]: row.key }, push);
+  const backToList = () => {
+    // Opened from the list: the same step back as the browser's Back button.
+    if ((location.state as typeof FROM_LIST | null)?.fromList) void navigate(-1);
+    else set({ [COUNT_PARAM]: null, [PART_PARAM]: null });
+  };
 
   // The opened part starts at the top, wherever in a long list it was clicked.
   const top = useRef<HTMLDivElement>(null);
@@ -660,13 +738,15 @@ export function CountApprovalsPage() {
               <Button
                 variant="default"
                 leftSection={<FaIcon icon="fas fa-arrow-left" />}
-                onClick={() => set({ [COUNT_PARAM]: null, [PART_PARAM]: null })}
+                onClick={backToList}
               >
                 Listeye dön
               </Button>
               <Group gap="xs">
                 <Text size="sm" c="dimmed">
-                  {index >= 0 ? `${index + 1} / ${rows.length}` : rows.length} {listed}
+                  {loaded
+                    ? `${index >= 0 ? `${index + 1} / ${rows.length}` : rows.length} ${listed}`
+                    : ''}
                   {search.trim() ? ` · arama: ${search.trim()}` : ''}
                 </Text>
                 <Button
@@ -706,7 +786,11 @@ export function CountApprovalsPage() {
                 ]}
                 value={status}
                 onChange={(value) =>
-                  set({ [STATUS_PARAM]: value === 'approved' ? 'approved' : null })
+                  set({
+                    [STATUS_PARAM]: value === 'approved' ? 'approved' : null,
+                    // The waiting list has no Onaylayan / Onaylanma column to stay sorted by.
+                    ...(sortBy?.startsWith('decided') ? { [SORT_PARAM]: null } : {}),
+                  })
                 }
               />
               <TextInput
@@ -724,7 +808,9 @@ export function CountApprovalsPage() {
                 }}
               />
               <Text size="xs" c="dimmed">
-                {search.trim() ? `${rows.length} / ${all.length}` : all.length} {listed}
+                {loaded
+                  ? `${search.trim() ? `${rows.length} / ${all.length}` : all.length} ${listed}`
+                  : ''}
               </Text>
             </Group>
           }
@@ -738,7 +824,7 @@ export function CountApprovalsPage() {
           }}
           getRowId={rowId}
           loading={parts.isFetching}
-          onRowClick={open}
+          onRowClick={(row) => open(row, true)}
           emptyMessage={
             search.trim() && all.length
               ? 'Aramaya uyan bölüm yok'

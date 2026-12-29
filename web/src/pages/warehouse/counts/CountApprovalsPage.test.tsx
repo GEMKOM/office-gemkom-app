@@ -394,6 +394,17 @@ it('searches the list by shelf, count or person, whatever the case, accent or i'
   // The search is kept in the address, so a refresh does not lose it.
   expect(screen.getByTestId('location')).toHaveTextContent('ara=raf+zeynep');
 
+  // A short number is looked for in the shelf, not in the count's number (its year
+  // would find every row); the count's number is found from four characters on.
+  fireEvent.change(box, { target: { value: '2' } });
+  expect(labels()).toEqual(['I12 · Raf 12', 'I2 · Raf 2', '254-01 · Şase']);
+  fireEvent.change(box, { target: { value: '26' } });
+  expect(screen.getByText('Aramaya uyan bölüm yok')).toBeInTheDocument();
+  fireEvent.change(box, { target: { value: '0005 i2' } });
+  expect(labels()).toEqual(['I2 · Raf 2']);
+  fireEvent.change(box, { target: { value: 'say-2026' } });
+  expect(labels()).toHaveLength(4);
+
   fireEvent.change(box, { target: { value: 'yok böyle bir raf' } });
   expect(screen.getByText('Aramaya uyan bölüm yok')).toBeInTheDocument();
   fireEvent.change(box, { target: { value: '' } });
@@ -420,6 +431,38 @@ it('sorts the list by a column: shelves by their number, lines as numbers, both 
   expect(labels()).toEqual(['254-01 · Şase', 'I2 · Raf 2', 'R-01 · Raf 1', 'I12 · Raf 12']);
   fireEvent.click(screen.getByRole('button', { name: 'Gönderen' }));
   expect(labels()).toEqual(['R-01 · Raf 1', '254-01 · Şase', 'I12 · Raf 12', 'I2 · Raf 2']);
+});
+
+it('keeps a row with no value at the end whichever way the list is sorted', async () => {
+  waiting();
+  after.push({ ...listRow('loc:9', 'I9 · Raf 9', '', '2026-12-08T12:00:00Z', 3) });
+  renderPage();
+  await screen.findByText('R-01 · Raf 1');
+  fireEvent.click(screen.getByRole('button', { name: 'Gönderen' }));
+  expect(labels().at(-1)).toBe('I9 · Raf 9');
+  fireEvent.click(screen.getByRole('button', { name: 'Gönderen' }));
+  expect(labels()).toEqual([
+    'I2 · Raf 2',
+    'I12 · Raf 12',
+    '254-01 · Şase',
+    'R-01 · Raf 1',
+    'I9 · Raf 9',
+  ]);
+});
+
+it('ignores a sort the address names that no column has', async () => {
+  waiting();
+  renderPage('/warehouse/count-approvals?sira=__proto__');
+  await screen.findByText('R-01 · Raf 1');
+  expect(labels()).toEqual(['I12 · Raf 12', 'R-01 · Raf 1', 'I2 · Raf 2', '254-01 · Şase']);
+});
+
+it('opened from a link, Listeye dön shows the list on the same page', async () => {
+  waiting();
+  renderPage('/warehouse/count-approvals?sayim=5&bolum=loc%3A4');
+  fireEvent.click(await screen.findByRole('button', { name: 'Listeye dön' }));
+  await screen.findByText('I12 · Raf 12');
+  expect(screen.getByTestId('location')).not.toHaveTextContent('bolum=');
 });
 
 it('opens a part in the place of the list and steps through the list as sorted', async () => {
@@ -489,6 +532,7 @@ it('sorts a part against the system by how far off each row is', async () => {
     cardRow(7, '0018 0012 0040 000 002', 'CİVATA M12', '8.000', 31, '2.000'),
     cardRow(8, '0018 0016 0040 000 001', 'SOMUN M16', '5.000', 32, '0.000'),
     cardRow(9, '0018 0020 0040 000 003', 'PUL M20', '1.000', 33, '-30.000'),
+    { ...cardRow(10, '0018 0024 0040 000 004', 'RONDELA M24', '3.000', 34), difference: null },
   ];
   renderPage('/warehouse/count-approvals?sayim=5&bolum=loc%3A4');
   await screen.findAllByText('PUL M20');
@@ -496,15 +540,21 @@ it('sorts a part against the system by how far off each row is', async () => {
   const fark = within(panel).getByRole('button', { name: 'Fark' });
   fireEvent.click(fark);
   fireEvent.click(fark);
-  // Largest difference first, a shortage as much as a surplus.
+  // Largest difference first, a shortage as much as a surplus; a row with no
+  // difference yet (another shelf of the card is not counted) stays at the end.
   expect(comparedCodes()).toEqual([
     '0018 0020 0040 000 003',
     '0018 0012 0040 000 002',
     '0018 0016 0040 000 001',
+    '0018 0024 0040 000 004',
   ]);
+  fireEvent.click(fark);
+  expect(comparedCodes().at(-1)).toBe('0018 0024 0040 000 004');
+  fireEvent.click(fark);
   fireEvent.click(within(panel).getByRole('button', { name: 'Burada' }));
   expect(comparedCodes()).toEqual([
     '0018 0020 0040 000 003',
+    '0018 0024 0040 000 004',
     '0018 0016 0040 000 001',
     '0018 0012 0040 000 002',
   ]);
@@ -519,6 +569,7 @@ it('searches inside a part; a ticked row the search hides is still counted and s
   expect(comparedCodes()).toEqual(['0018 0012 0040 000 002']);
   // The button still says one row is ticked, though it is not on screen.
   expect(screen.getByRole('button', { name: 'Seçilenleri Geri Gönder (1)' })).toBeEnabled();
+  expect(screen.getByText('1 seçili satır aramada gizli')).toBeInTheDocument();
   const bolt = within(screen.getByText('Sistemle karşılaştırma').closest('section')!)
     .getByText('CİVATA M12')
     .closest('tr')!;
