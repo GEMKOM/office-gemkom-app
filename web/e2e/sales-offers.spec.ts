@@ -272,3 +272,125 @@ test('each user picks and orders the list columns, saved to their account', asyn
   await expect.poll(() => backend.callsTo(PREFS, 'DELETE').length).toBe(1);
   consoleErrors.expectNone();
 });
+
+// Danışmalar. Contracts used here:
+//   GET  /sales/offers/<id>/consultations/ · consultations/<task>/
+//   GET  /projects/discussion-topics/<topic>/comments/
+const consultFile = (id: number, filename: string) => ({
+  id,
+  filename,
+  name: '',
+  file_url: `http://127.0.0.1:8001/media/${filename}`,
+  file_size: 180_000,
+  uploaded_at: '2026-10-02T08:00:00Z',
+});
+
+const CONSULT_TASK = {
+  id: 501,
+  title: 'Konveyör gövdesi için ön değerlendirme ve malzeme ihtiyacı',
+  department: 'design',
+  department_display: 'Dizayn',
+  status: 'completed',
+  status_display: 'Tamamlandı',
+  assigned_to_name: 'Dizayn Kullanıcı',
+  target_completion_date: '2026-10-05',
+  started_at: '2026-10-02T09:00:00Z',
+  completed_at: '2026-10-03T14:30:00Z',
+  completed_by_name: 'Dizayn Kullanıcı',
+  description:
+    'Müşterinin gönderdiği teknik şartname ve çizimler ektedir. Gövde kaynaklı imalat olacak, ' +
+    'boya şartnamesi ikinci dosyadadır.\nTermin için ayrıca bilgi verilecektir; lütfen ağırlık ' +
+    'tahmini ile birlikte dönüş yapın.',
+  notes:
+    'Çizimler incelendi. Gövde için tahmini ağırlık ve malzeme listesi yanıt dosyalarındadır, ' +
+    'boya şartnamesinde belirsiz bir madde var, yorumlarda sordum.',
+  shared_files: [
+    consultFile(1, 'musteri-teknik-sartname-rev-03-onayli.pdf'),
+    consultFile(2, 'boya-sartnamesi-ve-yuzey-hazirlik-talimati.pdf'),
+    consultFile(3, 'govde-genel-yerlesim-cizimi.dwg'),
+  ],
+  completion_files: [
+    consultFile(4, 'on-degerlendirme-malzeme-listesi.xlsx'),
+    consultFile(5, 'agirlik-tahmini.pdf'),
+    consultFile(6, 'on-tasarim-gorunus.png'),
+  ],
+};
+
+const CONSULT_PENDING = {
+  ...CONSULT_TASK,
+  id: 502,
+  department: 'logistics',
+  department_display: 'Lojistik',
+  status: 'pending',
+  status_display: 'Bekliyor',
+  assigned_to_name: '',
+  started_at: null,
+  completed_at: null,
+  completed_by_name: '',
+  notes: '',
+  completion_files: [],
+};
+
+test('Danışmalar keeps each consultation on one short row and opens it whole in one window', async ({
+  page,
+  consoleErrors,
+}) => {
+  await openPage(page, {
+    [`GET /sales/offers/${OFFER.id}/consultations/`]: {
+      json: [
+        { department: 'design', department_display: 'Dizayn', tasks: [CONSULT_TASK] },
+        { department: 'logistics', department_display: 'Lojistik', tasks: [CONSULT_PENDING] },
+      ],
+    },
+    [`GET /sales/offers/${OFFER.id}/consultations/501/`]: {
+      json: { ...CONSULT_TASK, discussion_topic: { id: 77 } },
+    },
+    'GET /projects/discussion-topics/77/comments/': {
+      json: [
+        {
+          id: 1,
+          content: 'Boya şartnamesinde 4. madde hangi standarda göre?',
+          created_by_name: 'Dizayn Kullanıcı',
+          created_at: '2026-10-03T10:00:00Z',
+        },
+      ],
+    },
+  });
+  await page.goto(`/sales/offers/?offer_no=${OFFER.offer_no}&tab=consultations`);
+  const offer = page.getByRole('dialog', { name: `${OFFER.offer_no} — ${OFFER.title}` });
+  const row = offer.locator('tbody tr').filter({ hasText: 'Dizayn' });
+  await expect(row).toBeVisible();
+
+  // Six files and two long notes, yet the row is one line and the table needs no sideways
+  // scroll, on a desktop and on a laptop screen.
+  const table = offer.locator('table');
+  for (const width of [1440, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect((await row.boundingBox())!.height).toBeLessThan(56);
+    const overflow = await table.evaluate((el) => {
+      const box = el.parentElement!;
+      return box.scrollWidth - box.clientWidth;
+    });
+    expect(overflow, `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(row.getByRole('link')).toHaveCount(2);
+  await expect(row.getByLabel('ve 2 dosya daha')).toHaveCount(2);
+  await page.screenshot({ path: 'test-results/offers-consultations.png' });
+
+  // The button opens everything about the consultation.
+  await row.getByRole('button', { name: 'Detay ve Yorumlar' }).click();
+  const detail = page.getByRole('dialog', { name: `${CONSULT_TASK.title} - Danışma Detayı` });
+  await expect(detail.getByRole('region', { name: 'Danışma Notu' })).toContainText(
+    'lütfen ağırlık tahmini ile birlikte dönüş yapın.',
+  );
+  await expect(detail.getByRole('region', { name: 'Yanıt Notu' })).toContainText(
+    'yorumlarda sordum.',
+  );
+  for (const f of [...CONSULT_TASK.shared_files, ...CONSULT_TASK.completion_files]) {
+    await expect(detail.getByRole('button', { name: f.filename, exact: true })).toBeVisible();
+  }
+  await expect(detail.getByText('Boya şartnamesinde 4. madde hangi standarda göre?')).toBeVisible();
+  await page.screenshot({ path: 'test-results/offers-consultation-detail.png' });
+  consoleErrors.expectNone();
+});
