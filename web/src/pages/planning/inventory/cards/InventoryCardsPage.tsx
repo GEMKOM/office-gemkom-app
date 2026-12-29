@@ -150,6 +150,13 @@ function filterParams(values: FilterState): ItemsParams {
   return params;
 }
 
+/** Today as the user's clock has it (not UTC's, which is yesterday until 03:00 here). */
+function localDay(): string {
+  const now = new Date();
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
+
 function positiveInt(value: string, fallback: number): number {
   const n = Number.parseInt(value, 10);
   return Number.isFinite(n) && n > 0 ? n : fallback;
@@ -230,7 +237,7 @@ export function InventoryCardsPage() {
   const exportParams = useMemo(() => ({ ...filterParams(filters), ordering }), [filters, ordering]);
   const exportable = useMemo<DataTableExport<Item>>(
     () => ({
-      fileName: `stok-kartlari-${new Date().toISOString().slice(0, 10)}`,
+      fileName: `stok-kartlari-${localDay()}`,
       sheetName: 'Stok Kartları',
       columns: exportColumns,
       rows: () => getAllItems(exportParams),

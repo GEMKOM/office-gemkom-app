@@ -1727,8 +1727,14 @@ export function DataTable<T extends RowData>(props: DataTableProps<T>) {
     try {
       // A server-paged list hands over every matching row, not only this page.
       const exportRows = exportable.rows ? await exportable.rows() : loaded;
+      if (exportRows.length === 0) {
+        notify.warning('Dışa aktarılacak veri bulunamadı');
+        return;
+      }
       const { exportToExcel } = await import('./exportExcel');
-      const written = exportable.columns ? exportable.columns(visibleColumns) : exportColumns;
+      const written = exportable.columns
+        ? exportable.columns(visibleColumns, exportRows)
+        : exportColumns;
       await exportToExcel(exportRows, written, exportable);
     } catch (error) {
       notify.error(error, { fallback: 'Dışa aktarma sırasında hata oluştu' });

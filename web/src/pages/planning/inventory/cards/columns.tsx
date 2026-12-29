@@ -13,6 +13,7 @@ import {
   formatDateTime,
   formatNumber,
   formatQuantity,
+  round3,
   toNumber,
 } from '@/lib/format';
 import { StatusBadge, type DataTableColumn, type StatusFamily } from '@/ui';
@@ -197,8 +198,8 @@ export function addPlaces(
   return {
     lots: a.lots + b.lots,
     pieces: a.pieces + b.pieces,
-    length_m: length ? null : (toNumber(a.length_m) ?? 0) + (toNumber(b.length_m) ?? 0),
-    kg: (toNumber(a.kg) ?? 0) + (toNumber(b.kg) ?? 0),
+    length_m: length ? null : round3((toNumber(a.length_m) ?? 0) + (toNumber(b.length_m) ?? 0)),
+    kg: round3((toNumber(a.kg) ?? 0) + (toNumber(b.kg) ?? 0)),
     kg_unknown: a.kg_unknown || b.kg_unknown,
   };
 }
@@ -211,7 +212,7 @@ const pieceTotal = (stock: ItemPieceStock) =>
 function ledgerTotal(row: Item): number | null {
   const free = toNumber(row.stock_quantity);
   const jobs = toNumber(row.job_area_quantity);
-  return free === null && jobs === null ? null : (free ?? 0) + (jobs ?? 0);
+  return free === null && jobs === null ? null : round3((free ?? 0) + (jobs ?? 0));
 }
 
 /** Toplam: Hammadde + İş Emri, in the measure the two columns are in. */
@@ -235,7 +236,7 @@ function placeExport(row: Item, place: PiecePlaceCode, ledger: number | string |
 }
 
 /** Whether a card on the page has pieces at a supplier (the Fasonda column shows then). */
-export const hasFasonPieces = (rows: Item[]) =>
+export const hasFasonPieces = (rows: readonly Item[]) =>
   rows.some((row) => (pieceStock(row)?.places.FASON?.pieces ?? 0) > 0);
 
 const nowrap = (text: string) => <span style={{ whiteSpace: 'nowrap' }}>{text}</span>;
@@ -434,6 +435,20 @@ const measureColumn: DataTableColumn<Item> = {
   render: stockMeasure,
 };
 
+/**
+ * Excel only: how many sheets / bars a sac or boy card holds in Hammadde and
+ * İş Emri. A sheet without a weight has an empty kg cell: the count says it is there.
+ */
+const pieceCountColumn: DataTableColumn<Item> = {
+  key: 'piece_count',
+  header: 'Parça Adedi (sac / boy)',
+  exportValue: (row) => {
+    const stock = pieceStock(row);
+    return stock ? (pieceTotal(stock)?.pieces ?? 0) : '';
+  },
+  render: () => null,
+};
+
 const QUANTITY_KEYS = [
   'stock_quantity',
   'job_area_quantity',
@@ -443,13 +458,30 @@ const QUANTITY_KEYS = [
 ];
 
 /**
- * What Dışa Aktar writes: the columns on screen, in the user's order, with
- * Stok Ölçüsü after the last quantity among them (none shown: left out).
+ * What Dışa Aktar writes: the columns on screen, in the user's order. After
+ * the last quantity among them (none shown: nothing is added) come Fasonda
+ * when a card in the file has pieces at a supplier (on screen the column
+ * follows the page that is open; the file must not), Stok Ölçüsü, and the
+ * piece count when the file holds sac / boy cards.
  */
-export function exportColumns(shown: readonly DataTableColumn<Item>[]): DataTableColumn<Item>[] {
+export function exportColumns(
+  shown: readonly DataTableColumn<Item>[],
+  rows: readonly Item[] = [],
+): DataTableColumn<Item>[] {
   const last = shown.reduce((at, column, i) => (QUANTITY_KEYS.includes(column.key) ? i : at), -1);
   if (last < 0) return [...shown];
-  return [...shown.slice(0, last + 1), measureColumn, ...shown.slice(last + 1)];
+  const fason =
+    hasFasonPieces(rows) && !shown.some((column) => column.key === fasonColumn.key)
+      ? [fasonColumn]
+      : [];
+  const pieces = rows.some((row) => pieceStock(row)) ? [pieceCountColumn] : [];
+  return [
+    ...shown.slice(0, last + 1),
+    ...fason,
+    measureColumn,
+    ...pieces,
+    ...shown.slice(last + 1),
+  ];
 }
 
 export interface ItemColumnOptions {

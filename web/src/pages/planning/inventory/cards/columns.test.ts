@@ -75,6 +75,58 @@ describe('exportColumns', () => {
     expect(measure?.exportValue).toBe(stockMeasure);
   });
 
+  it('the file does not depend on the page that is open: Fasonda and the piece count follow its rows', () => {
+    const shown = itemColumnsWith().filter((column) =>
+      ['code', 'stock_quantity', 'total_quantity', 'created_at'].includes(column.key),
+    );
+    const piece = (places: object) =>
+      ({ id: 1, code: 'X', piece_stock: { kind: 'plate', places } }) as unknown as Item;
+    const sheet = { lots: 1, pieces: 1, length_m: null, kg: '0.000', kg_unknown: true };
+    const keys = (rows: Item[]) => exportColumns(shown, rows).map((column) => column.key);
+
+    // No sac / boy card in the file: only what the quantities are counted in.
+    expect(keys([{ id: 2, code: 'Y', piece_stock: null } as unknown as Item])).toEqual([
+      'code',
+      'stock_quantity',
+      'total_quantity',
+      'stock_measure',
+      'created_at',
+    ]);
+    // A sheet somewhere in the file, on whatever page: its count is written.
+    expect(keys([piece({ HAMMADDE: sheet })])).toEqual([
+      'code',
+      'stock_quantity',
+      'total_quantity',
+      'stock_measure',
+      'piece_count',
+      'created_at',
+    ]);
+    // One at a supplier: Fasonda too, or the row would read as holding nothing.
+    expect(keys([piece({ FASON: sheet })])).toEqual([
+      'code',
+      'stock_quantity',
+      'total_quantity',
+      'fason_quantity',
+      'stock_measure',
+      'piece_count',
+      'created_at',
+    ]);
+    // A sheet without a weight has no kg to write: its count stands for it.
+    const count = exportColumns(shown, [piece({ HAMMADDE: sheet })]).find(
+      (column) => column.key === 'piece_count',
+    )!;
+    expect(count.exportValue!(piece({ HAMMADDE: sheet, IS_EMRI: { ...sheet, pieces: 2 } }))).toBe(
+      3,
+    );
+    expect(count.exportValue!({ id: 2, code: 'Y', piece_stock: null } as unknown as Item)).toBe('');
+  });
+
+  it('adds up without float dust', () => {
+    const column = itemColumnsWith().find((c) => c.key === 'total_quantity')!;
+    const card = { id: 3, stock_quantity: '0.1', job_area_quantity: '0.2' } as unknown as Item;
+    expect(column.exportValue!(card)).toBe(0.3);
+  });
+
   it('adds nothing when no quantity column is on screen', () => {
     expect(keysOf(['code', 'name'])).toEqual(['code', 'name']);
   });

@@ -251,9 +251,13 @@ export interface DataTableExport<T = unknown> {
   sheetName?: string;
   /**
    * What the file holds, given the columns on screen in the user's order (as
-   * the Sütunlar menu left them). Default: every column, shown or not.
+   * the Sütunlar menu left them) and the rows it will hold. Default: every
+   * column, shown or not.
    */
-  columns?: (shown: readonly DataTableColumn<T>[]) => readonly DataTableColumn<T>[];
+  columns?: (
+    shown: readonly DataTableColumn<T>[],
+    rows: readonly T[],
+  ) => readonly DataTableColumn<T>[];
   /**
    * The rows the file holds, asked for when Dışa Aktar is pressed. For a
    * server-paged list: every row that matches its filters, not only the page
