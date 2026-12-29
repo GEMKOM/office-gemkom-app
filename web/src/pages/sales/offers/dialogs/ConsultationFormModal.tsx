@@ -1,11 +1,12 @@
 import { Center, Grid, Loader, Select, Textarea, TextInput } from '@mantine/core';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import {
   consultationTaskQueryOptions,
   DEPARTMENT_CHOICES,
   offerErrorMessage,
   offerFilesQueryOptions,
+  offerKeys,
   patchConsultationTask,
   sendConsultations,
   useInvalidateOffers,
@@ -79,6 +80,7 @@ function ConsultationForm({
   onClose: () => void;
 }) {
   const invalidate = useInvalidateOffers();
+  const queryClient = useQueryClient();
   const files = useQuery(offerFilesQueryOptions(offer.id));
   const [department, setDepartment] = useState<string | null>(null);
   const [departmentError, setDepartmentError] = useState<string | null>(null);
@@ -97,12 +99,15 @@ function ConsultationForm({
     setBusy(true);
     try {
       if (task) {
-        await patchConsultationTask(offer.id, task.id, {
+        const saved = await patchConsultationTask(offer.id, task.id, {
           title,
           notes,
           deadline: deadline || null,
           file_ids: selected,
         });
+        // The answer is the task as saved: the detail window and the next
+        // "Düzenle" open with it, not with the copy from before the save.
+        queryClient.setQueryData(offerKeys.consultationTask(offer.id, task.id), saved);
         notify.success('Danışma görevi güncellendi');
       } else {
         if (!department) {

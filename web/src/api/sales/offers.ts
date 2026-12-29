@@ -283,9 +283,13 @@ export interface OfferFile {
 
 export interface ConsultationFile {
   id: number;
-  file_url?: string;
+  file_url?: string | null;
   filename?: string;
   name?: string;
+  file_size?: number | null;
+  file_type_display?: string;
+  uploaded_at?: string | null;
+  uploaded_by_name?: string;
   [key: string]: unknown;
 }
 
@@ -294,10 +298,15 @@ export interface ConsultationTask {
   title?: string;
   request_title?: string;
   status?: string;
+  department?: string;
+  department_display?: string;
   assigned_to_name?: string;
   target_completion_date?: string | null;
   deadline?: string | null;
   due_date?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  completed_by_name?: string;
   /** The request note. */
   description?: string | null;
   /** The department's response note. */
