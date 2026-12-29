@@ -130,6 +130,20 @@ describe('readCountSheet', () => {
     ]);
   });
 
+  it('marks a job no or a part no Excel made a date of, so it is never saved as shown', () => {
+    const rows = rowsOf('Liste', [
+      ['Ref', 'İş no', 'Parça / resim no', 'SAYILAN'],
+      ['YENİ', new Shown('Oca.73', 'tarih'), 'Deneme P1', 2],
+      ['YENİ', '000-02', new Shown('03.12.2026', 'tarih'), 1],
+      ['YENİ', '000-02', 'Deneme P2', 1],
+    ]);
+    expect(rows.map((row) => [row.job_no, row.description])).toEqual([
+      ['Oca.73 (tarih)', 'Deneme P1'],
+      ['000-02', '03.12.2026 (tarih)'],
+      ['000-02', 'Deneme P2'],
+    ]);
+  });
+
   it('finds the headings further down, whatever their case, marks and line breaks', () => {
     const title = Array.from({ length: 12 }, () => ['Sayım']);
     const rows = rowsOf('Liste', [

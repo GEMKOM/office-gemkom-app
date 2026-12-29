@@ -120,6 +120,13 @@ export function readCountSheet(sheet: string, cells: unknown[][]): Read {
       const line = cells[r] ?? [];
       const cell = (key: Column) => (found[key].length ? (line[found[key][0]!] ?? '') : '');
       const text = (key: Column) => plain(cell(key)).trim();
+      // A job no or a part no Excel turned into a date ("001-73" shows as
+      // "Oca.73") is marked like a count, so the backend refuses it instead
+      // of saving what the cell shows.
+      const typed = (key: Column) => {
+        const value = cell(key);
+        return value instanceof Shown ? `${value.text} (${value.what})` : text(key);
+      };
       const isNew = NEW_WORDS.has(heading(cell('ref')));
       const written = (['kind', 'description', 'counted', 'place', 'note'] as const).some(
         (key) => text(key) !== '',
@@ -129,9 +136,9 @@ export function readCountSheet(sheet: string, cells: unknown[][]): Read {
         row: r + 1,
         sheet,
         ref: isNew ? '' : text('ref'),
-        job_no: text('job'),
+        job_no: typed('job'),
         kind: text('kind'),
-        description: text('description'),
+        description: typed('description'),
         counted: text('counted') === '' ? '' : countText(cell('counted')),
         place: text('place'),
         note: text('note'),
