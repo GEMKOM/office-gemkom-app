@@ -1,5 +1,12 @@
 import { Text } from '@mantine/core';
-import type { Item, ItemRequest } from '@/api/procurement/items';
+import type {
+  Item,
+  ItemPieceStock,
+  ItemRequest,
+  PiecePlaceCode,
+  PiecePlaceTotal,
+} from '@/api/procurement/items';
+import { missingWeightText } from '@/api/warehouse/pieces';
 import {
   formatCurrency,
   formatDate,
@@ -72,6 +79,119 @@ function StockQuantity({ value }: { value: number | string | null | undefined })
   );
 }
 
+// ---- plate / bar cards -------------------------------------------------------
+// Their stock is pieces (Sac Stoğu / Boy Stoğu), never the ledger balance the
+// three quantity columns read, which stays 0 for them. The list sends what
+// the pieces add up to per warehouse: bars in metres, plates in kg.
+
+/** The card's piece totals; undefined for a card that is not kept as pieces. */
+export const pieceStock = (row: Item): ItemPieceStock | undefined => row.piece_stock ?? undefined;
+
+const PIECE_WORD = { plate: 'sac', boy: 'boy' } as const;
+
+/** "25 boy", "3 sac". */
+export function pieceCount(kind: ItemPieceStock['kind'], pieces: number): string {
+  return `${formatNumber(pieces, 0)} ${PIECE_WORD[kind]}`;
+}
+
+/** A bar total in metres: "147 m", "3,9 m". */
+export const metres = (value: number | string | null | undefined) =>
+  `${formatQuantity(value ?? 0)} m`;
+/** A weight: "706,5 kg", "5.399,31 kg". */
+export const kilos = (value: number | string | null | undefined) =>
+  `${formatNumber(value ?? 0, { minimumFractionDigits: 0, maximumFractionDigits: 2 })} kg`;
+
+/**
+ * What a place holds, in the card's measure: a bar card's total length, a
+ * plate card's total weight. `unknown`: the weight cannot be worked out for
+ * all of it (the card lacks its thickness), so the count stands in or beside it.
+ */
+export function pieceAmount(
+  kind: ItemPieceStock['kind'],
+  total: PiecePlaceTotal | undefined,
+): { text: string; unknown: boolean; value: number | null } {
+  if (!total || total.pieces === 0) {
+    return { text: kind === 'boy' ? '0 m' : '0 kg', unknown: false, value: 0 };
+  }
+  if (kind === 'boy') {
+    return { text: metres(total.length_m), unknown: false, value: toNumber(total.length_m) };
+  }
+  const weight = toNumber(total.kg) ?? 0;
+  // No sheet has a weight: say how many there are instead of "0 kg".
+  if (total.kg_unknown && weight === 0) {
+    return { text: pieceCount(kind, total.pieces), unknown: true, value: null };
+  }
+  return { text: kilos(total.kg), unknown: total.kg_unknown, value: weight };
+}
+
+/** The hover text of a place's amount: the count, and the other measure. */
+function pieceAmountTitle(kind: ItemPieceStock['kind'], total: PiecePlaceTotal): string {
+  const parts = [pieceCount(kind, total.pieces)];
+  if (kind === 'boy') parts.push(metres(total.length_m));
+  const weight = toNumber(total.kg) ?? 0;
+  if (weight > 0) parts.push(kilos(total.kg));
+  if (total.kg_unknown) {
+    parts.push(
+      weight > 0
+        ? 'bir kısmının ağırlığı hesaplanamıyor'
+        : `ağırlık hesaplanamıyor (${missingWeightText(kind).toLocaleLowerCase('tr-TR')})`,
+    );
+  }
+  return parts.join(' · ');
+}
+
+/** One of the three quantity columns: the ledger balance, or a piece card's total there. */
+function PlaceQuantity({
+  row,
+  place,
+  ledger,
+}: {
+  row: Item;
+  place: PiecePlaceCode;
+  ledger: number | string | null | undefined;
+}) {
+  const stock = pieceStock(row);
+  if (!stock) return <StockQuantity value={ledger} />;
+  const total = stock.places[place];
+  const amount = pieceAmount(stock.kind, total);
+  if (!total || total.pieces === 0) {
+    return (
+      <Text size="sm" fw={500} c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+        {amount.text}
+      </Text>
+    );
+  }
+  return (
+    <Text
+      size="sm"
+      fw={500}
+      c="green.8"
+      style={{ whiteSpace: 'nowrap' }}
+      title={pieceAmountTitle(stock.kind, total)}
+    >
+      {amount.text}
+      {amount.unknown ? (
+        <Text span c="yellow.8" ml={4} aria-label="Ağırlığı eksik">
+          <i className="fas fa-exclamation-triangle" aria-hidden />
+        </Text>
+      ) : null}
+    </Text>
+  );
+}
+
+/** For Excel: the number the cell shows (bars in m, plates in kg; '' when it has no weight). */
+function placeExport(row: Item, place: PiecePlaceCode, ledger: number | string | null | undefined) {
+  const stock = pieceStock(row);
+  if (!stock) return toNumber(ledger) ?? '';
+  return pieceAmount(stock.kind, stock.places[place]).value ?? '';
+}
+
+/** Whether a card on the page has pieces at a supplier (the Fasonda column shows then). */
+export const hasFasonPieces = (rows: Item[]) =>
+  rows.some((row) => (pieceStock(row)?.places.FASON?.pieces ?? 0) > 0);
+
+const nowrap = (text: string) => <span style={{ whiteSpace: 'nowrap' }}>{text}</span>;
+
 const unitLabel = (row: Item) => row.unit_label || row.unit || '-';
 const typeLabel = (row: Item) => row.item_type_label || row.item_type || '-';
 
@@ -88,6 +208,9 @@ export const itemColumns: DataTableColumn<Item>[] = [
     key: 'name',
     header: 'Ürün Adı',
     sortable: true,
+    // Long names end in "…" (in full on hover) so the quantities stay on screen.
+    maxWidth: 'clamp(180px, 22vw, 560px)',
+    cellTitle: (row) => row.name,
     render: (row) => (
       <Text fw={500} size="sm">
         {row.name || '-'}
@@ -99,6 +222,9 @@ export const itemColumns: DataTableColumn<Item>[] = [
     header: 'Aile',
     sortable: true,
     sortKey: 'category__code',
+    maxWidth: 'clamp(110px, 11vw, 220px)',
+    cellTitle: (row) =>
+      [row.category_group, row.category_code, row.category_name].filter(Boolean).join(' · '),
     render: (row) =>
       row.category_code ? (
         // The code is the start of the Ürün Kodu already: the name only.
@@ -118,6 +244,8 @@ export const itemColumns: DataTableColumn<Item>[] = [
     header: 'Durum',
     sortable: true,
     sortKey: 'is_active',
+    // The list opens on the active cards: a laptop can do without the column.
+    hideBelow: 1700,
     render: (row) =>
       row.is_active === false ? (
         <Badge
@@ -152,25 +280,33 @@ export const itemColumns: DataTableColumn<Item>[] = [
     header: 'Hammadde',
     sortable: true,
     align: 'right',
-    render: (row) => <StockQuantity value={row.stock_quantity} />,
+    exportValue: (row) => placeExport(row, 'HAMMADDE', row.stock_quantity),
+    render: (row) => <PlaceQuantity row={row} place="HAMMADDE" ledger={row.stock_quantity} />,
   },
   {
     key: 'job_area_quantity',
-    header: 'İş Emri',
+    header: nowrap('İş Emri'),
+    exportHeader: 'İş Emri',
     sortable: true,
     align: 'right',
-    render: (row) => <StockQuantity value={row.job_area_quantity} />,
+    exportValue: (row) => placeExport(row, 'IS_EMRI', row.job_area_quantity),
+    render: (row) => <PlaceQuantity row={row} place="IS_EMRI" ledger={row.job_area_quantity} />,
   },
   {
     key: 'finished_quantity',
     header: 'Mamul',
     sortable: true,
     align: 'right',
-    render: (row) => <StockQuantity value={row.finished_quantity} />,
+    // Nothing is kept in Mamul yet: off on a laptop, where the row has to fit
+    // beside the open menu (Sütunlar brings it back).
+    hideBelow: 1700,
+    exportValue: (row) => placeExport(row, 'MAMUL', row.finished_quantity),
+    render: (row) => <PlaceQuantity row={row} place="MAMUL" ledger={row.finished_quantity} />,
   },
   {
     key: 'latest_unit_price_eur',
-    header: 'Son Birim Fiyat (€)',
+    header: nowrap('Son Fiyat (€)'),
+    exportHeader: 'Son Birim Fiyat (€)',
     sortable: true,
     sortKey: 'last_price_eur',
     align: 'right',
@@ -178,14 +314,18 @@ export const itemColumns: DataTableColumn<Item>[] = [
   },
   {
     key: 'latest_unit_price_source',
-    header: 'Fiyat Kaynağı',
+    header: nowrap('Fiyat Kaynağı'),
+    exportHeader: 'Fiyat Kaynağı',
     sortable: true,
     sortKey: 'last_price_source',
+    hideBelow: 1700,
     render: (row) => <PriceSource value={row.latest_unit_price_source} />,
   },
   {
     key: 'created_at',
-    header: 'Açılış',
+    // When the card itself was opened: not an opening stock (that is in Stok Hareketleri).
+    header: nowrap('Kart Açılışı'),
+    exportHeader: 'Kart Açılışı',
     sortable: true,
     exportValue: (row) =>
       row.created_at
@@ -195,22 +335,52 @@ export const itemColumns: DataTableColumn<Item>[] = [
   },
 ];
 
-/** When and by whom a card was opened; older cards have no record. */
+/** Pieces at suppliers; on the list only while a card on the page has some. */
+export const fasonColumn: DataTableColumn<Item> = {
+  key: 'fason_quantity',
+  header: 'Fasonda',
+  sortable: false,
+  align: 'right',
+  exportValue: (row) => (pieceStock(row) ? placeExport(row, 'FASON', null) : ''),
+  render: (row) =>
+    pieceStock(row) ? <PlaceQuantity row={row} place="FASON" ledger={null} /> : '-',
+};
+
+/** The list's columns: Fasonda sits after Mamul when it is shown. */
+export function itemColumnsWith(fason: boolean): DataTableColumn<Item>[] {
+  if (!fason) return itemColumns;
+  const at = itemColumns.findIndex((column) => column.key === 'finished_quantity') + 1;
+  return [...itemColumns.slice(0, at), fasonColumn, ...itemColumns.slice(at)];
+}
+
+/**
+ * When and by whom a card was opened, on one line each so every row is as
+ * tall as the next. Cards older than the record (Aralık 2026) show a dash.
+ */
 export function CreatedCell({ at, by }: { at?: string | null; by?: string | null }) {
   if (!at) {
     return (
-      <Text span size="xs" c="dimmed" title="Bu kayıt Aralık 2026'dan önce açılan kartlarda yok">
-        Kayıt yok
+      <Text
+        span
+        size="sm"
+        c="dimmed"
+        title="Kartın açılış kaydı yok: Aralık 2026'dan önce açılan kartlarda tutulmuyordu"
+      >
+        –
       </Text>
     );
   }
   return (
-    <div title={formatDateTime(at)}>
-      <Text size="sm">{formatDate(at)}</Text>
-      <Text size="xs" c="dimmed">
+    <Text
+      size="sm"
+      style={{ whiteSpace: 'nowrap' }}
+      title={`${formatDateTime(at)} · ${by || 'Sistem / aktarım'}`}
+    >
+      {formatDate(at)}
+      <Text span size="xs" c="dimmed" ml={6}>
         {by || 'Sistem / aktarım'}
       </Text>
-    </div>
+    </Text>
   );
 }
 

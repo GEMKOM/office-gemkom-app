@@ -7,6 +7,14 @@ export interface NavItem {
   /** Font Awesome classes, e.g. "fas fa-home". */
   icon: string;
   children: NavTree;
+  /**
+   * The route of the entry (in the same list, before this one) that the menus
+   * show this page under, indented: Stok Kartları › Hammadde. Both stay pages
+   * of their section; the trail and the back arrow are unchanged.
+   */
+  under?: string;
+  /** The label where the page is listed under that entry ("Sac" for Sac Stoğu). */
+  shortLabel?: string;
 }
 export type NavTree = Record<string, NavItem>;
 
@@ -531,32 +539,39 @@ export const NAVIGATION_STRUCTURE: NavTree = {
         label: 'Stoklar',
         icon: 'fas fa-boxes',
         children: {
-          // The two daily inventories: free stock, and stock set aside per job.
+          // Every card with its Hammadde / İş Emri / Mamul balances (was Ana Stok).
+          // The four inventories are listed under it: free stock, stock set
+          // aside per job, and the plate / bar pieces.
+          '/warehouse/stock': {
+            label: 'Stok Kartları',
+            icon: 'fas fa-boxes',
+            children: {},
+          },
           '/warehouse/raw-materials': {
             label: 'Hammadde',
             icon: 'fas fa-cubes',
             children: {},
+            under: '/warehouse/stock',
           },
           '/warehouse/job-stock': {
             label: 'İş Emri',
             icon: 'fas fa-clipboard-list',
             children: {},
+            under: '/warehouse/stock',
           },
           '/warehouse/plate-stock': {
             label: 'Sac Stoğu',
+            shortLabel: 'Sac',
             icon: 'fas fa-layer-group',
             children: {},
+            under: '/warehouse/stock',
           },
           '/warehouse/bar-stock': {
             label: 'Boy Stoğu',
+            shortLabel: 'Boy',
             icon: 'fas fa-ruler-horizontal',
             children: {},
-          },
-          // Every card with its Hammadde / İş Emri / Mamul balances (was Ana Stok).
-          '/warehouse/stock': {
-            label: 'Tüm Stok Kartları',
-            icon: 'fas fa-boxes',
-            children: {},
+            under: '/warehouse/stock',
           },
           '/warehouse/equipment': {
             label: 'Ekipman',

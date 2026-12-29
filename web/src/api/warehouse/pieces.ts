@@ -268,6 +268,9 @@ export const pieceKeys = {
   used: (params: UsedPlatesParams) => ['pieces', 'used', params] as const,
   movements: (id: number) => ['pieces', 'movements', id] as const,
   changes: (id: number) => ['pieces', 'changes', id] as const,
+  cardStock: (itemId: number) => ['pieces', 'card-stock', itemId] as const,
+  cardMovements: (itemId: number, page: number, pageSize: number) =>
+    ['pieces', 'card-movements', itemId, page, pageSize] as const,
   cardSearch: ['pieces', 'card-search'] as const,
   supplierSearch: ['pieces', 'supplier-search'] as const,
 };
@@ -300,6 +303,62 @@ export function pieceCardsQueryOptions(params: PieceCardsParams) {
       apiFetch<unknown>(`${BASE}cards/`, { params: { ...params }, signal }).then((data) =>
         toPaginated<PieceCard>(data),
       ),
+  });
+}
+
+/** One place a card holds pieces at: a warehouse (İş Emri: one job) or a supplier. */
+export interface CardPlaceStock {
+  /** null: at a supplier (Fasonda). */
+  warehouse_code: string | null;
+  /** İş Emri only; '' = no job (atanmamış). */
+  job_no: string;
+  supplier: number | null;
+  supplier_name: string | null;
+  lots: number;
+  pieces: number;
+  /** Bars: the total length in metres; null for plates. */
+  length_m: number | string | null;
+  kg: number | string;
+  kg_unknown: boolean;
+}
+
+export interface CardStock {
+  /** null: not a plate / bar card. */
+  kind: PieceKind | null;
+  /** What the card lacks for its pieces to have a weight ('' when nothing). */
+  missing: string;
+  places: CardPlaceStock[];
+}
+
+/** A plate / bar card's pieces per place (GET pieces/card-stock/). */
+export function cardStockQueryOptions(itemId: number) {
+  return queryOptions({
+    queryKey: pieceKeys.cardStock(itemId),
+    queryFn: ({ signal }) =>
+      apiFetch<CardStock>(`${BASE}card-stock/`, { params: { item: itemId }, signal }),
+  });
+}
+
+/** A line of a card's piece ledger, with the lot it is on. */
+export interface CardMovement extends PieceMovement {
+  /** A plate sheet's own code; null for bars. */
+  piece_code: string | null;
+  width_mm: string | null;
+  length_mm: string;
+  shape?: PieceShape;
+  area_m2?: string | null;
+  created_by_name: string | null;
+}
+
+/** The piece ledger of one card over all its lots, newest first (GET pieces/card-movements/). */
+export function cardMovementsQueryOptions(itemId: number, page: number, pageSize = 20) {
+  return queryOptions({
+    queryKey: pieceKeys.cardMovements(itemId, page, pageSize),
+    queryFn: ({ signal }) =>
+      apiFetch<unknown>(`${BASE}card-movements/`, {
+        params: { item: itemId, page, page_size: pageSize },
+        signal,
+      }).then((data) => toPaginated<CardMovement>(data)),
   });
 }
 
