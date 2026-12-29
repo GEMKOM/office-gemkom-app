@@ -402,3 +402,42 @@ test('Danışmalar keeps each consultation on one short row and opens it whole i
   await page.screenshot({ path: 'test-results/offers-consultation-detail.png' });
   consoleErrors.expectNone();
 });
+
+test('a comment notification opens the consultation at its discussion, clear of the header', async ({
+  page,
+  consoleErrors,
+}) => {
+  const comments = Array.from({ length: 12 }, (_, i) => ({
+    id: i + 1,
+    content: `Yorum ${i + 1}: şartnamedeki madde için açıklama bekleniyor.`,
+    created_by_name: 'Dizayn Kullanıcı',
+    created_at: '2026-10-03T10:00:00Z',
+  }));
+  await openPage(page, {
+    [`GET /sales/offers/${OFFER.id}/consultations/`]: {
+      json: [{ department: 'design', department_display: 'Dizayn', tasks: [CONSULT_TASK] }],
+    },
+    [`GET /sales/offers/${OFFER.id}/consultations/501/`]: {
+      json: { ...CONSULT_TASK, discussion_topic: { id: 77 } },
+    },
+    'GET /projects/discussion-topics/77/comments/': { json: comments },
+  });
+  await page.goto(`/sales/offers/?offer_no=${OFFER.offer_no}&tab=consultations&consult_task=501`);
+
+  const detail = page.getByRole('dialog', { name: `${CONSULT_TASK.title} - Danışma Detayı` });
+  const heading = detail.getByRole('heading', { name: 'Yorumlar (12)' });
+  await expect(heading).toBeInViewport();
+  // The window's own header stays on top while it scrolls: the heading and the
+  // first comment must land below it, not behind it.
+  const headerBottom = await detail
+    .getByRole('heading', { name: `${CONSULT_TASK.title} - Danışma Detayı` })
+    .evaluate((el) => el.parentElement!.parentElement!.getBoundingClientRect().bottom);
+  await expect
+    .poll(async () => (await heading.boundingBox())!.y)
+    .toBeGreaterThanOrEqual(headerBottom);
+  await expect(
+    detail.getByText('Yorum 1: şartnamedeki madde için açıklama bekleniyor.'),
+  ).toBeInViewport();
+  await page.screenshot({ path: 'test-results/offers-consultation-from-link.png' });
+  consoleErrors.expectNone();
+});

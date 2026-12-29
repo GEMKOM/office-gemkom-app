@@ -324,3 +324,27 @@ it('closes with a message when the consultation cannot be loaded at all', async 
   );
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
+
+it('asks the server again on each opening, also while the earlier copy still counts as fresh', async () => {
+  listReturns([TASK]);
+  const { queryClient } = renderWithProviders(<ConsultationsTab offer={OFFER} />, {
+    route: '/sales/offers?offer_no=OF-2026-0375&tab=consultations',
+  });
+  // As in the app, where a loaded record counts as fresh for 30 seconds.
+  queryClient.setDefaultOptions({ queries: { retry: false, staleTime: 30_000 } });
+  const taskLoads = () =>
+    vi
+      .mocked(apiFetch)
+      .mock.calls.filter(([path]) => path === '/sales/offers/5/consultations/8378/').length;
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Detay ve Yorumlar' }));
+  const first = await screen.findByRole('dialog', { name: 'TUNDISH - Danışma Detayı' });
+  expect(taskLoads()).toBe(1);
+  fireEvent.keyDown(first, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  // The department may have answered in the meantime.
+  fireEvent.click(screen.getByRole('button', { name: 'Detay ve Yorumlar' }));
+  await screen.findByRole('dialog', { name: 'TUNDISH - Danışma Detayı' });
+  await waitFor(() => expect(taskLoads()).toBe(2));
+});

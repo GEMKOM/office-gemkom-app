@@ -33,7 +33,7 @@ interface Row {
  * Together they keep the nine columns inside the offer window (96vw, at most
  * 1400px) without a sideways scroll from a 1200px screen up, also with a long
  * department, status and assignee; e2e/sales-offers.spec.ts measures it. The
- * upper bounds are the widths at 1440px, where the window stops growing.
+ * upper bounds stop the columns growing on screens wider than the window.
  */
 const TITLE_WIDTH = 'clamp(72px, 8.5vw, 130px)';
 const NAME_WIDTH = 'clamp(72px, 7.5vw, 115px)';

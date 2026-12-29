@@ -314,7 +314,7 @@ function Comments({ topicId, scrollTo }: { topicId: number; scrollTo: boolean })
     );
   }
   return (
-    <div ref={box}>
+    <div ref={box} className={css.consultComments}>
       <ModalSection
         title={comments.isError ? 'Yorumlar' : `Yorumlar (${list.length})`}
         icon="fas fa-comments"

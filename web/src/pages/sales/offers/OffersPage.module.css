@@ -222,6 +222,11 @@
   }
 }
 
+/* Scrolled to from a notification's link: stop below the window's sticky header. */
+.consultComments {
+  scroll-margin-top: 88px;
+}
+
 .consultStale {
   margin: 0 0 12px;
   color: var(--gk-muted);
