@@ -573,6 +573,14 @@ export const NAVIGATION_STRUCTURE: NavTree = {
             children: {},
             under: '/warehouse/stock',
           },
+          // Made-to-order parts (lazer kesim, malzemeli imalat …) kept per job:
+          // their cards hold no stock, so they are not on the İş Emri page. A row of
+          // its own after the four listed under Stok Kartları, not one of them.
+          '/warehouse/job-parts': {
+            label: 'İş Emri Parçaları',
+            icon: 'fas fa-puzzle-piece',
+            children: {},
+          },
           '/warehouse/equipment': {
             label: 'Ekipman',
             icon: 'fas fa-toolbox',

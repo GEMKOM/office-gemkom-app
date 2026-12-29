@@ -212,6 +212,7 @@
   "/warehouse/is-emri",
   "/warehouse/raw-materials",
   "/warehouse/job-stock",
+  "/warehouse/job-parts",
   "/warehouse/transfers",
   "/warehouse/goods-receipts",
   "/warehouse/pieces",

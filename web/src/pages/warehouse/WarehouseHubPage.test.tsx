@@ -48,6 +48,7 @@ it('groups Depo into Stoklar, Giriş / Çıkış, Sayım and Raporlar', async ()
       'İş Emri',
       'Sac',
       'Boy',
+      'İş Emri Parçaları',
       'Ekipman',
       'Mikro Karşılaştırması',
     ]),

@@ -77,7 +77,7 @@ describe('navModel', () => {
     const stoklar = NAVIGATION_STRUCTURE['/warehouse']!.children['/warehouse#stoklar']!.children;
     expect(
       flattenMenu(stoklar)
-        .slice(0, 6)
+        .slice(0, 7)
         .map((r) => [r.label, r.path, r.depth]),
     ).toEqual([
       ['Stok Kartları', '/warehouse/stock', 0],
@@ -85,6 +85,8 @@ describe('navModel', () => {
       ['İş Emri', '/warehouse/job-stock', 1],
       ['Sac', '/warehouse/plate-stock', 1],
       ['Boy', '/warehouse/bar-stock', 1],
+      // Not a view of the stock cards: a row of its own, after the four.
+      ['İş Emri Parçaları', '/warehouse/job-parts', 0],
       ['Ekipman', '/warehouse/equipment', 0],
     ]);
     // They are still pages of Stoklar: the trail and the way back do not change.

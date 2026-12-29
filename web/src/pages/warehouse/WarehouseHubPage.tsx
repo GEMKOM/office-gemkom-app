@@ -65,6 +65,8 @@ export function WarehouseHubPage() {
             { label: 'Boy', icon: 'fas fa-ruler-horizontal', link: BAR_STOCK_ROUTE },
           ],
         },
+        // Made-to-order parts kept per job: not a view of the stock cards, a row of its own.
+        { label: 'İş Emri Parçaları', icon: 'fas fa-puzzle-piece', link: '/warehouse/job-parts' },
         { label: 'Ekipman', icon: 'fas fa-toolbox', link: EQUIPMENT },
         { label: 'Konumlar', icon: 'fas fa-map-marker-alt', link: '/warehouse/locations' },
         { label: 'Makineler', icon: 'fas fa-cogs', link: '/warehouse/machines' },
