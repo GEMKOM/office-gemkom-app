@@ -79,6 +79,9 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
   // so the codenames are asked here rather than inheriting the route. The API
   // admits any signed-in user.
   '/general/maintenance-requests': ['access_general', 'access_warehouse'],
+  // İş Emri Parçaları: whoever loads its count lists (manage_job_parts),
+  // besides the warehouse (ROUTE_ACCESS_INHERITS below).
+  '/warehouse/job-parts': ['manage_job_parts'],
   // Their own views of the fason jobs: the warehouse's and procurement's.
   '/warehouse/fason': ['access_warehouse'],
   // Kesim Planı Çıkışı: the warehouse hands Lineer Kesim plans to the workshop.
@@ -131,6 +134,7 @@ const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
   '/warehouse/transfers': ['/warehouse'],
   '/warehouse/raw-materials': ['/warehouse'],
   '/warehouse/job-stock': ['/warehouse'],
+  '/warehouse/job-parts': ['/warehouse'],
   '/warehouse/goods-receipts': ['/warehouse'],
   // Ana Stok and Ekipman moved here from Planlama › Stok: their old grants
   // still open them (movedRoutes.ts), and the warehouse grant opens them too.

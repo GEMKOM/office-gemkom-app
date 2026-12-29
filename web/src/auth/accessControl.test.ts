@@ -112,6 +112,28 @@ describe('hasRouteAccess', () => {
     expect(hasRouteAccess('/warehouse/counts')).toBe(false);
   });
 
+  it('opens İş Emri Parçaları to the warehouse and to whoever loads its count lists', () => {
+    grant({});
+    expect(hasRouteAccess('/warehouse/job-parts')).toBe(false);
+    grant({ access_warehouse: page('/warehouse/') });
+    expect(hasRouteAccess('/warehouse/job-parts?state=on_hand')).toBe(true);
+    // The loader holds no Depo grant: the page opens, and so does the Depo hub it sits under.
+    grant({ manage_job_parts: { granted: true, name: 'Parça sayımı yükleyebilir' } });
+    expect(hasRouteAccess('/warehouse/job-parts')).toBe(true);
+    expect(hasHubAccess('/warehouse')).toBe(true);
+    const depo = filterNavigationByAccess(NAVIGATION_STRUCTURE)['/warehouse'];
+    expect(Object.keys(depo?.children?.['/warehouse#stoklar']?.children ?? {})).toEqual([
+      '/warehouse/job-parts',
+    ]);
+    // Nobody else's menu changes: not the other departments', not the count keyers'.
+    for (const codename of ['access_manufacturing', 'access_planning', 'access_procurement']) {
+      grant({ [codename]: { granted: true, name: codename } });
+      expect(hasRouteAccess('/warehouse/job-parts')).toBe(false);
+    }
+    grant({ enter_stock_count: { granted: true, name: 'Stok sayımı girebilir' } });
+    expect(hasRouteAccess('/warehouse/job-parts')).toBe(false);
+  });
+
   it('opens the report center for anyone who can open one report in it', () => {
     grant({});
     expect(hasRouteAccess('/reports')).toBe(false);

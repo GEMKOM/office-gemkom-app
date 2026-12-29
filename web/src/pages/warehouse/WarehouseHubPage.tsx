@@ -55,6 +55,7 @@ export function WarehouseHubPage() {
       features: [
         { label: 'Hammadde', icon: 'fas fa-cubes', link: HAMMADDE },
         { label: 'İş Emri', icon: 'fas fa-clipboard-list', link: IS_EMRI },
+        { label: 'İş Emri Parçaları', icon: 'fas fa-puzzle-piece', link: '/warehouse/job-parts' },
         { label: 'Sac Stoğu', icon: 'fas fa-layer-group', link: PLATE_STOCK_ROUTE },
         { label: 'Boy Stoğu', icon: 'fas fa-ruler-horizontal', link: BAR_STOCK_ROUTE },
         { label: 'Tüm Stok Kartları', icon: 'fas fa-boxes', link: STOCK },
