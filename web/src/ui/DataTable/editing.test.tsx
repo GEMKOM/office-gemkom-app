@@ -130,7 +130,9 @@ describe('DataTable inline editing', () => {
 
   it('edits multi-line text: Enter is a new line, Ctrl+Enter saves', () => {
     const onCellEdit = vi.fn();
-    const notes: DataTableColumn<Item>[] = [{ key: 'name', header: 'Not', editable: { type: 'textarea' } }];
+    const notes: DataTableColumn<Item>[] = [
+      { key: 'name', header: 'Not', editable: { type: 'textarea' } },
+    ];
     renderWithProviders(
       <DataTable data={items} columns={notes} getRowId={getRowId} onCellEdit={onCellEdit} />,
     );

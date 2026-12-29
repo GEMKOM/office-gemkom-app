@@ -149,6 +149,8 @@ export interface ItemsParams {
   warehouse?: string;
   /** Cards with İş Emri stock on jobs starting with this; İş Emri shows their share. */
   job_no?: string;
+  /** Only the cards that hold something: a balance that is not 0 in any warehouse, or pieces. */
+  in_stock?: 'true';
 }
 
 /** A row of /procurement/items/{id}/purchase-requests/ and /planning-requests/. */
@@ -200,6 +202,24 @@ export function getItems(params: ItemsParams = {}, signal?: AbortSignal) {
   return apiFetch<unknown>(BASE, { params: { ...params }, signal }).then((data) =>
     toPaginated<Item>(data),
   );
+}
+
+const EXPORT_PAGE_SIZE = 1000;
+
+/**
+ * Every card that matches the filters, in their order, read page by page
+ * (the backend gives at most 1000 a page) for the Excel export.
+ */
+export async function getAllItems(
+  params: Omit<ItemsParams, 'page' | 'page_size'>,
+  signal?: AbortSignal,
+): Promise<Item[]> {
+  const all: Item[] = [];
+  for (let page = 1; ; page++) {
+    const data = await getItems({ ...params, page, page_size: EXPORT_PAGE_SIZE }, signal);
+    all.push(...data.results);
+    if (data.results.length === 0 || all.length >= data.count) return all;
+  }
 }
 
 export function itemsQueryOptions(params: ItemsParams) {

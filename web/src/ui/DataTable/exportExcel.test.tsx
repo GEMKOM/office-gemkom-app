@@ -39,7 +39,12 @@ describe('exportToExcel', () => {
     expect(name).toBe('liste.xlsx');
     expect(book.SheetNames).toEqual(['Ürünler']);
     const sheet = book.Sheets['Ürünler']!;
-    expect(['A1', 'B1', 'C1', 'D1'].map((ref) => sheet[ref]?.v)).toEqual(['Ad', 'Tutar', 'Aktif', 'Etiket']);
+    expect(['A1', 'B1', 'C1', 'D1'].map((ref) => sheet[ref]?.v)).toEqual([
+      'Ad',
+      'Tutar',
+      'Aktif',
+      'Etiket',
+    ]);
     expect(sheet['E1']).toBeUndefined();
     expect(sheet['B2']).toMatchObject({ t: 'n', v: 1234.5, z: '#,##0.00 "₺"' });
     expect(sheet['C3']?.v).toBe('Hayır');
