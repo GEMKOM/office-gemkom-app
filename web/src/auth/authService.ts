@@ -381,24 +381,41 @@ interface TokenPair {
   refresh: string;
 }
 
-/** Signs in; throws Error('FORBIDDEN') for accounts without office_access. */
+/**
+ * Signs in. Throws Error('FORBIDDEN') for accounts without office_access and
+ * Error('Login failed') only when the server itself refused the username and
+ * password. A sign-in request with no answer, or a server fault on it, is
+ * Error('UNREACHABLE'); a failure while the user and permissions load rejects
+ * with whatever that request threw. In all of those the password may well be
+ * right, so a caller must treat every error other than the first two as a
+ * connection problem, as the login page does.
+ */
 export async function login(username: string, password: string): Promise<TokenPair> {
   // Always force a fresh permission fetch for each new login.
   localStorage.removeItem('permissions');
   cachedPermissions = null;
   cachedGrantedPageRoutes = null;
 
-  const response = await fetch(`${API_URL}/token/`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Subdomain': SUBDOMAIN },
-    body: JSON.stringify({ username, password }),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/token/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Subdomain': SUBDOMAIN },
+      body: JSON.stringify({ username, password }),
+    });
+  } catch {
+    // fetch rejects when the request got no answer: offline, blocked, timed out.
+    throw new Error('UNREACHABLE');
+  }
 
   if (!response.ok) {
     if (response.status === 403) {
       throw new Error('FORBIDDEN');
     }
-    throw new Error('Login failed');
+    if (response.status === 401 || response.status === 400) {
+      throw new Error('Login failed');
+    }
+    throw new Error('UNREACHABLE');
   }
 
   const data = (await response.json()) as TokenPair;
