@@ -45,6 +45,7 @@ const STAGE_FAMILY: Record<string, StatusFamily> = {
   partially_received: 'green',
   received: 'green',
   from_stock: 'green',
+  closed: 'grey',
   cancelled: 'red',
 };
 

@@ -89,7 +89,7 @@ it('lists every line with its stage, request and order in the detail window', as
           item_description: 'Rulman 6204',
           item_unit: 'adet',
           quantity: '4.000',
-          planning_request_number: 'BK-588',
+          planning_request_number: 'BK-600',
           purchase_request_number: 'PR-2026-0100',
           order_no: 1502,
           ordered_at: '2026-12-20',
@@ -104,7 +104,7 @@ it('lists every line with its stage, request and order in the detail window', as
           item_description: '',
           item_unit: 'adet',
           quantity: '1.000',
-          planning_request_number: 'BK-588',
+          planning_request_number: 'BK-600',
           purchase_request_number: null,
           order_no: null,
           ordered_at: null,
@@ -122,7 +122,7 @@ it('lists every line with its stage, request and order in the detail window', as
   const first = screen.getByText('Rulman 6204').closest('tr')!;
   expect(within(first).getByText('Proforma Aşamasında')).toBeInTheDocument();
   expect(within(first).getByText('4 adet')).toBeInTheDocument();
-  expect(within(first).getByText('BK-588')).toBeInTheDocument();
+  expect(within(first).getByText('BK-600')).toBeInTheDocument();
   expect(within(first).getByText('PR-2026-0100')).toBeInTheDocument();
   expect(within(first).getByText('1502')).toBeInTheDocument();
   expect(within(first).getByText('20.12.2026')).toBeInTheDocument();

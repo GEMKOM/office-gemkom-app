@@ -75,6 +75,7 @@ export type PurchaseStage =
   | 'partially_received'
   | 'received'
   | 'from_stock'
+  | 'closed'
   | 'cancelled';
 
 export interface PurchaseProgressCount {
