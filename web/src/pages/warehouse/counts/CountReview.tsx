@@ -412,7 +412,8 @@ export function CountReview({
       getRowId={(row) => row.key}
       loading={review.isFetching}
       selection={
-        mode.reviewing
+        // Plates booked ahead of the rest (Sacları İşle) are not sent back to count.
+        mode.reviewing && !(kind === 'plate' && count.plates_posted_at)
           ? { selectedIds: [...selected.keys()], onChange: changeSelection }
           : undefined
       }

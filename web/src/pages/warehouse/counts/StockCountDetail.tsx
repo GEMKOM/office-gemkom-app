@@ -42,6 +42,7 @@ import { CountReview } from './CountReview';
 import { countSheetRows, exportCountExcel, type CountSheetRow } from './countSheet';
 import { CountSheetReport } from './CountSheetReport';
 import { CountSheets, SHEET_PARAM } from './CountSheets';
+import { PostPlatesModal } from './PostPlatesModal';
 import {
   countMode,
   PARTIAL_TEXT,
@@ -55,6 +56,7 @@ import {
 function CountTrail({ count }: { count: StockCount }) {
   const steps = [
     { label: 'Oluşturan', name: count.created_by_name, at: count.created_at },
+    { label: 'Sacları işleyen', name: count.plates_posted_by_name, at: count.plates_posted_at },
     { label: 'Kontrole gönderen', name: count.submitted_by_name, at: count.submitted_at },
     { label: 'İşleyen', name: count.posted_by_name, at: count.posted_at },
   ].filter((s) => s.at);
@@ -89,6 +91,7 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [sheet, setSheet] = useState<CountSheetRow[] | null>(null);
   const [loadingLines, setLoadingLines] = useState<'print' | 'excel' | null>(null);
+  const [postingPlates, setPostingPlates] = useState(false);
 
   const submit = useCountMutation(() => submitStockCount(countId));
   const post = useCountMutation(() => postStockCount(countId), { movesStock: true });
@@ -98,7 +101,15 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
   const mode = countMode(c);
   const { printing, print } = usePaperPrint(c ? `Sayim-Foyu-${c.number}` : 'Sayim-Foyu');
   // A cancelled count is not reopened: whoever approves only (the backend checks the same).
-  const canCancel = Boolean(c?.can_approve) && (c?.status === 'draft' || c?.status === 'review');
+  const open = c?.status === 'draft' || c?.status === 'review';
+  const canCancel = Boolean(c?.can_approve) && open;
+  // Sacları İşle: the plates booked ahead of the rest, by whoever approves. Offered
+  // only by a backend that can (it sends plates_posted_at, null until done).
+  const platesPosted = Boolean(c?.plates_posted_at);
+  const canPostPlates =
+    Boolean(c?.can_approve) && open && !c?.trial && !mode.perJob && c?.plates_posted_at === null;
+  // Booked plates are closed: no entry, no new Sac föyü.
+  const plateMode = platesPosted ? { ...mode, counting: false, managing: false } : mode;
 
   // The tab is kept in the address (?sekme=), so a computer stays on Sac or Boy.
   const asked = searchParams.get(TAB_PARAM) as DetailTab | null;
@@ -205,7 +216,7 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
     const ok = await confirm({
       title: 'Sayımı İşle',
       icon: 'fas fa-check-double',
-      message: `${c.number}: her kartın, sacın ve boy grubunun farkı (sayılan − sayıldığı andaki sistem) ${c.warehouse_name} stoğuna düzeltme olarak işlenecek.${over ? ` ${over} satır sınır üstü.` : ''} ${c.zero_uncounted ? ZERO_UNCOUNTED_TEXT : PARTIAL_TEXT} İşlenen sayım değiştirilemez. Devam edilsin mi?`,
+      message: `${c.number}: ${platesPosted ? 'her kartın ve boy grubunun' : 'her kartın, sacın ve boy grubunun'} farkı (sayılan − sayıldığı andaki sistem) ${c.warehouse_name} stoğuna düzeltme olarak işlenecek.${platesPosted ? ' Saclar daha önce işlendi, bir daha işlenmez.' : ''}${over ? ` ${over} satır sınır üstü.` : ''} ${c.zero_uncounted ? ZERO_UNCOUNTED_TEXT : PARTIAL_TEXT} İşlenen sayım değiştirilemez. Devam edilsin mi?`,
       confirmLabel: 'Evet, İşle',
       cancelLabel: 'Vazgeç',
     });
@@ -223,7 +234,9 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
     const ok = await confirm({
       title: 'Sayımı İptal Et',
       icon: 'fas fa-ban',
-      message: `${c.number} iptal edilecek; stok değişmez. Devam edilsin mi?`,
+      message: platesPosted
+        ? `${c.number} iptal edilecek. İşlenmiş saclar stokta kalır; başka stok değişmez. Devam edilsin mi?`
+        : `${c.number} iptal edilecek; stok değişmez. Devam edilsin mi?`,
       confirmLabel: 'Evet, İptal Et',
       cancelLabel: 'Vazgeç',
       danger: true,
@@ -283,6 +296,22 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
                 >
                   İptal
                 </Button>
+              ) : null}
+              {canPostPlates ? (
+                <Tooltip
+                  label="Yalnız sayılan sacları stoğa işler; rafların ve boyların sayımı açık kalır"
+                  withArrow
+                  multiline
+                  w={300}
+                >
+                  <Button
+                    variant="default"
+                    leftSection={<FaIcon icon="fas fa-layer-group" />}
+                    onClick={() => setPostingPlates(true)}
+                  >
+                    Sacları İşle
+                  </Button>
+                </Tooltip>
               ) : null}
               {mode.managing || (c.status === 'draft' && c.can_approve) ? (
                 <Tooltip
@@ -377,6 +406,11 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
                       {scopeText(c)}
                     </Badge>
                   </Tooltip>
+                  {platesPosted ? (
+                    <Badge variant="outline" color="green">
+                      Saclar işlendi
+                    </Badge>
+                  ) : null}
                 </Group>
                 <CountTrail count={c} />
               </Group>
@@ -450,7 +484,16 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
             </Tabs.Panel>
             {mode.perJob ? null : (
               <Tabs.Panel value="plate">
-                <CountSheets count={c} kind="plate" mode={mode} />
+                <Stack gap="md">
+                  {platesPosted && open ? (
+                    <Alert color="green" icon={<FaIcon icon="fas fa-check-double" />}>
+                      Bu sayımın sacları {formatDateTime(c.plates_posted_at)} tarihinde stoğa
+                      işlendi ({c.plates_posted_by_name || '-'}). Sac satırı eklenmez ve
+                      değiştirilmez; sonradan bulunan sac Sac Stoğu&apos;ndan eklenir.
+                    </Alert>
+                  ) : null}
+                  <CountSheets count={c} kind="plate" mode={plateMode} />
+                </Stack>
               </Tabs.Panel>
             )}
             <Tabs.Panel value="boy">
@@ -478,6 +521,10 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
           </Tabs>
         ) : null}
       </Stack>
+
+      {postingPlates && c ? (
+        <PostPlatesModal count={c} onClose={() => setPostingPlates(false)} />
+      ) : null}
 
       {printing && c && sheet ? (
         <PaperPrintCopy>
