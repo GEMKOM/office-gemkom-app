@@ -313,6 +313,9 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
   const rows = review.data;
   const kinds = KINDS.filter((k) => (rows?.[k.value].length ?? 0) > 0);
   const shownKind = kind && kinds.some((k) => k.value === kind) ? kind : kinds[0]?.value;
+  // A Sac föyü whose sheets were booked (Sacları İşle) is not sent back any more.
+  const platesBooked =
+    Boolean(c.plates_posted_at) && kinds.length > 0 && kinds.every((k) => k.value === 'plate');
   const editMode: CountMode = {
     counting: waiting && canApprove,
     // Föyler are the warehouse's, on the count's own page.
@@ -327,7 +330,7 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
     const ok = await confirm({
       title: 'Onayla',
       icon: 'fas fa-check',
-      message: `${part.label} onaylanacak ve kilitlenecek. Stok, sayımın tamamı işlendiğinde değişir. Devam edilsin mi?`,
+      message: `${part.label} onaylanacak ve kilitlenecek. Stok şimdi değişmez; sayım işlendiğinde değişir. Devam edilsin mi?`,
       confirmLabel: 'Evet, Onayla',
       cancelLabel: 'Vazgeç',
     });
@@ -446,7 +449,7 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
         </Group>
       }
       selection={
-        canApprove && part.status !== 'counting'
+        canApprove && part.status !== 'counting' && !platesBooked
           ? { selectedIds: [...selected.keys()], onChange: changeSelection }
           : undefined
       }
@@ -476,7 +479,7 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
                 : ''}
             </Text>
           </Stack>
-          {canApprove && part.status !== 'counting' && c.status === 'draft' ? (
+          {canApprove && part.status !== 'counting' && c.status === 'draft' && !platesBooked ? (
             <Group gap="xs">
               <Button
                 variant="default"
@@ -523,6 +526,11 @@ function PartDetail({ countId, partKey }: { countId: number; partKey: string }) 
             </Group>
           ) : null}
         </Group>
+        {platesBooked ? (
+          <Text size="sm" c="green" mt="xs">
+            Bu föyün sacları stoğa işlendi; geri gönderilemez.
+          </Text>
+        ) : null}
       </Paper>
 
       {!canApprove ? (

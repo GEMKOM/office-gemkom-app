@@ -57,7 +57,12 @@ const PART = () => ({
   decided_at: partStatus === 'approved' ? '2026-12-08T10:00:00Z' : null,
 });
 
+// Sacları İşle: when the count's plates were booked ahead of the rest.
+let platesPostedAt: string | null = null;
+let reviewPieces: Record<string, unknown>[] | null = null;
+
 const COUNT = () => ({
+  plates_posted_at: platesPostedAt,
   id: 5,
   number: 'SAY-2026-0005',
   warehouse: 1,
@@ -191,6 +196,8 @@ beforeEach(() => {
   before = [];
   after = [];
   reviewCards = null;
+  platesPostedAt = null;
+  reviewPieces = null;
   fetchMock.mockReset();
   fetchMock.mockImplementation((url, init) => {
     const method = init?.method ?? 'GET';
@@ -219,6 +226,7 @@ beforeEach(() => {
     if (method === 'GET' && path === base) return json(COUNT());
     if (method === 'GET' && path === `${base}part-review/`) {
       if (!canApprove) return json({ detail: 'no' }, 403);
+      if (reviewPieces) return json({ cards: [], plate: reviewPieces, boy: [] });
       return json(reviewCards ? { ...REVIEW, cards: reviewCards } : REVIEW);
     }
     if (method === 'GET' && path === `${base}lines/`) return json({ count: 2, results: LINES });
@@ -590,4 +598,46 @@ it('searches inside a part; a ticked row the search hides is still counted and s
 
   fireEvent.change(box, { target: { value: 'conta' } });
   expect(await screen.findByText('Aramaya uyan satır yok')).toBeInTheDocument();
+});
+
+it('does not offer to send back a Sac föyü whose sheets were booked', async () => {
+  partStatus = 'approved';
+  reviewPieces = [
+    {
+      key: 'p41',
+      kind: 'plate',
+      line_id: 41,
+      line_ids: [41],
+      here_line_ids: [41],
+      here: 1,
+      code: 'S26-00101',
+      piece: null,
+      item: 9,
+      item_code: '0100 0000 0010 000 000',
+      item_name: '10 mm SAC',
+      width_mm: '1500.0',
+      length_mm: '3000.0',
+      shape: 'rectangle',
+      location_code: null,
+      sheet_number: 1,
+      counted: 1,
+      system: 0,
+      changes: [],
+      status: 'new',
+      recount: false,
+      counted_by: 'Ayşe',
+      held: 0,
+    },
+  ];
+  const { unmount } = renderPage('/warehouse/count-approvals?sayim=5&bolum=loc%3A4');
+  expect(await screen.findByRole('button', { name: 'Tümünü Geri Gönder' })).toBeInTheDocument();
+  await screen.findByText('S26-00101');
+  unmount();
+
+  platesPostedAt = '2026-12-08T12:00:00Z';
+  renderPage('/warehouse/count-approvals?sayim=5&bolum=loc%3A4');
+  expect(await screen.findByText(/sacları stoğa işlendi; geri gönderilemez/)).toBeInTheDocument();
+  for (const name of ['Tümünü Geri Gönder', 'Seçilenleri Geri Gönder', 'Eklemek için Geri Aç']) {
+    expect(screen.queryByRole('button', { name })).toBeNull();
+  }
 });
