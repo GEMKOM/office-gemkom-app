@@ -94,6 +94,13 @@ const COLUMNS: DataTableColumn<CheckedListRow>[] = [
     render: (row) => amount(row.quantity),
   },
   {
+    key: 'unit_weight_kg',
+    header: 'Birim kg',
+    align: 'right',
+    accessor: (row) => number(row.unit_weight_kg),
+    render: (row) => amount(row.unit_weight_kg),
+  },
+  {
     key: 'total_weight_kg',
     header: 'Toplam kg',
     align: 'right',
@@ -215,6 +222,7 @@ export function ListUploadModal({ onClose }: { onClose: () => void }) {
   const count = (n: number) => formatNumber(n, 0);
   const lists = (read?.sheets ?? []).filter((sheet) => sheet.rows !== null);
   const left = (read?.sheets ?? []).filter((sheet) => sheet.rows === null);
+  const unread = lists.flatMap((sheet) => sheet.unread);
   const blocked =
     !checked ||
     checked.rows_total === 0 ||
@@ -230,6 +238,7 @@ export function ListUploadModal({ onClose }: { onClose: () => void }) {
       withCloseButton={false}
       classNames={modalClassNames}
       closeOnClickOutside={!save.isPending}
+      closeOnEscape={!save.isPending}
     >
       <ModalHeader
         title="Liste Yükle"
@@ -275,13 +284,25 @@ export function ListUploadModal({ onClose }: { onClose: () => void }) {
                   : ''}
                 .
               </Text>
+              {unread.length ? (
+                <Alert
+                  color="yellow"
+                  variant="light"
+                  title="Okunmayan sütun var"
+                  icon={<FaIcon icon="fas fa-exclamation-triangle" />}
+                >
+                  {unread.join(', ')}. Bu sütunlarda yazılanlar kaydedilmez. Okunan başlıklar:
+                  Müşteri, Ekipman, İş no, Açıklama, Paket, Adet, Birim kg, Toplam kg, Yer, Not,
+                  Kaynak dosya, Kaynak satırı.
+                </Alert>
+              ) : null}
               {checked ? (
                 <>
                   <Text size="sm">
                     {count(checked.rows_total)} satır, {amount(checked.pieces)} adet,{' '}
                     {amount(checked.total_weight_kg)} kg.
                     {checked.without_weight
-                      ? ` ${count(checked.without_weight)} satırda kg yazılmamış; bunlar toplama girmez, 0 sayılmaz.`
+                      ? ` ${count(checked.without_weight)} satırın toplam kg hücresi boş (yazılmamış ya da başka satırla birlikte tartılmış); 0 sayılmaz.`
                       : ''}
                     {checked.unknown_jobs
                       ? ` ${count(checked.unknown_jobs)} satırın iş no'su uygulamada yok; yazıldığı gibi saklanır.`

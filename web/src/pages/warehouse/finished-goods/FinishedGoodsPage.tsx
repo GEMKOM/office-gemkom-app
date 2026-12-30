@@ -147,7 +147,13 @@ const COLUMNS: DataTableColumn<FinishedGood>[] = [
     exportValue: (row) => cell(row.total_weight_kg),
     render: (row) => amount(row.total_weight_kg),
   },
-  { key: 'place', header: 'Yer', maxWidth: 200, accessor: (row) => row.place || '–' },
+  {
+    key: 'place',
+    header: 'Yer',
+    maxWidth: 200,
+    exportValue: (row) => row.place,
+    render: (row) => row.place || '–',
+  },
   { key: 'note', header: 'Not', sortable: false, maxWidth: 280 },
   { key: 'source', header: 'Kaynak', sortable: false, maxWidth: 180 },
   {
@@ -204,7 +210,7 @@ const LOAD_COLUMNS: DataTableColumn<GoodsLoad>[] = [
 function totalsText(totals: GoodsTotals) {
   return (
     `${count(totals.rows)} satır · ${amount(totals.pieces)} adet · ${amount(totals.total_weight_kg)} kg` +
-    (totals.without_weight ? ` (${count(totals.without_weight)} satırda kg yazılmamış)` : '')
+    (totals.without_weight ? ` (${count(totals.without_weight)} satırın kg'si boş)` : '')
   );
 }
 
@@ -337,7 +343,7 @@ function EditModal({ good, onClose }: { good: FinishedGood; onClose: () => void 
         />
         <TextInput
           label="İş no"
-          description="Uygulamada olmayan eski bir iş no da yazılabilir; yazıldığı gibi saklanır."
+          description="Uygulamada olmayan eski bir iş no da yazılabilir. Büyük harfle ve nokta yerine tireyle saklanır."
           maxLength={50}
           value={jobNo}
           onChange={(event) => setJobNo(event.currentTarget.value)}
@@ -385,7 +391,7 @@ function ShipModal({
       opened
       onClose={onClose}
       title="Sevk Edildi"
-      subtitle={`${count(goods.length)} satır · ${formatNumber(totals.pieces, { maximumFractionDigits: 3 })} adet · ${formatNumber(totals.kg, { maximumFractionDigits: 3 })} kg${totals.unweighed ? ` (${count(totals.unweighed)} satırda kg yok)` : ''}`}
+      subtitle={`${count(goods.length)} satır · ${formatNumber(totals.pieces, { maximumFractionDigits: 3 })} adet · ${formatNumber(totals.kg, { maximumFractionDigits: 3 })} kg${totals.unweighed ? ` (${count(totals.unweighed)} satırın kg'si boş)` : ''}`}
       icon="fas fa-truck"
       size="md"
       onSubmit={(event) => {
@@ -403,6 +409,11 @@ function ShipModal({
           yalnızca bir işarettir: sevk belgesi oluşmaz, stok ya da iş emri değişmez. İşaret sonradan
           kaldırılabilir.
         </Text>
+        {totals.unweighed ? (
+          <Text size="sm" c="orange.8">
+            {`${count(totals.unweighed)} satırın kg'si boş. Birlikte tartılan satırlarda ağırlık grubun ilk satırındadır (Not sütununa bakın); grubu bütün olarak seçin.`}
+          </Text>
+        ) : null}
         <DateInput
           label="Sevk tarihi"
           valueFormat="DD.MM.YYYY"
@@ -563,7 +574,7 @@ export function FinishedGoodsPage() {
           },
           {
             id: 'without_weight',
-            label: 'Kg Yazılmamış Satır',
+            label: 'Kg Boş Satır',
             value: figure(yard && count(yard.without_weight)),
           },
         ]}

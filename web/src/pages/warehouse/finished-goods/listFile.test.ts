@@ -151,9 +151,9 @@ describe('readListFile', () => {
       [2, 'Kiriş', '4'],
     ]);
     expect(sheets).toEqual([
-      { name: 'Özet', rows: null, problem: '' },
-      { name: '1 Mamul listesi', rows: 1, problem: '' },
-      { name: '2 Açık soru', rows: null, problem: '' },
+      { name: 'Özet', rows: null, unread: [] },
+      { name: '1 Mamul listesi', rows: 1, unread: [] },
+      { name: '2 Açık soru', rows: null, unread: [] },
     ]);
   });
 
@@ -178,6 +178,53 @@ describe('readListFile', () => {
     await expect(readListFile(fileOf({ Liste: list, 'Liste (2)': list }))).rejects.toThrow(
       'Dosyada birden çok liste sayfası var (Liste, Liste (2)). Tek bir liste sayfası bırakıp yeniden seçin.',
     );
+  });
+
+  it('refuses the file when a second list on it cannot be read, instead of saving half of it', async () => {
+    await expect(
+      readListFile(
+        fileOf({
+          L1: [HEAD, [1, 'Deneme', '', '000-01', 'Kiriş', 1, 4]],
+          L2: [
+            [...HEAD, 'Not'],
+            [1, 'Deneme', '', '000-02', 'Kapak', 1, 2],
+          ],
+        }),
+      ),
+    ).rejects.toThrow('"L2" sayfası okunamadı: iki "Not" sütunu var.');
+  });
+
+  it('names the columns it does not read, but not the empty ones or the ones made for the reader', async () => {
+    const { rows, sheets } = await readListFile(
+      fileOf({
+        Liste: [
+          ['Sıra', 'İş no', 'Açıklama', 'Adet', 'Toplam ağırlık (kg)', 'Konum', 'Boş', ''],
+          [1, '000-01', 'Kiriş', 1, 500, 'Saha 1', '', 'x'],
+        ],
+      }),
+    );
+    expect(rows[0]).toMatchObject({ total_weight_kg: '', place: '' });
+    expect(sheets[0]!.unread).toEqual(['Toplam ağırlık (kg)', 'Konum', 'başlıksız 8. sütun']);
+  });
+
+  it('marks a place Excel turned into a date, so the backend refuses it', async () => {
+    const sheet = utils.aoa_to_sheet([
+      ['İş no', 'Açıklama', 'Adet', 'Yer'],
+      ['000-01', 'Kiriş', 1, 46023],
+    ]);
+    sheet.D2!.z = 'd-mmm';
+    const { rows } = await readListFile(fileOf({ Liste: sheet }));
+    expect(rows[0]!.place).toMatch(/\(tarih\)$/);
+  });
+
+  it('says that a list sheet is hidden', async () => {
+    const list = utils.aoa_to_sheet([HEAD, [1, 'Deneme', '', '000-01', 'Kiriş', 1, 4]]);
+    const book = utils.book_new();
+    utils.book_append_sheet(book, list, 'Liste');
+    utils.book_append_sheet(book, list, 'Eski');
+    book.Workbook = { Sheets: [{ Hidden: 0 }, { Hidden: 1 }] };
+    const file = new File([write(book, { type: 'array', bookType: 'xlsx' })], 'liste.xlsx');
+    await expect(readListFile(file)).rejects.toThrow('(Liste, Eski (gizli))');
   });
 
   it('says so when the file is not a list or has nothing on it', async () => {

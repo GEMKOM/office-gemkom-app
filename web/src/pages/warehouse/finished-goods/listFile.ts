@@ -70,6 +70,8 @@ const WRITTEN: Column[] = [
   'place',
   'note',
 ];
+/** Headings the list may have for the reader's use; the app works both out itself. */
+const NOT_NEEDED = new Set(['sira', 'sira no', 'is uygulamada var mi']);
 const HEADING_ROWS = 30;
 
 /** What became of one sheet of the file. */
@@ -77,8 +79,8 @@ export interface ListSheet {
   name: string;
   /** Rows sent to be checked; null when the sheet was not read. */
   rows: number | null;
-  /** Why a list sheet was not read; '' for a sheet that is not a list. */
-  problem: string;
+  /** Columns with something in them under a heading the app does not know: not sent. */
+  unread: string[];
 }
 
 export interface ListFile {
@@ -86,7 +88,7 @@ export interface ListFile {
   sheets: ListSheet[];
 }
 
-type Read = { rows: ListRow[] } | { problem: string } | null;
+type Read = { rows: ListRow[]; unread: string[] } | { problem: string } | null;
 
 /**
  * The rows of one sheet; a problem when its headings cannot be told apart;
@@ -110,6 +112,7 @@ export function readListSheet(cells: unknown[][]): Read {
       if (!WRITTEN.some((key) => text(key) !== '')) continue;
       // A job no Excel turned into a date ("001-73" shows as "Oca.73") is
       // marked, so the backend refuses it instead of saving what the cell shows.
+      // So is any other text cell: "1-2" as a place would be kept as "2-Jan".
       const typed = (key: Column) => {
         const value = cell(key);
         return value instanceof Shown ? `${value.text} (${value.what})` : text(key);
@@ -120,19 +123,27 @@ export function readListSheet(cells: unknown[][]): Read {
       rows.push({
         row: r + 1,
         source: [from, fromRow ? `satır ${fromRow}` : ''].filter(Boolean).join(' '),
-        customer: text('customer'),
-        section: text('section'),
+        customer: typed('customer'),
+        section: typed('section'),
         job_no: typed('job'),
         description: typed('description'),
         packages: amount('packages'),
         quantity: amount('quantity'),
         unit_weight_kg: amount('unit'),
         total_weight_kg: amount('total'),
-        place: text('place'),
-        note: text('note'),
+        place: typed('place'),
+        note: typed('note'),
       });
     }
-    return { rows };
+    const known = new Set(COLUMNS.flatMap((key) => found[key]));
+    const width = Math.max(0, ...cells.map((line) => line?.length ?? 0));
+    const unread: string[] = [];
+    for (let i = 0; i < width; i += 1) {
+      if (known.has(i) || NOT_NEEDED.has(headings[i] ?? '')) continue;
+      if (!cells.slice(top + 1).some((line) => plain(line?.[i]).trim() !== '')) continue;
+      unread.push(plain(cells[top]?.[i]).trim() || `başlıksız ${i + 1}. sütun`);
+    }
+    return { rows, unread };
   }
   return null;
 }
@@ -159,8 +170,10 @@ export async function readListFile(file: File): Promise<ListFile> {
   const isDate = (format: string) => XLSX.SSF.is_date(format);
   const rows: ListRow[] = [];
   const sheets: ListSheet[] = [];
-  for (const name of workbook.SheetNames) {
-    const sheet = workbook.Sheets[name];
+  for (const [index, tab] of workbook.SheetNames.entries()) {
+    const sheet = workbook.Sheets[tab];
+    // A hidden sheet is read like any other; the user has to know it is there.
+    const name = workbook.Workbook?.Sheets?.[index]?.Hidden ? `${tab} (gizli)` : tab;
     if (!sheet?.['!ref']) continue;
     const range = XLSX.utils.decode_range(sheet['!ref']);
     const cells: unknown[][] = [];
@@ -175,22 +188,18 @@ export async function readListFile(file: File): Promise<ListFile> {
     }
     const read = readListSheet(cells);
     if (!read) {
-      sheets.push({ name, rows: null, problem: '' });
+      sheets.push({ name, rows: null, unread: [] });
     } else if ('problem' in read) {
-      sheets.push({ name, rows: null, problem: read.problem });
+      // Never passed over while another sheet is saved: it is a list too.
+      throw new Error(`"${name}" sayfası okunamadı: ${read.problem}.`);
     } else {
-      sheets.push({ name, rows: read.rows.length, problem: '' });
+      sheets.push({ name, rows: read.rows.length, unread: read.unread });
       rows.push(...read.rows);
     }
   }
   const lists = sheets.filter((sheet) => sheet.rows !== null);
   if (lists.length === 0) {
-    const broken = sheets.find((sheet) => sheet.problem);
-    throw new Error(
-      broken
-        ? `"${broken.name}" sayfası okunamadı: ${broken.problem}.`
-        : 'Dosyada "İş no", "Açıklama" ve "Adet" sütunları olan bir sayfa bulunamadı.',
-    );
+    throw new Error('Dosyada "İş no", "Açıklama" ve "Adet" sütunları olan bir sayfa bulunamadı.');
   }
   // Two list sheets would be added together; a list and its copy on a second
   // sheet would then be in twice. One list per file, said plainly.

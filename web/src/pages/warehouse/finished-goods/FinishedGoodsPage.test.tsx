@@ -211,7 +211,7 @@ it('asks the backend for the chosen filters and page, and shows what they add up
     page_size: '50',
   });
   expect(
-    screen.getByText('Bu filtreyle: 3 satır · 6 adet · 2.400 kg (1 satırda kg yazılmamış)'),
+    screen.getByText("Bu filtreyle: 3 satır · 6 adet · 2.400 kg (1 satırın kg'si boş)"),
   ).toBeInTheDocument();
 });
 
@@ -219,7 +219,7 @@ it('checks the list first and saves it whole', async () => {
   renderWithProviders(<FinishedGoodsPage />);
   await openUpload();
   expect(await screen.findByText(/2 satır, 2 adet, 200 kg\./)).toBeInTheDocument();
-  expect(screen.getByText(/1 satırda kg yazılmamış; bunlar toplama girmez/)).toBeInTheDocument();
+  expect(screen.getByText(/1 satırın toplam kg hücresi boş/)).toBeInTheDocument();
   expect(screen.getByText(/1 satırın iş no'su uygulamada yok/)).toBeInTheDocument();
   // The summary sheet is named as left out, and none of its rows is sent.
   expect(
@@ -306,7 +306,7 @@ it('marks the ticked rows as shipped on the chosen day', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Sevk Edildi (2)' }));
   const dialog = await screen.findByRole('dialog');
   expect(
-    within(dialog).getByText('2 satır · 4 adet · 1.200 kg (1 satırda kg yok)'),
+    within(dialog).getByText("2 satır · 4 adet · 1.200 kg (1 satırın kg'si boş)"),
   ).toBeInTheDocument();
   expect(
     within(dialog).getByText(/sevk belgesi oluşmaz, stok ya da iş emri değişmez/),
