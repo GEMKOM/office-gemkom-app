@@ -50,6 +50,57 @@ describe('MenuCards', () => {
     expect(screen.getByText('Bilgi')).toBeInTheDocument();
   });
 
+  it('lists a feature\'s own pages under it, and keeps it as a heading when only they are granted', () => {
+    const nested: MenuCard[] = [
+      {
+        title: 'Stoklar',
+        icon: 'fas fa-boxes',
+        features: [
+          {
+            label: 'Kartlar',
+            link: '/stock/cards',
+            children: [
+              { label: 'Serbest', link: '/stock/free' },
+              { label: 'İşte', link: '/stock/job' },
+            ],
+          },
+          { label: 'Ekipman', link: '/stock/equipment' },
+        ],
+      },
+    ];
+    const allow = (...routes: string[]) =>
+      vi.mocked(hasRouteAccess).mockImplementation((route: string) => routes.includes(route));
+    const rows = () => screen.getAllByRole('link').map((a) => a.textContent?.trim());
+
+    allow('/stock/cards', '/stock/free', '/stock/job', '/stock/equipment');
+    const all = renderWithProviders(<MenuCards cards={nested} />);
+    expect(rows()).toEqual(['Kartlar', 'Serbest', 'İşte', 'Ekipman']);
+    // The pages sit inside their parent's row, not beside it.
+    const parent = screen.getByRole('link', { name: 'Kartlar' }).closest('li')!;
+    expect(parent).toContainElement(screen.getByRole('link', { name: 'Serbest' }));
+    expect(parent).not.toContainElement(screen.getByRole('link', { name: 'Ekipman' }));
+    all.unmount();
+
+    // Only a page under it: the parent stays as plain text above it.
+    allow('/stock/job');
+    const one = renderWithProviders(<MenuCards cards={nested} />);
+    expect(rows()).toEqual(['İşte']);
+    expect(screen.getByText('Kartlar').closest('a')).toBeNull();
+    one.unmount();
+
+    // Only the parent: a link with nothing under it.
+    allow('/stock/cards');
+    const alone = renderWithProviders(<MenuCards cards={nested} />);
+    expect(rows()).toEqual(['Kartlar']);
+    alone.unmount();
+
+    // Neither: the row goes, and here the card with it.
+    allow();
+    renderWithProviders(<MenuCards cards={nested} />);
+    expect(screen.queryByText('Kartlar')).not.toBeInTheDocument();
+    expect(screen.queryByText('Stoklar')).not.toBeInTheDocument();
+  });
+
   it('links cards with real hrefs', () => {
     renderWithProviders(<MenuCards cards={cards} />);
     expect(screen.getByRole('link', { name: 'Tedarikçiler' })).toHaveAttribute(

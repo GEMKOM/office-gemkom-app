@@ -60,6 +60,9 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
   '/accounting/stock-costs': ['view_job_costs', 'manage_stock_costs'],
   // Sayım Onayları: whoever approves counts (approve_stock_count), besides the warehouse.
   '/warehouse/count-approvals': ['approve_stock_count'],
+  // Stok Sayımı: the people who only key a count in (enter_stock_count), besides the
+  // warehouse. It opens nothing else in Depo, Sayım Onayları included.
+  '/warehouse/counts': ['enter_stock_count'],
   // Stok Kontrolü replaces blue-app's inventory-allocation page: its grant, or the warehouse.
   '/warehouse/stock-check': ['access_warehouse_inventory_allocation', 'access_warehouse'],
   // Fason: the workshop's outsourced work is followed by manufacturing, the
@@ -76,6 +79,9 @@ const ROUTE_EXTRA_CODENAMES: Record<string, string[]> = {
   // so the codenames are asked here rather than inheriting the route. The API
   // admits any signed-in user.
   '/general/maintenance-requests': ['access_general', 'access_warehouse'],
+  // İş Emri Parçaları: whoever loads its count lists (manage_job_parts),
+  // besides the warehouse (ROUTE_ACCESS_INHERITS below).
+  '/warehouse/job-parts': ['manage_job_parts'],
   // Their own views of the fason jobs: the warehouse's and procurement's.
   '/warehouse/fason': ['access_warehouse'],
   // Kesim Planı Çıkışı: the warehouse hands Lineer Kesim plans to the workshop.
@@ -131,11 +137,12 @@ const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
   // The Depo section's pages follow the warehouse grant ("Page: /warehouse/",
   // codename access_warehouse).
   '/warehouse/counts': ['/warehouse'],
-  '/warehouse/count-approvals': ['/warehouse', '/warehouse/counts'],
+  '/warehouse/count-approvals': ['/warehouse'],
   '/warehouse/production-slips': ['/warehouse'],
   '/warehouse/transfers': ['/warehouse'],
   '/warehouse/raw-materials': ['/warehouse'],
   '/warehouse/job-stock': ['/warehouse'],
+  '/warehouse/job-parts': ['/warehouse'],
   '/warehouse/goods-receipts': ['/warehouse'],
   // Ana Stok and Ekipman moved here from Planlama › Stok: their old grants
   // still open them (movedRoutes.ts), and the warehouse grant opens them too.

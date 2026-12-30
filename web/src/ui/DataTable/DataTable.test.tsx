@@ -1,8 +1,10 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { renderWithProviders } from '@/test/render';
+import { notify } from '../notify';
 import { DataTable } from './DataTable';
+import { exportToExcel } from './exportExcel';
 import { toOrdering } from './sorting';
-import type { DataTableColumn } from './types';
+import type { DataTableColumn, DataTableExport } from './types';
 
 interface Person {
   id: number;
@@ -15,6 +17,8 @@ const people: Person[] = [
   { id: 2, name: 'Mehmet', age: 28 },
   { id: 3, name: 'Zeynep', age: 41 },
 ];
+
+vi.mock('./exportExcel', () => ({ exportToExcel: vi.fn(() => Promise.resolve()) }));
 
 const renderSpy = vi.fn();
 
@@ -40,6 +44,68 @@ function bodyRows() {
 
 describe('DataTable', () => {
   beforeEach(() => renderSpy.mockClear());
+
+  it('a right-aligned header leads with its sort mark, so the text ends over the values', () => {
+    const aligned: DataTableColumn<Person>[] = [
+      { key: 'name', header: 'Ad', sortable: true },
+      { key: 'age', header: 'Yaş', sortable: true, align: 'right' },
+    ];
+    renderWithProviders(<DataTable data={people} columns={aligned} getRowId={getRowId} />);
+    const parts = (name: string) => {
+      const button = screen.getByRole('button', { name });
+      return [...button.childNodes].map((node) =>
+        node.nodeType === Node.TEXT_NODE ? node.textContent : 'mark',
+      );
+    };
+    expect(parts('Ad')).toEqual(['Ad', 'mark']);
+    expect(parts('Yaş')).toEqual(['mark', 'Yaş']);
+  });
+
+  it('Dışa Aktar writes the rows `exportable.rows` hands over, not only the page loaded', async () => {
+    const everyone = [...people, { id: 4, name: 'Deniz', age: 52 }];
+    const rows = vi.fn(() => Promise.resolve(everyone));
+    renderWithProviders(
+      <DataTable
+        data={people.slice(0, 2)}
+        columns={columns}
+        getRowId={getRowId}
+        pagination={{ page: 1, pageSize: 2, total: 4, onPageChange: () => {} }}
+        exportable={{ fileName: 'kisiler', rows }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Dışa Aktar' }));
+    await vi.waitFor(() => expect(exportToExcel).toHaveBeenCalledTimes(1));
+    expect(rows).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(exportToExcel).mock.calls[0]![0]).toEqual(everyone);
+  });
+
+  it('Dışa Aktar gives `exportable.columns` the rows of the file and writes no empty file', async () => {
+    vi.mocked(exportToExcel).mockClear();
+    const everyone = [...people, { id: 4, name: 'Deniz', age: 52 }];
+    const rows = vi.fn(() => Promise.resolve<Person[]>(everyone));
+    const pick = vi.fn<NonNullable<DataTableExport<Person>['columns']>>((shown) => shown);
+    renderWithProviders(
+      <DataTable
+        data={people.slice(0, 2)}
+        columns={columns}
+        getRowId={getRowId}
+        exportable={{ fileName: 'kisiler', rows, columns: pick }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Dışa Aktar' }));
+    await vi.waitFor(() => expect(exportToExcel).toHaveBeenCalledTimes(1));
+    expect(pick.mock.calls[0]![1]).toEqual(everyone);
+
+    // The list emptied between the page and the export: a warning, not a header-only file.
+    const warning = vi.spyOn(notify, 'warning').mockImplementation(() => '');
+    rows.mockResolvedValueOnce([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Dışa Aktar' }));
+    await vi.waitFor(() =>
+      expect(warning).toHaveBeenCalledWith('Dışa aktarılacak veri bulunamadı'),
+    );
+    expect(exportToExcel).toHaveBeenCalledTimes(1);
+    warning.mockRestore();
+  });
 
   it('renders a row per item', () => {
     renderWithProviders(<DataTable data={people} columns={columns} getRowId={getRowId} />);
@@ -150,7 +216,11 @@ describe('DataTable', () => {
   });
 
   it('slices client pages', () => {
-    const many = Array.from({ length: 25 }, (_, i) => ({ id: i + 1, name: `Kişi ${i + 1}`, age: i }));
+    const many = Array.from({ length: 25 }, (_, i) => ({
+      id: i + 1,
+      name: `Kişi ${i + 1}`,
+      age: i,
+    }));
     renderWithProviders(
       <DataTable data={many} columns={columns} getRowId={getRowId} pagination={{ pageSize: 10 }} />,
     );

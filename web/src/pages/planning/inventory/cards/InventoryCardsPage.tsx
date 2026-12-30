@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_STALE_TIME } from '@/api/queryClient';
 import {
   canManageStockCards,
+  getAllItems,
   ITEM_TYPE_CHOICES,
   itemCategoriesQueryOptions,
   itemErrorMessage,
@@ -24,11 +25,13 @@ import {
   PageHeader,
   toOrdering,
   useUrlFilters,
+  type DataTableExport,
   type FilterConfig,
   type RowAction,
 } from '@/ui';
-import { itemColumns } from './columns';
+import { exportColumns, hasFasonPieces, itemColumnsWith, pieceStock } from './columns';
 import { ItemFormModal } from './ItemFormModal';
+import { ItemPiecesModal, PIECES_ACTION } from './ItemPiecesModal';
 import { ItemRequestsModal } from './ItemRequestsModal';
 import { ItemStockModal } from './ItemStockModal';
 
@@ -46,6 +49,8 @@ const URL_DEFAULTS = {
   category: '',
   warehouse: '',
   job_no: '',
+  // "Stokta olanlar": only the cards that hold something, over the whole list.
+  in_stock: false,
   page: '1',
   page_size: '20',
   ordering: 'code',
@@ -53,9 +58,10 @@ const URL_DEFAULTS = {
 
 const PAGE_SIZE = 20;
 
-type FilterKeys =
+type TextFilterKeys =
   'code' | 'code_lookup' | 'name' | 'item_type' | 'is_active' | 'category' | 'warehouse' | 'job_no';
-type FilterState = Record<FilterKeys, string>;
+type FilterKeys = TextFilterKeys | 'in_stock';
+type FilterState = Record<TextFilterKeys, string> & { in_stock: boolean };
 
 const baseFilterConfig: FilterConfig<FilterKeys>[] = [
   { type: 'text', key: 'code', label: 'Ürün Kodu', placeholder: 'Ürün kodu ara...', span: 2 },
@@ -106,6 +112,9 @@ const baseFilterConfig: FilterConfig<FilterKeys>[] = [
     ],
   },
   { type: 'text', key: 'job_no', label: 'İş No', placeholder: 'Örn. 293-17' },
+  // Most cards hold nothing: one press leaves the ones that do (any warehouse,
+  // a negative balance too; sac / boy cards by their pieces).
+  { type: 'checkbox', key: 'in_stock', label: 'Stokta olanlar' },
 ];
 
 const EMPTY_FILTERS: FilterState = {
@@ -117,6 +126,7 @@ const EMPTY_FILTERS: FilterState = {
   category: '',
   warehouse: '',
   job_no: '',
+  in_stock: false,
 };
 const EMPTY_ROWS: Item[] = [];
 
@@ -136,12 +146,27 @@ function filterParams(values: FilterState): ItemsParams {
   if (values.category) params.category = values.category;
   if (values.warehouse) params.warehouse = values.warehouse;
   if (values.job_no.trim()) params.job_no = values.job_no.trim();
+  if (values.in_stock) params.in_stock = 'true';
   return params;
+}
+
+/** Today as the user's clock has it (not UTC's, which is yesterday until 03:00 here). */
+function localDay(): string {
+  const now = new Date();
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 }
 
 function positiveInt(value: string, fallback: number): number {
   const n = Number.parseInt(value, 10);
   return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+function piecesAction(row: Item, open: (row: Item) => void): RowAction<Item>[] {
+  const stock = pieceStock(row);
+  if (!stock) return [];
+  const { label, icon } = PIECES_ACTION[stock.kind];
+  return [{ key: 'pieces', label, icon, color: 'teal', onClick: () => open(row) }];
 }
 
 /** Port of planning/inventory/cards (cards.js). */
@@ -159,6 +184,7 @@ export function InventoryCardsPage() {
       category: values.category,
       warehouse: values.warehouse,
       job_no: values.job_no,
+      in_stock: values.in_stock,
     }),
     [
       values.code,
@@ -169,6 +195,7 @@ export function InventoryCardsPage() {
       values.category,
       values.warehouse,
       values.job_no,
+      values.in_stock,
     ],
   );
   const canManage = canManageStockCards();
@@ -205,6 +232,19 @@ export function InventoryCardsPage() {
   const rows = list.data?.results ?? EMPTY_ROWS;
   const total = list.data?.count ?? 0;
 
+  // Dışa Aktar: every card that matches the filters, in the list's order (not
+  // only this page), with the columns on screen.
+  const exportParams = useMemo(() => ({ ...filterParams(filters), ordering }), [filters, ordering]);
+  const exportable = useMemo<DataTableExport<Item>>(
+    () => ({
+      fileName: `stok-kartlari-${localDay()}`,
+      sheetName: 'Stok Kartları',
+      columns: exportColumns,
+      rows: () => getAllItems(exportParams),
+    }),
+    [exportParams],
+  );
+
   useEffect(() => {
     if (!list.isError) return;
     console.error('Error loading items:', list.error);
@@ -217,6 +257,20 @@ export function InventoryCardsPage() {
   const [editing, setEditing] = useState<Item | null>(null);
   const [creating, setCreating] = useState(false);
   const [stockOf, setStockOf] = useState<Item | null>(null);
+  const [piecesOf, setPiecesOf] = useState<Item | null>(null);
+  // Fasonda shows only while a card on the page has pieces at a supplier. A
+  // column a laptop hides by default stays when the list is filtered on it:
+  // Durum once inactive cards are listed too, Mamul under Depo = Mamul.
+  const keepDurum = filters.is_active !== 'true';
+  const keepMamul = filters.warehouse === 'MAMUL';
+  const columns = useMemo(
+    () =>
+      itemColumnsWith({
+        fason: hasFasonPieces(rows),
+        keep: [...(keepDurum ? ['is_active'] : []), ...(keepMamul ? ['finished_quantity'] : [])],
+      }),
+    [rows, keepDurum, keepMamul],
+  );
   const [requests, setRequests] = useState<{ item: Item; kind: ItemRequestsKind } | null>(null);
   const closeRequests = useCallback(() => setRequests(null), []);
 
@@ -244,8 +298,11 @@ export function InventoryCardsPage() {
     }
   };
 
-  const rowActions = (row: Item): RowAction<Item>[] => [
-    ...(canManage
+  // The table shows two icons and puts the rest in the row's menu. A plate /
+  // bar card opens with its sizes button (the list shows only the total: kg,
+  // metres) and Stok Hareketleri; Düzenle is in the menu on those rows.
+  const rowActions = (row: Item): RowAction<Item>[] => {
+    const edit: RowAction<Item>[] = canManage
       ? [
           {
             key: 'edit',
@@ -253,42 +310,46 @@ export function InventoryCardsPage() {
             icon: 'fas fa-edit',
             color: 'primary',
             onClick: () => setEditing(row),
-          } satisfies RowAction<Item>,
+          },
         ]
-      : []),
-    {
+      : [];
+    const stock: RowAction<Item> = {
       key: 'stock',
       label: 'Stok Hareketleri',
       icon: 'fas fa-exchange-alt',
       color: 'secondary',
       onClick: () => setStockOf(row),
-    },
-    {
-      key: 'purchase-requests',
-      label: 'Satın Alma Talepleri',
-      icon: 'fas fa-shopping-cart',
-      color: 'info',
-      onClick: () => setRequests({ item: row, kind: 'purchase' }),
-    },
-    {
-      key: 'planning-requests',
-      label: 'Planlama Talepleri',
-      icon: 'fas fa-calendar-alt',
-      color: 'success',
-      onClick: () => setRequests({ item: row, kind: 'planning' }),
-    },
-    ...(canManage
-      ? [
-          {
-            key: 'delete',
-            label: 'Sil',
-            icon: 'fas fa-trash',
-            color: 'danger',
-            onClick: (r: Item) => void deleteItem(r),
-          } satisfies RowAction<Item>,
-        ]
-      : []),
-  ];
+    };
+    const pieces = piecesAction(row, setPiecesOf);
+    return [
+      ...(pieces.length > 0 ? [...pieces, stock, ...edit] : [...edit, stock]),
+      {
+        key: 'purchase-requests',
+        label: 'Satın Alma Talepleri',
+        icon: 'fas fa-shopping-cart',
+        color: 'info',
+        onClick: () => setRequests({ item: row, kind: 'purchase' }),
+      },
+      {
+        key: 'planning-requests',
+        label: 'Planlama Talepleri',
+        icon: 'fas fa-calendar-alt',
+        color: 'success',
+        onClick: () => setRequests({ item: row, kind: 'planning' }),
+      },
+      ...(canManage
+        ? [
+            {
+              key: 'delete',
+              label: 'Sil',
+              icon: 'fas fa-trash',
+              color: 'danger',
+              onClick: (r: Item) => void deleteItem(r),
+            } satisfies RowAction<Item>,
+          ]
+        : []),
+    ];
+  };
 
   const refresh = () => {
     // Legacy Yenile reloads page 1 with the current filters and sort.
@@ -304,7 +365,7 @@ export function InventoryCardsPage() {
     <>
       <PageHeader
         title="Stok Kartları"
-        subtitle="Stok kartları listesi ve yönetimi"
+        subtitle="Bütün stok kartları; sac ve boy kartlarında parçaların toplamı (kg, metre)"
         icon="boxes"
         backTo="/warehouse"
         actions={
@@ -337,7 +398,7 @@ export function InventoryCardsPage() {
           />
         }
         data={rows}
-        columns={itemColumns}
+        columns={columns}
         getRowId={(row) => String(row.id)}
         loading={list.isFetching}
         sort={{
@@ -356,6 +417,7 @@ export function InventoryCardsPage() {
         }}
         rowActions={rowActions}
         onRefresh={refresh}
+        exportable={exportable}
       />
 
       {editing ? (
@@ -366,6 +428,15 @@ export function InventoryCardsPage() {
 
       {stockOf ? (
         <ItemStockModal key={stockOf.id} item={stockOf} onClose={() => setStockOf(null)} />
+      ) : null}
+
+      {piecesOf && pieceStock(piecesOf) ? (
+        <ItemPiecesModal
+          key={piecesOf.id}
+          item={piecesOf}
+          kind={pieceStock(piecesOf)!.kind}
+          onClose={() => setPiecesOf(null)}
+        />
       ) : null}
 
       {requests ? (

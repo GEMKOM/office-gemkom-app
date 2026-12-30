@@ -101,7 +101,7 @@ test('admin: the menu puts the cutting pages under Planlama', async ({ page, con
   consoleErrors.expectNone();
 });
 
-test('Planlama › Stok moved to Depo: the old Stok Kartları URL opens Tüm Stok Kartları', async ({
+test('Planlama › Stok moved to Depo: the old Stok Kartları URL opens Stok Kartları under Depo', async ({
   page,
   consoleErrors,
 }) => {
@@ -112,7 +112,7 @@ test('Planlama › Stok moved to Depo: the old Stok Kartları URL opens Tüm Sto
   await expect(page).toHaveURL(/\/warehouse\/stock\/$/);
   const main = page.getByRole('main');
   await expect(main.getByRole('navigation', { name: 'Konum' })).toHaveText(
-    'Depo/Stoklar/Tüm Stok Kartları',
+    'Depo/Stoklar/Stok Kartları',
   );
 
   // The old Sac ve Boy Stoğu URL picks the page by kind.

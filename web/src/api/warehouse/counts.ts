@@ -220,8 +220,15 @@ export interface StockCount {
   review: Record<ReviewKind, ReviewKindSummary> | null;
   /** Whether the system side (system, difference, over-limit) is visible to this user now. */
   shows_system: boolean;
+  /**
+   * Sayım geçmişi is readable: an approver while the count is open, everyone
+   * once it is closed (it holds the amounts a send-back emptied for a fresh count).
+   */
+  shows_history?: boolean;
   /** Whether this user may send lines back for a recount and post (approve_stock_count). */
   can_approve: boolean;
+  /** The backend can open a part again without emptying it (reject-part `keep_amounts`). */
+  reopens_parts?: boolean;
 }
 
 export interface StockCountLine {
@@ -474,6 +481,51 @@ export interface ReviewParams {
   page_size?: number;
 }
 
+/** What happened to a line's amount (Sayım geçmişi). */
+export type CountEntryAction = 'entered' | 'changed' | 'cleared' | 'sent_back' | 'removed';
+
+/**
+ * One step of a count line's amount: who did what and when. Kept for good,
+ * also after the line was corrected, emptied or removed. Only what was
+ * counted is in it, never the system's stock.
+ */
+export interface CountEntry {
+  id: number;
+  at: string;
+  user_name: string | null;
+  action: CountEntryAction | string;
+  action_label: string;
+  kind: 'card' | 'piece';
+  line_id: number;
+  item: number;
+  item_code: string;
+  item_name: string;
+  item_unit: string;
+  location: number | null;
+  /** The shelf as it was called then ('' = no shelf). */
+  location_code: string;
+  sheet: number | null;
+  sheet_number: number | null;
+  job_no: string;
+  /** Plate lines: the plate's code. */
+  code: string;
+  width_mm: string | null;
+  length_mm: string | null;
+  old_quantity: string | null;
+  new_quantity: string | null;
+  /** Whose amount was replaced, emptied or removed. */
+  old_user_name: string | null;
+  note: string;
+}
+
+export interface CountHistoryParams {
+  /** Everything but a first entry: corrections, emptied, sent back, removed. */
+  corrections?: 'true';
+  search?: string;
+  page?: number;
+  page_size?: number;
+}
+
 export interface PrefillInput {
   /** Omitted: the count's own locations; []: the whole warehouse. */
   location_ids?: number[];
@@ -502,6 +554,8 @@ export const countKeys = {
   pieceLines: (id: number, params: StockCountLinesParams) =>
     ['stockCounts', 'piece-lines', id, params] as const,
   review: (id: number, params: ReviewParams) => ['stockCounts', 'review', id, params] as const,
+  history: (id: number, params: CountHistoryParams) =>
+    ['stockCounts', 'history', id, params] as const,
   parts: (status: string) => ['stockCounts', 'parts', status] as const,
   partReview: (id: number, key: string) => ['stockCounts', 'part-review', id, key] as const,
 };
@@ -563,6 +617,17 @@ export function stockCountReviewQueryOptions(id: number, params: ReviewParams) {
     queryFn: ({ signal }) =>
       apiFetch<unknown>(`${detail(id)}review/`, { params: reviewParams(params), signal }).then(
         (data) => toPaginated<ReviewRow>(data),
+      ),
+  });
+}
+
+/** Sayım geçmişi: every step of the count's lines, newest first. */
+export function stockCountHistoryQueryOptions(id: number, params: CountHistoryParams) {
+  return queryOptions({
+    queryKey: countKeys.history(id, params),
+    queryFn: ({ signal }) =>
+      apiFetch<unknown>(`${detail(id)}history/`, { params: { ...params }, signal }).then((data) =>
+        toPaginated<CountEntry>(data),
       ),
   });
 }
@@ -629,6 +694,34 @@ export async function fetchAllCountLines(id: number, signal?: AbortSignal, jobNo
     fetchAll<PieceCountLine>(`${detail(id)}piece-lines/`, signal, params),
   ]);
   return { cards, pieces };
+}
+
+/**
+ * The line a card already has on one shelf (`location`) or in one job box
+ * (`jobNo`), read from the server now: the list on screen is one page of it and
+ * may be minutes old. Saving an amount for the same card and place writes that
+ * line, so whoever adds a found card has to know it is there.
+ */
+export async function fetchCountCardLine(
+  id: number,
+  where: { item: number; code: string; location?: number; jobNo?: string },
+  signal?: AbortSignal,
+): Promise<StockCountLine | null> {
+  const rows = await fetchAll<StockCountLine>(`${detail(id)}lines/`, signal, {
+    search: where.code,
+    ...(where.location !== undefined ? { location: where.location } : {}),
+    ...(where.jobNo !== undefined ? { job_no: jobParam(where.jobNo) } : {}),
+  });
+  // The search also finds by name, job and shelf: only this card's own line counts.
+  return (
+    rows.find(
+      (row) =>
+        row.item === where.item &&
+        (where.location !== undefined
+          ? row.location === where.location
+          : row.location === null && row.job_no === (where.jobNo ?? '')),
+    ) ?? null
+  );
 }
 
 /** Every review row of one kind (with the status filter / search shown), for the Excel. */
@@ -716,9 +809,18 @@ export interface RejectPartInput {
   line_ids?: number[];
   piece_line_ids?: number[];
   note?: string;
+  /**
+   * Only open the part again, emptying no line (something was forgotten). Send
+   * it only to a backend that says `reopens_parts`: an older one ignores it and
+   * empties every line.
+   */
+  keep_amounts?: true;
 }
 
-/** Back to its counters with the chosen lines (or all) emptied (approver only). */
+/**
+ * Back to its counters (approver only): the chosen lines (or all) emptied, or,
+ * with `keep_amounts`, only opened again with every amount kept.
+ */
 export function rejectCountPart(id: number, data: RejectPartInput) {
   return apiFetch<StockCount>(`${detail(id)}reject-part/`, { method: 'POST', body: data });
 }

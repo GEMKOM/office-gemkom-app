@@ -34,6 +34,7 @@ import {
   usePaperPrint,
 } from '@/ui';
 import { CountCardLines } from './CountCardLines';
+import { CountHistory } from './CountHistory';
 import { CountJobs } from './CountJobs';
 import { CountLocations } from './CountLocations';
 import { CountPieceLines } from './CountPieceLines';
@@ -42,7 +43,6 @@ import { countSheetRows, exportCountExcel, type CountSheetRow } from './countShe
 import { CountSheetReport } from './CountSheetReport';
 import { CountSheets, SHEET_PARAM } from './CountSheets';
 import {
-  canWriteCounts,
   countMode,
   PARTIAL_TEXT,
   scopeText,
@@ -73,11 +73,11 @@ export interface StockCountDetailProps {
   countId: number;
 }
 
-type DetailTab = 'jobs' | 'cards' | 'plate' | 'boy' | 'review';
+type DetailTab = 'jobs' | 'cards' | 'plate' | 'boy' | 'review' | 'history';
 const TAB_PARAM = 'sekme';
 // Hammadde: Kartlar / Sac / Boy. İş Emri: İş Kutuları, then all its lines (no plates there).
-const HAMMADDE_TABS: DetailTab[] = ['cards', 'plate', 'boy', 'review'];
-const JOB_TABS: DetailTab[] = ['jobs', 'cards', 'boy', 'review'];
+const HAMMADDE_TABS: DetailTab[] = ['cards', 'plate', 'boy', 'review', 'history'];
+const JOB_TABS: DetailTab[] = ['jobs', 'cards', 'boy', 'review', 'history'];
 
 /**
  * One count: header, its tabs and Kontrol, and the step its status allows.
@@ -97,8 +97,8 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
   const c = count.data;
   const mode = countMode(c);
   const { printing, print } = usePaperPrint(c ? `Sayim-Foyu-${c.number}` : 'Sayim-Foyu');
-  const canCancel =
-    (c?.status === 'draft' && canWriteCounts()) || (c?.status === 'review' && c.can_approve);
+  // A cancelled count is not reopened: whoever approves only (the backend checks the same).
+  const canCancel = Boolean(c?.can_approve) && (c?.status === 'draft' || c?.status === 'review');
 
   // The tab is kept in the address (?sekme=), so a computer stays on Sac or Boy.
   const asked = searchParams.get(TAB_PARAM) as DetailTab | null;
@@ -114,7 +114,12 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
           : 'cards';
   const tabs = mode.perJob ? JOB_TABS : HAMMADDE_TABS;
   const tab: DetailTab =
-    asked && tabs.includes(asked) && (asked !== 'review' || c?.shows_system) ? asked : fallback;
+    asked &&
+    tabs.includes(asked) &&
+    (asked !== 'review' || c?.shows_system) &&
+    (asked !== 'history' || c?.shows_history)
+      ? asked
+      : fallback;
   const setTab = (value: string | null) =>
     setSearchParams(
       (prev) => {
@@ -279,7 +284,7 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
                   İptal
                 </Button>
               ) : null}
-              {mode.counting || (c.status === 'draft' && c.can_approve) ? (
+              {mode.managing || (c.status === 'draft' && c.can_approve) ? (
                 <Tooltip
                   label="Her raf, föy ve kutu ayrı ayrı onaylandıktan sonra sayım son kontrole alınır"
                   withArrow
@@ -425,6 +430,11 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
                   Kontrol
                 </Tabs.Tab>
               ) : null}
+              {c.shows_history ? (
+                <Tabs.Tab value="history" leftSection={<FaIcon icon="fas fa-history" />}>
+                  Geçmiş
+                </Tabs.Tab>
+              ) : null}
             </Tabs.List>
             {mode.perJob ? (
               <Tabs.Panel value="jobs">
@@ -458,6 +468,11 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
                   posting={post.isPending}
                   onPost={() => void doPost()}
                 />
+              </Tabs.Panel>
+            ) : null}
+            {c.shows_history ? (
+              <Tabs.Panel value="history">
+                <CountHistory countId={countId} perJob={mode.perJob} />
               </Tabs.Panel>
             ) : null}
           </Tabs>

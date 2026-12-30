@@ -703,6 +703,26 @@ a.figureTile:focus-visible {
   box-shadow: var(--gk-focus-ring);
 }
 
+/* A page's own pages (Stok Kartları › Hammadde…): the same rows, set in under
+   their parent and tied to it by a rule down the side. */
+.hubSubLinks {
+  list-style: none;
+  margin: 0 0 4px 17px;
+  padding: 0 0 0 12px;
+  border-left: 2px solid var(--hub-line, var(--gk-line));
+}
+
+.hubLinks .hubSubLinks li + li {
+  border-top: 0;
+}
+
+.hubSubLinks a,
+.hubSubLinks span {
+  margin-block: 0;
+  padding-block: 5px;
+  font-size: 13.5px;
+}
+
 .hubLinks .hubLinkChevron {
   margin-left: auto;
   font-size: 11px;
