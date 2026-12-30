@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import {
+  BACKEND,
   buildSession,
   expect,
   FAKE,
@@ -90,6 +91,32 @@ test.describe('login', () => {
     ).toBeVisible();
     await expect(page).toHaveURL(/\/login\/$/);
     // The message has its own reserved line: nothing moved.
+    expect(await button.boundingBox()).toEqual(before);
+    expect((await readSession(page)).refreshToken).toBeNull();
+    consoleErrors.expectNone();
+  });
+
+  // A phone on mobile data that could not reach the server was told its password
+  // was wrong.
+  test('no answer from the server says connection error, not wrong password', async ({
+    page,
+    consoleErrors,
+  }) => {
+    await mockBackend(page, tokenHandler([]));
+    // Registered last, so it wins: the sign-in request never gets an answer.
+    await page.route(`${BACKEND}/token/`, (route) => route.abort('internetdisconnected'));
+
+    await page.goto('/login/');
+    const button = page.getByRole('button', { name: 'Giriş Yap' });
+    const before = await button.boundingBox();
+    await signIn(page);
+
+    await expect(page.getByText('Bağlantı hatası. Lütfen tekrar deneyin.')).toBeVisible();
+    await expect(
+      page.getByText('Kullanıcı adı veya şifre hatalı. Lütfen tekrar deneyin.'),
+    ).toBeHidden();
+    await expect(page).toHaveURL(/\/login\/$/);
+    await expect(button).toBeEnabled();
     expect(await button.boundingBox()).toEqual(before);
     expect((await readSession(page)).refreshToken).toBeNull();
     consoleErrors.expectNone();

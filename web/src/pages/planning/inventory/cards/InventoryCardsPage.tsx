@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_STALE_TIME } from '@/api/queryClient';
 import {
   canManageStockCards,
+  getAllItems,
   ITEM_TYPE_CHOICES,
   itemCategoriesQueryOptions,
   itemErrorMessage,
@@ -24,10 +25,11 @@ import {
   PageHeader,
   toOrdering,
   useUrlFilters,
+  type DataTableExport,
   type FilterConfig,
   type RowAction,
 } from '@/ui';
-import { hasFasonPieces, itemColumnsWith, pieceStock } from './columns';
+import { exportColumns, hasFasonPieces, itemColumnsWith, pieceStock } from './columns';
 import { ItemFormModal } from './ItemFormModal';
 import { ItemPiecesModal, PIECES_ACTION } from './ItemPiecesModal';
 import { ItemRequestsModal } from './ItemRequestsModal';
@@ -47,6 +49,8 @@ const URL_DEFAULTS = {
   category: '',
   warehouse: '',
   job_no: '',
+  // "Stokta olanlar": only the cards that hold something, over the whole list.
+  in_stock: false,
   page: '1',
   page_size: '20',
   ordering: 'code',
@@ -54,9 +58,10 @@ const URL_DEFAULTS = {
 
 const PAGE_SIZE = 20;
 
-type FilterKeys =
+type TextFilterKeys =
   'code' | 'code_lookup' | 'name' | 'item_type' | 'is_active' | 'category' | 'warehouse' | 'job_no';
-type FilterState = Record<FilterKeys, string>;
+type FilterKeys = TextFilterKeys | 'in_stock';
+type FilterState = Record<TextFilterKeys, string> & { in_stock: boolean };
 
 const baseFilterConfig: FilterConfig<FilterKeys>[] = [
   { type: 'text', key: 'code', label: 'Ürün Kodu', placeholder: 'Ürün kodu ara...', span: 2 },
@@ -107,6 +112,9 @@ const baseFilterConfig: FilterConfig<FilterKeys>[] = [
     ],
   },
   { type: 'text', key: 'job_no', label: 'İş No', placeholder: 'Örn. 293-17' },
+  // Most cards hold nothing: one press leaves the ones that do (any warehouse,
+  // a negative balance too; sac / boy cards by their pieces).
+  { type: 'checkbox', key: 'in_stock', label: 'Stokta olanlar' },
 ];
 
 const EMPTY_FILTERS: FilterState = {
@@ -118,6 +126,7 @@ const EMPTY_FILTERS: FilterState = {
   category: '',
   warehouse: '',
   job_no: '',
+  in_stock: false,
 };
 const EMPTY_ROWS: Item[] = [];
 
@@ -137,7 +146,15 @@ function filterParams(values: FilterState): ItemsParams {
   if (values.category) params.category = values.category;
   if (values.warehouse) params.warehouse = values.warehouse;
   if (values.job_no.trim()) params.job_no = values.job_no.trim();
+  if (values.in_stock) params.in_stock = 'true';
   return params;
+}
+
+/** Today as the user's clock has it (not UTC's, which is yesterday until 03:00 here). */
+function localDay(): string {
+  const now = new Date();
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 }
 
 function positiveInt(value: string, fallback: number): number {
@@ -167,6 +184,7 @@ export function InventoryCardsPage() {
       category: values.category,
       warehouse: values.warehouse,
       job_no: values.job_no,
+      in_stock: values.in_stock,
     }),
     [
       values.code,
@@ -177,6 +195,7 @@ export function InventoryCardsPage() {
       values.category,
       values.warehouse,
       values.job_no,
+      values.in_stock,
     ],
   );
   const canManage = canManageStockCards();
@@ -212,6 +231,19 @@ export function InventoryCardsPage() {
   });
   const rows = list.data?.results ?? EMPTY_ROWS;
   const total = list.data?.count ?? 0;
+
+  // Dışa Aktar: every card that matches the filters, in the list's order (not
+  // only this page), with the columns on screen.
+  const exportParams = useMemo(() => ({ ...filterParams(filters), ordering }), [filters, ordering]);
+  const exportable = useMemo<DataTableExport<Item>>(
+    () => ({
+      fileName: `stok-kartlari-${localDay()}`,
+      sheetName: 'Stok Kartları',
+      columns: exportColumns,
+      rows: () => getAllItems(exportParams),
+    }),
+    [exportParams],
+  );
 
   useEffect(() => {
     if (!list.isError) return;
@@ -385,6 +417,7 @@ export function InventoryCardsPage() {
         }}
         rowActions={rowActions}
         onRefresh={refresh}
+        exportable={exportable}
       />
 
       {editing ? (

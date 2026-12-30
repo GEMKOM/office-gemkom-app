@@ -13,10 +13,10 @@ import {
   formatDateTime,
   formatNumber,
   formatQuantity,
+  round3,
   toNumber,
 } from '@/lib/format';
 import { StatusBadge, type DataTableColumn, type StatusFamily } from '@/ui';
-import uiClasses from '@/ui/ui.module.css';
 
 const dash = (value: unknown) =>
   value === null || value === undefined || value === '' ? '-' : String(value as string | number);
@@ -68,12 +68,17 @@ function PriceSource({ value }: { value: Item['latest_unit_price_source'] }) {
   return <Badge label={def.label} color={def.color} title={def.title} />;
 }
 
+// Every cell of the list is set in the table's own font and size: a row that
+// mixed a monospace code, a larger name and larger quantities read as uneven.
+// Numbers share one weight and equal-width digits, so they line up down a column.
+const NUMBER = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const;
+
 /** A stock-ledger quantity: red below zero, dimmed at zero, '-' when unknown. */
 function StockQuantity({ value }: { value: number | string | null | undefined }) {
   const n = toNumber(value);
   if (n === null) return <>-</>;
   return (
-    <Text size="sm" fw={500} c={n < 0 ? 'red.8' : n > 0 ? 'green.8' : 'dimmed'}>
+    <Text inherit fw={500} style={NUMBER} c={n < 0 ? 'red.8' : n > 0 ? 'green.8' : 'dimmed'}>
       {formatNumber(value, 2)}
     </Text>
   );
@@ -140,6 +145,34 @@ function pieceAmountTitle(kind: ItemPieceStock['kind'], total: PiecePlaceTotal):
   return parts.join(' · ');
 }
 
+/** What a piece card holds somewhere, in its measure, with a mark when a weight is missing. */
+function PieceTotal({
+  kind,
+  total,
+}: {
+  kind: ItemPieceStock['kind'];
+  total: PiecePlaceTotal | undefined;
+}) {
+  const amount = pieceAmount(kind, total);
+  if (!total || total.pieces === 0) {
+    return (
+      <Text inherit fw={500} c="dimmed" style={NUMBER}>
+        {amount.text}
+      </Text>
+    );
+  }
+  return (
+    <Text inherit fw={500} c="green.8" style={NUMBER} title={pieceAmountTitle(kind, total)}>
+      {amount.text}
+      {amount.unknown ? (
+        <Text span inherit c="yellow.8" ml={4} aria-label="Ağırlığı eksik">
+          <i className="fas fa-exclamation-triangle" aria-hidden />
+        </Text>
+      ) : null}
+    </Text>
+  );
+}
+
 /** One of the three quantity columns: the ledger balance, or a piece card's total there. */
 function PlaceQuantity({
   row,
@@ -152,31 +185,47 @@ function PlaceQuantity({
 }) {
   const stock = pieceStock(row);
   if (!stock) return <StockQuantity value={ledger} />;
-  const total = stock.places[place];
-  const amount = pieceAmount(stock.kind, total);
-  if (!total || total.pieces === 0) {
-    return (
-      <Text size="sm" fw={500} c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-        {amount.text}
-      </Text>
-    );
-  }
-  return (
-    <Text
-      size="sm"
-      fw={500}
-      c="green.8"
-      style={{ whiteSpace: 'nowrap' }}
-      title={pieceAmountTitle(stock.kind, total)}
-    >
-      {amount.text}
-      {amount.unknown ? (
-        <Text span c="yellow.8" ml={4} aria-label="Ağırlığı eksik">
-          <i className="fas fa-exclamation-triangle" aria-hidden />
-        </Text>
-      ) : null}
-    </Text>
-  );
+  return <PieceTotal kind={stock.kind} total={stock.places[place]} />;
+}
+
+/** Two places of a piece card added up; undefined when neither holds anything. */
+export function addPlaces(
+  a: PiecePlaceTotal | undefined,
+  b: PiecePlaceTotal | undefined,
+): PiecePlaceTotal | undefined {
+  if (!a || !b) return a ?? b;
+  const length = a.length_m === null && b.length_m === null;
+  return {
+    lots: a.lots + b.lots,
+    pieces: a.pieces + b.pieces,
+    length_m: length ? null : round3((toNumber(a.length_m) ?? 0) + (toNumber(b.length_m) ?? 0)),
+    kg: round3((toNumber(a.kg) ?? 0) + (toNumber(b.kg) ?? 0)),
+    kg_unknown: a.kg_unknown || b.kg_unknown,
+  };
+}
+
+/** Toplam of a piece card: what it holds in Hammadde and İş Emri together. */
+const pieceTotal = (stock: ItemPieceStock) =>
+  addPlaces(stock.places.HAMMADDE, stock.places.IS_EMRI);
+
+/** Toplam of any other card: its two ledger balances added; null when neither is known. */
+function ledgerTotal(row: Item): number | null {
+  const free = toNumber(row.stock_quantity);
+  const jobs = toNumber(row.job_area_quantity);
+  return free === null && jobs === null ? null : round3((free ?? 0) + (jobs ?? 0));
+}
+
+/** Toplam: Hammadde + İş Emri, in the measure the two columns are in. */
+function TotalQuantity({ row }: { row: Item }) {
+  const stock = pieceStock(row);
+  if (!stock) return <StockQuantity value={ledgerTotal(row)} />;
+  return <PieceTotal kind={stock.kind} total={pieceTotal(stock)} />;
+}
+
+function totalExport(row: Item) {
+  const stock = pieceStock(row);
+  if (!stock) return ledgerTotal(row) ?? '';
+  return pieceAmount(stock.kind, pieceTotal(stock)).value ?? '';
 }
 
 /** For Excel: the number the cell shows (bars in m, plates in kg; '' when it has no weight). */
@@ -187,7 +236,7 @@ function placeExport(row: Item, place: PiecePlaceCode, ledger: number | string |
 }
 
 /** Whether a card on the page has pieces at a supplier (the Fasonda column shows then). */
-export const hasFasonPieces = (rows: Item[]) =>
+export const hasFasonPieces = (rows: readonly Item[]) =>
   rows.some((row) => (pieceStock(row)?.places.FASON?.pieces ?? 0) > 0);
 
 const nowrap = (text: string) => <span style={{ whiteSpace: 'nowrap' }}>{text}</span>;
@@ -202,17 +251,19 @@ export const itemColumns: DataTableColumn<Item>[] = [
     key: 'code',
     header: 'Ürün Kodu',
     sortable: true,
-    render: (row) => <span className={uiClasses.code}>{row.code || '-'}</span>,
+    // The table's own font, not the monospace of other lists; equal-width
+    // digits keep the groups of the code under each other.
+    render: (row) => <span style={NUMBER}>{row.code || '-'}</span>,
   },
   {
     key: 'name',
     header: 'Ürün Adı',
     sortable: true,
     // Long names end in "…" (in full on hover) so the quantities stay on screen.
-    maxWidth: 'clamp(180px, 22vw, 560px)',
+    maxWidth: 'clamp(180px, 19vw, 560px)',
     cellTitle: (row) => row.name,
     render: (row) => (
-      <Text fw={500} size="sm">
+      <Text inherit fw={500}>
         {row.name || '-'}
       </Text>
     ),
@@ -225,6 +276,7 @@ export const itemColumns: DataTableColumn<Item>[] = [
     maxWidth: 'clamp(110px, 11vw, 220px)',
     cellTitle: (row) =>
       [row.category_group, row.category_code, row.category_name].filter(Boolean).join(' · '),
+    exportValue: (row) => [row.category_code, row.category_name].filter(Boolean).join(' '),
     render: (row) =>
       row.category_code ? (
         // The code is the start of the Ürün Kodu already: the name only.
@@ -246,6 +298,7 @@ export const itemColumns: DataTableColumn<Item>[] = [
     sortKey: 'is_active',
     // The list opens on the active cards: a laptop can do without the column.
     hideBelow: 1700,
+    exportValue: (row) => (row.is_active === false ? 'Pasif' : 'Aktif'),
     render: (row) =>
       row.is_active === false ? (
         <Badge
@@ -263,8 +316,7 @@ export const itemColumns: DataTableColumn<Item>[] = [
     sortable: true,
     sortKey: 'unit',
     accessor: unitLabel,
-    render: (row) =>
-      unitLabel(row) === '-' ? '-' : <StatusBadge color="grey">{unitLabel(row)}</StatusBadge>,
+    render: unitLabel,
   },
   {
     key: 'item_type_label',
@@ -272,8 +324,7 @@ export const itemColumns: DataTableColumn<Item>[] = [
     sortable: true,
     sortKey: 'item_type',
     accessor: typeLabel,
-    render: (row) =>
-      typeLabel(row) === '-' ? '-' : <StatusBadge color="blue">{typeLabel(row)}</StatusBadge>,
+    render: typeLabel,
   },
   {
     key: 'stock_quantity',
@@ -293,6 +344,16 @@ export const itemColumns: DataTableColumn<Item>[] = [
     render: (row) => <PlaceQuantity row={row} place="IS_EMRI" ledger={row.job_area_quantity} />,
   },
   {
+    key: 'total_quantity',
+    // Not a balance the backend keeps: the two columns before it, added up.
+    header: <span title="Hammadde + İş Emri">Toplam</span>,
+    exportHeader: 'Toplam (Hammadde + İş Emri)',
+    sortable: false,
+    align: 'right',
+    exportValue: totalExport,
+    render: (row) => <TotalQuantity row={row} />,
+  },
+  {
     key: 'finished_quantity',
     header: 'Mamul',
     sortable: true,
@@ -310,7 +371,12 @@ export const itemColumns: DataTableColumn<Item>[] = [
     sortable: true,
     sortKey: 'last_price_eur',
     align: 'right',
-    render: (row) => renderEuro(row.latest_unit_price_eur),
+    exportValue: (row) => toNumber(row.latest_unit_price_eur) ?? '',
+    render: (row) => (
+      <Text inherit fw={500} style={NUMBER}>
+        {renderEuro(row.latest_unit_price_eur)}
+      </Text>
+    ),
   },
   {
     key: 'latest_unit_price_source',
@@ -319,6 +385,10 @@ export const itemColumns: DataTableColumn<Item>[] = [
     sortable: true,
     sortKey: 'last_price_source',
     hideBelow: 1700,
+    exportValue: (row) =>
+      row.latest_unit_price_source
+        ? (PRICE_SOURCES[row.latest_unit_price_source]?.label ?? row.latest_unit_price_source)
+        : '',
     render: (row) => <PriceSource value={row.latest_unit_price_source} />,
   },
   {
@@ -361,10 +431,58 @@ export const stockMeasure = (row: Item): string => {
 const measureColumn: DataTableColumn<Item> = {
   key: 'stock_measure',
   header: 'Stok Ölçüsü',
-  exportOnly: true,
   exportValue: stockMeasure,
   render: stockMeasure,
 };
+
+/**
+ * Excel only: how many sheets / bars a sac or boy card holds in Hammadde and
+ * İş Emri. A sheet without a weight has an empty kg cell: the count says it is there.
+ */
+const pieceCountColumn: DataTableColumn<Item> = {
+  key: 'piece_count',
+  header: 'Parça Adedi (sac / boy)',
+  exportValue: (row) => {
+    const stock = pieceStock(row);
+    return stock ? (pieceTotal(stock)?.pieces ?? 0) : '';
+  },
+  render: () => null,
+};
+
+const QUANTITY_KEYS = [
+  'stock_quantity',
+  'job_area_quantity',
+  'total_quantity',
+  'finished_quantity',
+  'fason_quantity',
+];
+
+/**
+ * What Dışa Aktar writes: the columns on screen, in the user's order. After
+ * the last quantity among them (none shown: nothing is added) come Fasonda
+ * when a card in the file has pieces at a supplier (on screen the column
+ * follows the page that is open; the file must not), Stok Ölçüsü, and the
+ * piece count when the file holds sac / boy cards.
+ */
+export function exportColumns(
+  shown: readonly DataTableColumn<Item>[],
+  rows: readonly Item[] = [],
+): DataTableColumn<Item>[] {
+  const last = shown.reduce((at, column, i) => (QUANTITY_KEYS.includes(column.key) ? i : at), -1);
+  if (last < 0) return [...shown];
+  const fason =
+    hasFasonPieces(rows) && !shown.some((column) => column.key === fasonColumn.key)
+      ? [fasonColumn]
+      : [];
+  const pieces = rows.some((row) => pieceStock(row)) ? [pieceCountColumn] : [];
+  return [
+    ...shown.slice(0, last + 1),
+    ...fason,
+    measureColumn,
+    ...pieces,
+    ...shown.slice(last + 1),
+  ];
+}
 
 export interface ItemColumnOptions {
   /** Fasonda, after Mamul: only while a card on the page has pieces at a supplier. */
@@ -376,25 +494,18 @@ export interface ItemColumnOptions {
   keep?: readonly string[];
 }
 
-const plainColumns = withMeasure(itemColumns);
-
-function withMeasure(columns: DataTableColumn<Item>[]): DataTableColumn<Item>[] {
-  const at = columns.findIndex((column) => column.key === 'latest_unit_price_eur');
-  return [...columns.slice(0, at), measureColumn, ...columns.slice(at)];
-}
-
 /** The list's columns. */
 export function itemColumnsWith({
   fason = false,
   keep = [],
 }: ItemColumnOptions = {}): DataTableColumn<Item>[] {
-  if (!fason && keep.length === 0) return plainColumns;
+  if (!fason && keep.length === 0) return itemColumns;
   const kept = itemColumns.map((column) =>
     keep.includes(column.key) ? { ...column, hideBelow: undefined } : column,
   );
-  if (!fason) return withMeasure(kept);
+  if (!fason) return kept;
   const at = kept.findIndex((column) => column.key === 'finished_quantity') + 1;
-  return withMeasure([...kept.slice(0, at), fasonColumn, ...kept.slice(at)]);
+  return [...kept.slice(0, at), fasonColumn, ...kept.slice(at)];
 }
 
 /**
@@ -406,7 +517,7 @@ export function CreatedCell({ at, by }: { at?: string | null; by?: string | null
     return (
       <Text
         span
-        size="sm"
+        inherit
         c="dimmed"
         title="Kartın açılış kaydı yok: Aralık 2026'dan önce açılan kartlarda tutulmuyordu"
       >
@@ -416,12 +527,12 @@ export function CreatedCell({ at, by }: { at?: string | null; by?: string | null
   }
   return (
     <Text
-      size="sm"
+      inherit
       style={{ whiteSpace: 'nowrap' }}
       title={`${formatDateTime(at)} · ${by || 'Sistem / aktarım'}`}
     >
       {formatDate(at)}
-      <Text span size="xs" c="dimmed" ml={6}>
+      <Text span inherit c="dimmed" ml={6}>
         {by || 'Sistem / aktarım'}
       </Text>
     </Text>

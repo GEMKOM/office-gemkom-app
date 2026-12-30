@@ -218,6 +218,45 @@ describe('login', () => {
     await expect(auth.login('x', 'y')).rejects.toThrow('FORBIDDEN');
     expect(auth.isLoggedIn()).toBe(false);
   });
+
+  it('says "Login failed" only when the server refused the username and password', async () => {
+    fetchMock.mockResolvedValue(json({ detail: 'No active account found' }, 401));
+    await expect(auth.login('ayse', 'yanlis')).rejects.toThrow('Login failed');
+    expect(auth.isLoggedIn()).toBe(false);
+  });
+
+  it('treats a 400 from the sign-in as refused credentials too', async () => {
+    fetchMock.mockResolvedValue(json({ password: ['This field may not be blank.'] }, 400));
+    await expect(auth.login('ayse', ' ')).rejects.toThrow('Login failed');
+  });
+
+  it('does not blame the password when the connection drops after it was accepted', async () => {
+    fetchMock.mockImplementation(async (url) => {
+      if (String(url) === `${API}/token/`) return json({ access: 'a1', refresh: 'r1' });
+      throw new TypeError('Failed to fetch');
+    });
+    const failure = await auth.login('ayse', 'pw').catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).not.toBe('Login failed');
+    expect((failure as Error).message).not.toBe('FORBIDDEN');
+  });
+
+  it('says the server is unreachable when the request gets no answer', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(auth.login('ayse', 'pw')).rejects.toThrow('UNREACHABLE');
+    expect(auth.isLoggedIn()).toBe(false);
+  });
+
+  it('says the server is unreachable on a server fault, not that the password is wrong', async () => {
+    fetchMock.mockResolvedValue(new Response('Service Unavailable', { status: 503 }));
+    await expect(auth.login('ayse', 'pw')).rejects.toThrow('UNREACHABLE');
+    expect(auth.isLoggedIn()).toBe(false);
+  });
+
+  it('still refuses the office portal by name on a 403', async () => {
+    fetchMock.mockResolvedValue(json({ detail: 'Bu portal için erişim izniniz yok.' }, 403));
+    await expect(auth.login('saha.user', 'pw')).rejects.toThrow('FORBIDDEN');
+  });
 });
 
 describe('permission cache', () => {
