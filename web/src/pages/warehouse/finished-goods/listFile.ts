@@ -136,7 +136,8 @@ export function readListSheet(cells: unknown[][]): Read {
       });
     }
     const known = new Set(COLUMNS.flatMap((key) => found[key]));
-    const width = Math.max(0, ...cells.map((line) => line?.length ?? 0));
+    // Not Math.max(...): a sheet formatted to its last row has a million lines.
+    const width = cells.reduce((most, line) => Math.max(most, line?.length ?? 0), 0);
     const unread: string[] = [];
     for (let i = 0; i < width; i += 1) {
       if (known.has(i) || NOT_NEEDED.has(headings[i] ?? '')) continue;

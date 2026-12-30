@@ -113,6 +113,12 @@ describe('readListSheet', () => {
     expect(rows[1]!.quantity).toBe('1234.5');
   });
 
+  it('reads a sheet whose used range runs far below the list', () => {
+    const cells: unknown[][] = [HEAD, [1, '', '', '', 'Kiriş', '', 1]];
+    cells[200_000] = [''];
+    expect(rowsOf(Array.from(cells, (line) => line ?? []))).toHaveLength(1);
+  });
+
   it('says so when a heading is there twice', () => {
     expect(readListSheet([[...HEAD, 'Adet'], [1]])).toEqual({ problem: 'iki "Adet" sütunu var' });
   });
