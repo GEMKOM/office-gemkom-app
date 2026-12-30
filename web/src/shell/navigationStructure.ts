@@ -585,7 +585,7 @@ export const NAVIGATION_STRUCTURE: NavTree = {
           // list of pieces and packages, not a stock card balance.
           '/warehouse/finished-goods': {
             label: 'Mamul',
-            icon: 'fas fa-pallet',
+            icon: 'fas fa-dolly-flatbed',
             children: {},
           },
           '/warehouse/equipment': {

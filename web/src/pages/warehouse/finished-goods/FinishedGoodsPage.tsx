@@ -1,4 +1,13 @@
-import { Alert, Button, Group, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
+import {
+  Alert,
+  Button,
+  Group,
+  Paper,
+  SegmentedControl,
+  Stack,
+  Text,
+  TextInput,
+} from '@mantine/core';
 import { DateInput } from '@mantine/dates';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -440,6 +449,7 @@ export function FinishedGoodsPage() {
   };
   const query = useQuery(finishedGoodsQueryOptions({ ...filters, page, page_size: pageSize }));
   const data = query.data;
+  const yard = data?.yard;
   const canManage = data?.can_manage ?? false;
   const sort = fromOrdering(values.ordering);
   const view = values.tab === 'loads' ? 'loads' : 'goods';
@@ -542,19 +552,19 @@ export function FinishedGoodsPage() {
       <PageHeader
         title="Mamul"
         subtitle="Sahada duran bitmiş ürünler: müşteri, iş no, adet, ağırlık, yer. Liste sayımdan yüklenir; stok ve değer tutmaz."
-        icon="pallet"
+        icon="dolly-flatbed"
         stats={[
-          { id: 'rows', label: 'Sahada Satır', value: figure(data && count(data.yard.rows)) },
-          { id: 'pieces', label: 'Adet', value: figure(data && amount(data.yard.pieces)) },
+          { id: 'rows', label: 'Sahada Satır', value: figure(yard && count(yard.rows)) },
+          { id: 'pieces', label: 'Adet', value: figure(yard && amount(yard.pieces)) },
           {
             id: 'weight',
             label: 'Toplam kg',
-            value: figure(data && amount(data.yard.total_weight_kg)),
+            value: figure(yard && amount(yard.total_weight_kg)),
           },
           {
             id: 'without_weight',
             label: 'Kg Yazılmamış Satır',
-            value: figure(data && count(data.yard.without_weight)),
+            value: figure(yard && count(yard.without_weight)),
           },
         ]}
         actions={
@@ -590,19 +600,14 @@ export function FinishedGoodsPage() {
       ) : (
         <Stack gap="xs">
           {values.load ? (
-            <Alert color="blue" variant="light" icon={<FaIcon icon="fas fa-filter" />}>
+            <Paper withBorder radius="md" px="md" py="xs">
               <Group justify="space-between" gap="sm">
                 <Text size="sm">Yalnızca #{values.load} numaralı yüklemenin satırları.</Text>
                 <Button size="xs" variant="default" onClick={() => show({ load: '', state: '' })}>
                   Bütün listeyi göster
                 </Button>
               </Group>
-            </Alert>
-          ) : null}
-          {data && filtered ? (
-            <Text size="sm" c="dimmed">
-              Bu filtreyle: {totalsText(data.summary)}
-            </Text>
+            </Paper>
           ) : null}
           <DataTable
             columnsKey="finished-goods"
@@ -705,6 +710,12 @@ export function FinishedGoodsPage() {
                 : 'Sahada kayıtlı mamul yok. Liste yüklenince satırlar burada görünür.'
             }
           />
+          {/* Under the table: above it, the line would sit on the page band. */}
+          {data?.summary && filtered ? (
+            <Text size="sm" fw={600}>
+              Bu filtreyle: {totalsText(data.summary)}
+            </Text>
+          ) : null}
         </Stack>
       )}
       {uploading ? <ListUploadModal onClose={() => setUploading(false)} /> : null}
