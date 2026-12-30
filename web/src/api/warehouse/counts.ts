@@ -196,6 +196,13 @@ export interface StockCount {
   submitted_at: string | null;
   posted_by_name: string | null;
   posted_at: string | null;
+  /**
+   * Sacları İşle: the count's plates were booked into Sac Stoğu ahead of the
+   * rest. From then on it takes no plate lines and its İşle leaves plates
+   * alone. null: not yet; undefined: a backend that cannot do it.
+   */
+  plates_posted_at?: string | null;
+  plates_posted_by_name?: string | null;
   line_count: number;
   counted_count: number;
   piece_line_count: number;
@@ -473,6 +480,35 @@ export interface BarReviewRow extends ReviewRowBase {
 
 export type ReviewRow = CardReviewRow | PlateReviewRow | BarReviewRow;
 
+/** A sheet the system holds that nobody found on the count. */
+export interface UncountedPlateRow extends PlateReviewRow {
+  system: number;
+  /** How many of it stay, held for a cut / talep (the rest goes to 0). */
+  held: number;
+  /** How and when the sheet came into stock: "Mal kabul", "Fire sac", "Elle giriş"… */
+  origin_label: string;
+  created_at: string;
+}
+
+/** What Sacları İşle would do now (approver only). */
+export interface PlatesPreview {
+  ready: boolean;
+  /** Why not, when `ready` is false. */
+  reason: string;
+  zero_uncounted: boolean;
+  /** Sheets on the count's plate lines, and how many of them are new to the system. */
+  counted: number;
+  new: number;
+  /** Full count: sheets nobody found that go to 0, and those left because they are held. */
+  to_zero: number;
+  kept: number;
+  uncounted: UncountedPlateRow[];
+  /** Numbers of the Sac föyleri nothing was typed into: their codes cannot be used afterwards. */
+  empty_sheets: number[];
+  /** Goes back with the booking: a list that changed since it was read is refused. */
+  token: string;
+}
+
 export interface ReviewParams {
   kind: ReviewKind;
   status?: ReviewStatusFilter;
@@ -558,6 +594,7 @@ export const countKeys = {
     ['stockCounts', 'history', id, params] as const,
   parts: (status: string) => ['stockCounts', 'parts', status] as const,
   partReview: (id: number, key: string) => ['stockCounts', 'part-review', id, key] as const,
+  platesPreview: (id: number) => ['stockCounts', 'plates-preview', id] as const,
 };
 
 /** The backend's `detail` message, else the fallback. */
@@ -841,6 +878,28 @@ export function recountStockCount(id: number, data: RecountInput) {
 /** Kontrolde → İşlendi (approver only); a trial stays Kontrolde and gets its trial_result. */
 export function postStockCount(id: number) {
   return apiFetch<StockCount>(`${detail(id)}post/`, { method: 'POST' });
+}
+
+/** What Sacları İşle would do now: never cached, it is read just before stock changes. */
+export function platesPreviewQueryOptions(id: number) {
+  return queryOptions({
+    queryKey: countKeys.platesPreview(id),
+    queryFn: ({ signal }) => apiFetch<PlatesPreview>(`${detail(id)}plates-preview/`, { signal }),
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+/**
+ * Sacları İşle (approver only): the count's plates into Sac Stoğu now; the
+ * count stays open for its cards and bars. Not undone. `token`: of the preview
+ * that was read; only that list is booked.
+ */
+export function postCountPlates(id: number, token: string) {
+  return apiFetch<StockCount>(`${detail(id)}post-plates/`, {
+    method: 'POST',
+    body: { token },
+  });
 }
 
 export function cancelStockCount(id: number) {
