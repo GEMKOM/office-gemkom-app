@@ -806,7 +806,7 @@ function FoundBarsModal({
         <NumberInput
           label="Boy (m)"
           {...BAR_METRES_INPUT}
-          error={barMetresProblem(length)}
+          error={barMetresProblem(length, item.item_name ?? '')}
           data-autofocus
           value={length}
           onChange={setLength}

@@ -186,21 +186,41 @@ export function metresToMm(metres: NumberInput): number | '' {
 
 /** No bar is longer than this (backend planning.sizes.MAX_BAR_MM). */
 export const MAX_BAR_METRES = 20;
+/**
+ * A coil (kangal) is far longer than a bar: thin tube comes wound in coils of 50 or 100 m.
+ * A coil card takes up to this (backend planning.sizes.MAX_COIL_MM).
+ */
+export const MAX_COIL_METRES = 200;
+const COIL_HINT = 'Kangal ise stok kartının adında "KANGAL" yazmalı.';
+
+/** The card is kept in coils, not in bars: its name says so (backend planning.sizes.is_coil). */
+export const isCoilCard = (cardName: string | null | undefined) => /kangal/i.test(cardName ?? '');
 
 /**
  * Why a bar length typed in metres can't be right, most often because it was typed in mm
  * (6000 made 4 bars of 6 km at Mal Kabul, MK-2026-0044); undefined when it can. Same text
  * as the backend's bar_length_problem. Works as a NumberInput's `error`.
+ *
+ * `cardName` is the name of the card the length is typed for: a coil card takes a coil's
+ * length, any other card is told what a coil needs. Left out where no card is known (a
+ * cutting plan's bar): the bar limit, as the backend does there.
  */
-export function barMetresProblem(metres: NumberInput): string | undefined {
+export function barMetresProblem(
+  metres: NumberInput,
+  cardName?: string | null,
+): string | undefined {
   if (isEmpty(metres)) return undefined;
   const n = typeof metres === 'number' ? metres : Number(String(metres).replace(',', '.'));
-  if (!Number.isFinite(n) || n <= MAX_BAR_METRES) return undefined;
+  const limit = cardName != null && isCoilCard(cardName) ? MAX_COIL_METRES : MAX_BAR_METRES;
+  if (!Number.isFinite(n) || n <= limit) return undefined;
   const text = (value: number) => String(Number(value.toFixed(5))).replace('.', ',');
-  const problem = `Boy ${text(n)} m olamaz; en fazla ${MAX_BAR_METRES} m girilebilir.`;
-  return n >= 100
-    ? `${problem} Boy metre girilir: ${text(n)} mm ise ${text(n / 1000)} yazın.`
-    : problem;
+  let problem = `Boy ${text(n)} m olamaz; en fazla ${limit} m girilebilir.`;
+  if (n >= 100) problem += ` Boy metre girilir: ${text(n)} mm ise ${text(n / 1000)} yazın.`;
+  // A real coil on a card that does not say so yet: what to do about it.
+  if (cardName != null && limit === MAX_BAR_METRES && n <= MAX_COIL_METRES) {
+    problem += ` ${COIL_HINT}`;
+  }
+  return problem;
 }
 
 /** Props for a Mantine NumberInput that takes a bar length in metres ("2,5"). */

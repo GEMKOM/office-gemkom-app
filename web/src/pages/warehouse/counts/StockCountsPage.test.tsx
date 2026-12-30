@@ -1024,6 +1024,54 @@ it('types in a Boy föyü: the length in metres is sent in mm', async () => {
   ]);
 });
 
+it('a Boy föyü takes a 100 m coil on a card whose name says KANGAL, on no other card', async () => {
+  const COIL_CARD = pieceCard(13, '0011 0008 0001 000 000', '8*1 BORU (KANGAL)', 'boy');
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) => {
+    const u = new URL(String(url), 'https://api.test');
+    if (u.pathname === '/warehouse/pieces/cards/' && u.searchParams.has('code_exact')) {
+      return json(codeLookup(u.searchParams.get('code_exact')!, [BAR_CARD, COIL_CARD]));
+    }
+    return base(url, init);
+  });
+  sheets = [
+    sheet({
+      id: 22,
+      kind: 'boy',
+      kind_label: 'Boy',
+      location: 9,
+      location_code: 'B-01',
+      location_name: null,
+      codes: [],
+      code_year: null,
+      code_first: null,
+      code_last: null,
+      rows: 25,
+    }),
+  ];
+  renderPage('/warehouse/counts?sayim=5&sekme=boy&foy=22');
+  const length = await screen.findByLabelText('Boy (m)');
+  const entry = length.closest('.mantine-Paper-root') as HTMLElement;
+  const quantity = within(entry).getByLabelText('Adet');
+  // A box profile of 100 m is a typing mistake: refused, and told what a coil needs.
+  await typeCode(entry, 'Stok kodu', BAR_CARD.code, /— KUTU 80\*50\*5/);
+  fireEvent.change(length, { target: { value: '100' } });
+  fireEvent.change(quantity, { target: { value: '2' } });
+  fireEvent.keyDown(quantity, { key: 'Enter' });
+  expect(notify.warning).toHaveBeenCalledWith(
+    'Boy 100 m olamaz; en fazla 20 m girilebilir. Boy metre girilir: 100 mm ise 0,1 yazın. ' +
+      'Kangal ise stok kartının adında "KANGAL" yazmalı.',
+  );
+  expect(posts('/5/piece-lines/')).toHaveLength(0);
+  // The coil card takes it.
+  await typeCode(entry, 'Stok kodu', COIL_CARD.code, /— 8\*1 BORU \(KANGAL\)/);
+  fireEvent.keyDown(quantity, { key: 'Enter' });
+  await waitFor(() => expect(posts('/5/piece-lines/')).toHaveLength(1));
+  expect(posts('/5/piece-lines/')[0]!.body).toEqual([
+    { sheet: 22, item: 13, length_mm: '100000', counted_quantity: 2, location: 9 },
+  ]);
+});
+
 it('hands the count in for review, showing the backend reason when it refuses', async () => {
   submitError = '1 satırda sayılan miktar girilmemiş: 0018 0012 0040 000 002';
   renderPage('/warehouse/counts?sayim=5');

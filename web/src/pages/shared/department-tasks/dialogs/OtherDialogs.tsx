@@ -454,6 +454,7 @@ export function DeliveryDialog({ task, onClose }: Props & { task: DepartmentTask
       ) : null}
       {task.is_bar ? (
         <DeliveryBarsSection
+          cardName={task.title}
           sizedLength={task.bar_length_mm ?? null}
           unit={unit}
           quantity={Number(qty || 0)}
@@ -470,12 +471,15 @@ export function DeliveryDialog({ task, onClose }: Props & { task: DepartmentTask
  * ordered in sizes, otherwise typed (length × count, as many lengths as came).
  */
 function DeliveryBarsSection({
+  cardName,
   sizedLength,
   unit,
   quantity,
   rows,
   onChange,
 }: {
+  /** The line's "code - card name": a coil (KANGAL) card takes a coil's length. */
+  cardName: string | null | undefined;
   sizedLength: number | null;
   unit: string;
   quantity: number;
@@ -511,7 +515,7 @@ function DeliveryBarsSection({
               label={index === 0 ? 'Uzunluk (m)' : undefined}
               aria-label={`Boy ${index + 1} uzunluk`}
               {...BAR_METRES_INPUT}
-              error={barMetresProblem(row.length_m)}
+              error={barMetresProblem(row.length_m, cardName)}
               value={row.length_m}
               onChange={(value) => set(index, 'length_m', value)}
               style={{ flex: 1 }}

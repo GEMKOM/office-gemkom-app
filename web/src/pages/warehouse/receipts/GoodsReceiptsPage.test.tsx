@@ -812,6 +812,54 @@ it('refuses a bar length typed in mm (MK-2026-0044: 6000 became 6 km)', async ()
   expect(within(dialog).queryByText(problem)).not.toBeInTheDocument();
 });
 
+it('takes a 100 m coil on a card whose name says KANGAL, and on no other card', async () => {
+  const base = fetchMock.getMockImplementation()!;
+  const tube = { ...ORDER_LINES[0], item_unit: 'metre', piece_kind: 'boy', reason: '' };
+  fetchMock.mockImplementation((url, init) => {
+    const u = new URL(String(url), 'https://api.test');
+    if (u.pathname === '/warehouse/goods-receipts/order-lines/') {
+      return json([
+        { ...tube, po_line: 501, item_code: 'CU-8', item_name: '8*1 BORU (KANGAL)',
+          outstanding: '100.000', receivable: '100.000' },
+        { ...tube, po_line: 502, item_code: 'CU-88', item_name: '88,9*11,3 BORU',
+          outstanding: '100.000', receivable: '100.000' },
+      ]);
+    }
+    return base(url, init);
+  });
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Yeni Mal Kabul' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Yeni Mal Kabul' });
+  const order = within(dialog).getByLabelText(/Sipariş/);
+  order.focus();
+  fireEvent.change(order, { target: { value: 'Tedarik' } });
+  fireEvent.click(await screen.findByRole('option', { name: /#41 · Tedarikçi A/, hidden: true }));
+  fireEvent.change(within(dialog).getByLabelText(/İrsaliye No/), { target: { value: 'IRS-9' } });
+  for (const code of ['CU-8', 'CU-88']) {
+    fireEvent.change(await within(dialog).findByLabelText(`${code} parça 1 boy`), { target: { value: '100' } });
+    fireEvent.change(within(dialog).getByLabelText(`${code} parça 1 adet`), { target: { value: '1' } });
+  }
+  // Only the card that is not a coil is refused, and it says what a coil needs.
+  const problem =
+    'Boy 100 m olamaz; en fazla 20 m girilebilir. Boy metre girilir: 100 mm ise 0,1 yazın. ' +
+    'Kangal ise stok kartının adında "KANGAL" yazmalı.';
+  expect(within(dialog).getAllByText(problem)).toHaveLength(1);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve İşle' }));
+  expect(notify.warning).toHaveBeenCalledWith(`CU-88: ${problem}`);
+  const posted = () =>
+    calls().find((c) => c.method === 'POST' && c.url.pathname === '/warehouse/goods-receipts/');
+  expect(posted()).toBeUndefined();
+  // The other tube did not come: the coil is saved at its 100 m.
+  fireEvent.change(within(dialog).getByLabelText('CU-88 parça 1 boy'), { target: { value: '' } });
+  fireEvent.change(within(dialog).getByLabelText('CU-88 parça 1 adet'), { target: { value: '0' } });
+  expect(within(dialog).queryByText(problem)).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve İşle' }));
+  await waitFor(() => expect(posted()).toBeDefined());
+  expect(posted()!.body).toMatchObject({
+    lines: [{ po_line: 501, pieces: [{ length_mm: '100000', quantity: 1 }] }],
+  });
+});
+
 it('shows a bar line pieces first: in the pending list and in the receive window', async () => {
   const sized = { pieces: '3 adet × 6 m', total: 'toplam 18 m · 110 kg' };
   const BAR_PENDING = {

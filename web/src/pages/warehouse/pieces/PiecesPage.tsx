@@ -695,7 +695,10 @@ function pieceSize(
   if (card.kind === 'plate') return plateSizeError(plate) ?? plateSizeInput(plate);
   if (!(Number(lengthMm) > 0)) return 'Boy (m) girin';
   return (
-    barMetresProblem(Number(lengthMm) / 1000) ?? { width_mm: null, length_mm: String(lengthMm) }
+    barMetresProblem(Number(lengthMm) / 1000, card.name) ?? {
+      width_mm: null,
+      length_mm: String(lengthMm),
+    }
   );
 }
 
@@ -838,7 +841,7 @@ function NewPiecesModal({ onClose, kind }: { onClose: () => void; kind: PieceKin
                 <NumberInput
                   label="Boy (m)"
                   {...BAR_METRES_INPUT}
-                  error={barMetresProblem(length)}
+                  error={barMetresProblem(length, card.name)}
                   value={length}
                   onChange={setLength}
                 />
@@ -1016,7 +1019,7 @@ function LotEditModal({ piece, onClose }: { piece: MaterialPiece; onClose: () =>
       const wrong = plate
         ? plateSizeError(plateSize)
         : Number(metresToMm(length)) > 0
-          ? barMetresProblem(length)
+          ? barMetresProblem(length, piece.item_name)
           : 'Boy (m) girin';
       if (wrong) return notify.warning(wrong);
       if (!changeNote.trim()) return notify.warning('Ölçü düzeltmesi için açıklama girin');
@@ -1082,7 +1085,7 @@ function LotEditModal({ piece, onClose }: { piece: MaterialPiece; onClose: () =>
           <NumberInput
             label="Boy (m)"
             {...BAR_METRES_INPUT}
-            error={barMetresProblem(length)}
+            error={barMetresProblem(length, piece.item_name)}
             disabled={Boolean(sizeLock)}
             value={length}
             onChange={setLength}

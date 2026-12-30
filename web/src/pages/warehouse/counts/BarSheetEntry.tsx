@@ -95,7 +95,7 @@ export function BarSheetEntry({
     }
     const lengthMm = metresToMm(draft.length);
     if (!(Number(lengthMm) > 0)) return notify.warning('Boy (m) girin');
-    const tooLong = barMetresProblem(draft.length);
+    const tooLong = barMetresProblem(draft.length, card.name);
     if (tooLong) return notify.warning(tooLong);
     const quantity = Number(draft.quantity);
     if (draft.quantity === '' || !Number.isInteger(quantity) || quantity < 0) {
@@ -239,7 +239,7 @@ export function BarSheetEntry({
                 label="Boy (m)"
                 w={110}
                 {...BAR_METRES_INPUT}
-                error={Boolean(barMetresProblem(draft.length))}
+                error={Boolean(barMetresProblem(draft.length, card?.name))}
                 value={draft.length}
                 onChange={(length) => setDraft((d) => ({ ...d, length }))}
                 onKeyDown={onEnter}
