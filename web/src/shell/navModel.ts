@@ -64,17 +64,34 @@ export type MenuRow =
   | { kind: 'link'; path: string; label: string; icon: string; depth: number };
 
 /**
+ * Whether the menus show this page under another entry of the same list
+ * (NavItem.under). Only while that entry is there: when the user cannot open
+ * it, the page stands on its own, with its full label.
+ */
+export function isListedUnder(item: NavItem, siblings: NavTree): boolean {
+  return item.under !== undefined && item.under in siblings;
+}
+
+/** The label a menu row shows: the short one where the page sits under its entry. */
+export function menuLabel(item: NavItem, siblings: NavTree): string {
+  return isListedUnder(item, siblings) ? (item.shortLabel ?? item.label) : item.label;
+}
+
+/**
  * Flatten a submenu for a dropdown: sections with children become a label
- * followed by their (indented) pages, at any depth.
+ * followed by their (indented) pages, at any depth. A page listed under
+ * another (NavItem.under) is a link one step in from it.
  */
 export function flattenMenu(tree: NavTree, depth = 0): MenuRow[] {
   const rows: MenuRow[] = [];
   for (const [path, item] of Object.entries(tree)) {
+    const at = isListedUnder(item, tree) ? depth + 1 : depth;
+    const label = menuLabel(item, tree);
     if (hasChildren(item)) {
-      rows.push({ kind: 'label', path, label: item.label, icon: item.icon, depth });
-      rows.push(...flattenMenu(item.children, depth + 1));
+      rows.push({ kind: 'label', path, label, icon: item.icon, depth: at });
+      rows.push(...flattenMenu(item.children, at + 1));
     } else {
-      rows.push({ kind: 'link', path, label: item.label, icon: item.icon, depth });
+      rows.push({ kind: 'link', path, label, icon: item.icon, depth: at });
     }
   }
   return rows;

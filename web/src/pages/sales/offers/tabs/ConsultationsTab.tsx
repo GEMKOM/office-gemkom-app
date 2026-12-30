@@ -1,4 +1,4 @@
-import { ActionIcon, Anchor, Button, Group } from '@mantine/core';
+import { ActionIcon, Anchor, Button } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -8,15 +8,9 @@ import {
   type ConsultationFile,
   type ConsultationTask,
 } from '@/api/sales/offers';
-import {
-  DataTable,
-  FaIcon,
-  notify,
-  StatusBadge,
-  type DataTableColumn,
-  type StatusFamily,
-} from '@/ui';
-import { ConsultationCommentsModal } from '../dialogs/ConsultationCommentsModal';
+import { DataTable, FaIcon, StatusBadge, type DataTableColumn } from '@/ui';
+import { consultationStatus, copyConsultationNote } from '../consultation';
+import { ConsultationDetailModal } from '../dialogs/ConsultationDetailModal';
 import { ConsultationFormModal } from '../dialogs/ConsultationFormModal';
 import { canSendConsultations, shortDate } from '../logic';
 import { TabFooter, type TabProps } from '../OfferModal';
@@ -34,43 +28,39 @@ interface Row {
   response: string;
 }
 
-const TASK_STATUS: Record<string, { label: string; family: StatusFamily }> = {
-  pending: { label: 'Bekliyor', family: 'yellow' },
-  in_progress: { label: 'Devam Ediyor', family: 'blue' },
-  completed: { label: 'Tamamlandı', family: 'green' },
-  cancelled: { label: 'İptal', family: 'red' },
-};
+/**
+ * Long cells end in "…" past these widths; the detail window shows them whole.
+ * Together they keep the nine columns inside the offer window (96vw, at most
+ * 1400px) without a sideways scroll from a 1200px screen up, also with a long
+ * department, status and assignee; e2e/sales-offers.spec.ts measures it. The
+ * upper bounds stop the columns growing on screens wider than the window.
+ */
+const TITLE_WIDTH = 'clamp(72px, 8.5vw, 130px)';
+const NAME_WIDTH = 'clamp(72px, 7.5vw, 115px)';
+const NOTE_WIDTH = 'clamp(72px, 7.5vw, 115px)';
+const FILES_WIDTH = 'clamp(72px, 7.5vw, 108px)';
 
-async function copyNote(text: string) {
-  if (!text) {
-    notify.warning('Kopyalanacak not yok');
-    return;
-  }
-  try {
-    await navigator.clipboard.writeText(text);
-    notify.success('Not panoya kopyalandı');
-  } catch {
-    notify.error('Not kopyalanamadı');
-  }
-}
-
-/** Long notes are cut at 80 characters; the whole text is in the tooltip and the copy button. */
+/**
+ * A note on one line, cut with "…" where the column ends: the whole text is in
+ * the hover text, the copy button and the detail window.
+ */
 function NoteCell({ value }: { value: string }) {
   const full = value.trim();
   if (!full) return <>-</>;
   return (
-    <span>
-      <span title={full}>{full.length > 80 ? `${full.slice(0, 80)}…` : full}</span>
+    <span className={css.consultCell}>
+      <span className={css.consultCellText} title={full}>
+        {full}
+      </span>
       <ActionIcon
         variant="subtle"
         color="gray"
         size="xs"
-        ml={4}
         title="Notu panoya kopyala"
         aria-label="Notu panoya kopyala"
         onClick={(e) => {
           e.stopPropagation();
-          void copyNote(full);
+          void copyConsultationNote(full);
         }}
       >
         <FaIcon icon="fas fa-copy" />
@@ -79,53 +69,79 @@ function NoteCell({ value }: { value: string }) {
   );
 }
 
+/**
+ * The first file as a link and "+N" for the rest, so a task with many files
+ * stays one line; the detail window lists them all.
+ */
 function FileLinks({ files }: { files: ConsultationFile[] | undefined }) {
-  if (!files?.length) return <>-</>;
+  const first = files?.[0];
+  if (!files || !first) return <>-</>;
+  const name = first.filename || first.name || 'Dosya';
+  const more = files.length - 1;
   return (
-    <Group gap={4}>
-      {files.map((f) => {
-        const name = f.filename || f.name || 'Dosya';
-        return (
-          <Anchor
-            key={f.id}
-            href={f.file_url}
-            target="_blank"
-            rel="noopener"
-            className={css.fileChip}
-            title={name}
-          >
-            {name}
-          </Anchor>
-        );
-      })}
-    </Group>
+    <span className={css.consultCell}>
+      <Anchor
+        href={first.file_url ?? undefined}
+        target="_blank"
+        rel="noopener"
+        className={css.fileChip}
+        title={name}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {name}
+      </Anchor>
+      {more > 0 ? (
+        <span
+          className={css.fileMore}
+          title={files
+            .slice(1)
+            .map((f) => f.filename || f.name || 'Dosya')
+            .join('\n')}
+          aria-label={`ve ${more} dosya daha`}
+        >
+          +{more}
+        </span>
+      ) : null}
+    </span>
   );
 }
 
 const columns: DataTableColumn<Row>[] = [
-  { key: 'department', header: 'Departman', sortable: true },
-  { key: 'title', header: 'Başlık', sortable: true },
+  { key: 'department', header: 'Departman', sortable: true, maxWidth: NAME_WIDTH },
+  { key: 'title', header: 'Başlık', sortable: true, maxWidth: TITLE_WIDTH },
   {
     key: 'status',
     header: 'Durum',
     align: 'center',
     render: (row) => {
-      const s = TASK_STATUS[row.status] ?? { label: row.status || '-', family: 'grey' as const };
+      const s = consultationStatus(row.status);
       return <StatusBadge color={s.family}>{s.label}</StatusBadge>;
     },
   },
-  { key: 'assigned', header: 'Atanan', sortable: true },
+  { key: 'assigned', header: 'Atanan', sortable: true, maxWidth: NAME_WIDTH },
   { key: 'deadline', header: 'Hedef Tarih', sortable: true },
-  { key: 'notes', header: 'Not', render: (row) => <NoteCell value={row.notes} /> },
-  { key: 'response', header: 'Yanıt Notu', render: (row) => <NoteCell value={row.response} /> },
+  {
+    key: 'notes',
+    header: 'Not',
+    maxWidth: NOTE_WIDTH,
+    render: (row) => <NoteCell value={row.notes} />,
+  },
+  {
+    key: 'response',
+    header: 'Yanıt Notu',
+    maxWidth: NOTE_WIDTH,
+    render: (row) => <NoteCell value={row.response} />,
+  },
   {
     key: 'shared',
     header: 'Paylaşılan dosyalar',
+    maxWidth: FILES_WIDTH,
     render: (row) => <FileLinks files={row.task.shared_files} />,
   },
   {
     key: 'completion',
     header: 'Yanıt dosyaları',
+    maxWidth: FILES_WIDTH,
     render: (row) => <FileLinks files={row.task.completion_files} />,
   },
 ];
@@ -135,14 +151,14 @@ export function ConsultationsTab({ offer }: TabProps) {
   const query = useQuery(offerConsultationsQueryOptions(offer.id));
   const [sending, setSending] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
-  // ?consult_task=<id> (a comment notification's link) opens that task's comments.
+  // ?consult_task=<id> (a comment notification's link) opens that task's detail window.
   const [searchParams, setSearchParams] = useSearchParams();
-  const [comments, setComments] = useState<number | null>(() => {
+  const [detail, setDetail] = useState<{ taskId: number; toComments?: boolean } | null>(() => {
     const linked = Number(searchParams.get('consult_task'));
-    return Number.isInteger(linked) && linked > 0 ? linked : null;
+    return Number.isInteger(linked) && linked > 0 ? { taskId: linked, toComments: true } : null;
   });
-  const closeComments = () => {
-    setComments(null);
+  const closeDetail = () => {
+    setDetail(null);
     if (searchParams.has('consult_task')) {
       setSearchParams(
         (prev) => {
@@ -194,12 +210,13 @@ export function ConsultationsTab({ offer }: TabProps) {
           columns={columns}
           getRowId={(row) => String(row.task.id)}
           loading={query.isPending}
+          onRowClick={(row) => setDetail({ taskId: row.task.id })}
           rowActions={(row) => [
             {
               key: 'view_consultation_comments',
-              label: 'Yorumlar',
+              label: 'Detay ve Yorumlar',
               icon: 'fas fa-comments',
-              onClick: () => setComments(row.task.id),
+              onClick: () => setDetail({ taskId: row.task.id }),
             },
             {
               key: 'edit_consultation',
@@ -218,11 +235,13 @@ export function ConsultationsTab({ offer }: TabProps) {
       {editing !== null ? (
         <ConsultationFormModal offer={offer} taskId={editing} onClose={() => setEditing(null)} />
       ) : null}
-      {comments !== null ? (
-        <ConsultationCommentsModal
+      {detail !== null ? (
+        <ConsultationDetailModal
           offerId={offer.id}
-          taskId={comments}
-          onClose={closeComments}
+          offerNo={offer.offer_no}
+          taskId={detail.taskId}
+          toComments={detail.toComments}
+          onClose={closeDetail}
         />
       ) : null}
 

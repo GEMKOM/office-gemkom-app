@@ -807,13 +807,25 @@ function sameRowProps<T>(a: RowProps<T>, b: RowProps<T>): boolean {
 
 const DataTableRow = memo(RowImpl, sameRowProps) as <T>(props: RowProps<T>) => ReactElement;
 
-function SortIcon({ dir }: { dir: SortDir | null }) {
+/**
+ * The sort mark of a header. `before`: it leads the text instead of following
+ * it, for right-aligned columns, so the header's last letter stands over the
+ * last digit of the values and not one mark's width to their left.
+ */
+function SortIcon({ dir, before = false }: { dir: SortDir | null; before?: boolean }) {
   const icon =
     dir === 'asc' ? 'fas fa-sort-up' : dir === 'desc' ? 'fas fa-sort-down' : 'fas fa-sort';
   return (
     <FaIcon
       icon={icon}
-      style={{ marginLeft: 4, opacity: dir ? 1 : 0.35 }}
+      // Inline (not the icon font's inline-block), so no line can break between
+      // the mark and the word beside it: a narrow column wraps the header's
+      // words, never the mark alone onto a line of its own.
+      style={{
+        display: 'inline',
+        [before ? 'marginRight' : 'marginLeft']: 4,
+        opacity: dir ? 1 : 0.35,
+      }}
       color={dir ? 'var(--mantine-primary-color-filled)' : undefined}
     />
   );
@@ -1706,15 +1718,23 @@ export function DataTable<T extends RowData>(props: DataTableProps<T>) {
   const [exporting, setExporting] = useState(false);
   const handleExport = async () => {
     if (!exportable) return;
-    const exportRows = table.getPrePaginatedRowModel().rows.map((row) => row.original);
-    if (exportRows.length === 0) {
+    const loaded = table.getPrePaginatedRowModel().rows.map((row) => row.original);
+    if (loaded.length === 0) {
       notify.warning('Dışa aktarılacak veri bulunamadı');
       return;
     }
     setExporting(true);
     try {
+      // A server-paged list hands over every matching row, not only this page.
+      const exportRows = exportable.rows ? await exportable.rows() : loaded;
+      if (exportRows.length === 0) {
+        notify.warning('Dışa aktarılacak veri bulunamadı');
+        return;
+      }
       const { exportToExcel } = await import('./exportExcel');
-      const written = exportable.columns ? exportable.columns(visibleColumns) : exportColumns;
+      const written = exportable.columns
+        ? exportable.columns(visibleColumns, exportRows)
+        : exportColumns;
       await exportToExcel(exportRows, written, exportable);
     } catch (error) {
       notify.error(error, { fallback: 'Dışa aktarma sırasında hata oluştu' });
@@ -1997,9 +2017,10 @@ export function DataTable<T extends RowData>(props: DataTableProps<T>) {
                           c="inherit"
                           className={tableClasses.sortButton}
                         >
+                          {column.align === 'right' ? <SortIcon dir={dir} before /> : null}
                           {column.header}
                           {pen}
-                          <SortIcon dir={dir} />
+                          {column.align === 'right' ? null : <SortIcon dir={dir} />}
                         </UnstyledButton>
                       ) : (
                         <>
