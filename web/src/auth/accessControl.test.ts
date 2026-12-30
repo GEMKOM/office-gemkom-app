@@ -134,6 +134,32 @@ describe('hasRouteAccess', () => {
     expect(hasRouteAccess('/warehouse/job-parts')).toBe(false);
   });
 
+  it('opens Mamul to the warehouse and to whoever keeps the list', () => {
+    grant({});
+    expect(hasRouteAccess('/warehouse/finished-goods')).toBe(false);
+    grant({ access_warehouse: page('/warehouse/') });
+    expect(hasRouteAccess('/warehouse/finished-goods?state=shipped')).toBe(true);
+    // The keeper of the list holds no Depo grant: the page opens, and so does the Depo hub.
+    grant({ manage_finished_goods: { granted: true, name: 'Mamul listesi yönetimi' } });
+    expect(hasRouteAccess('/warehouse/finished-goods')).toBe(true);
+    expect(hasHubAccess('/warehouse')).toBe(true);
+    const depo = filterNavigationByAccess(NAVIGATION_STRUCTURE)['/warehouse'];
+    expect(Object.keys(depo?.children?.['/warehouse#stoklar']?.children ?? {})).toEqual([
+      '/warehouse/finished-goods',
+    ]);
+    // Nobody else's menu changes, and the other list's loader does not get this one.
+    for (const codename of [
+      'access_manufacturing',
+      'access_planning',
+      'access_procurement',
+      'manage_job_parts',
+      'enter_stock_count',
+    ]) {
+      grant({ [codename]: { granted: true, name: codename } });
+      expect(hasRouteAccess('/warehouse/finished-goods')).toBe(false);
+    }
+  });
+
   it('opens the report center for anyone who can open one report in it', () => {
     grant({});
     expect(hasRouteAccess('/reports')).toBe(false);
