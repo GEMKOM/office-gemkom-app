@@ -1,8 +1,9 @@
 import { Alert, Checkbox, Loader, Stack, Text } from '@mantine/core';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
   countErrorMessage,
+  countKeys,
   platesPreviewQueryOptions,
   postCountPlates,
   useCountMutation,
@@ -19,7 +20,10 @@ const KEPT = 'Ayrılmış, kalır';
 
 /** What happens to a sheet nobody found: all of it goes to 0, or what a cut / talep holds stays. */
 function outcome(row: UncountedPlateRow): string {
-  return row.held > 0 ? KEPT : ZEROED;
+  if (!row.held) return ZEROED;
+  // An old record of several sheets, only some of them held.
+  const zeroed = row.system - row.held;
+  return zeroed > 0 ? `${zeroed} adedi ${ZEROED}, ${row.held} adedi kalır` : KEPT;
 }
 
 const columns: DataTableColumn<UncountedPlateRow>[] = [
@@ -55,6 +59,7 @@ const columns: DataTableColumn<UncountedPlateRow>[] = [
     sortable: true,
     render: (row) => row.location_code ?? '–',
   },
+  { key: 'system', header: 'Adet', accessor: 'system', sortable: true, align: 'right' },
   { key: 'origin_label', header: 'Giriş', accessor: 'origin_label', sortable: true },
   {
     key: 'created_at',
@@ -70,7 +75,7 @@ const columns: DataTableColumn<UncountedPlateRow>[] = [
     accessor: outcome,
     sortable: true,
     render: (row) => (
-      <Text size="sm" c={row.held > 0 ? 'blue' : 'red'} fw={600}>
+      <Text size="sm" c={row.held >= row.system ? 'blue' : 'red'} fw={600}>
         {outcome(row)}
       </Text>
     ),
@@ -89,24 +94,34 @@ export interface PostPlatesModalProps {
  */
 export function PostPlatesModal({ count, onClose }: PostPlatesModalProps) {
   const preview = useQuery(platesPreviewQueryOptions(count.id));
-  const post = useCountMutation(() => postCountPlates(count.id), { movesStock: true });
-  const [checked, setChecked] = useState(false);
+  const queryClient = useQueryClient();
+  const post = useCountMutation((token: string) => postCountPlates(count.id, token), {
+    movesStock: true,
+  });
+  // Which list was ticked as looked at: another list is to be looked at again.
+  const [checkedToken, setCheckedToken] = useState<string | null>(null);
 
   const p = preview.data;
   const uncounted = p?.uncounted ?? [];
   // Sheets that go to 0 must have been looked at; nothing to look at, nothing to tick.
   const needsCheck = Boolean(p && p.to_zero > 0);
-  const canPost = Boolean(p?.ready) && !preview.isFetching && (!needsCheck || checked);
+  const checked = Boolean(p) && checkedToken === p?.token;
+  const canPost =
+    Boolean(p?.ready) && !preview.isFetching && !preview.isError && (!needsCheck || checked);
 
   const doPost = async () => {
+    if (!p) return;
     try {
-      await post.mutateAsync(undefined);
-      notify.success(`${count.number} sacları Sac Stoğu'na işlendi`);
+      await post.mutateAsync(p.token);
+      notify.success(
+        `${count.number} sacları işlendi: ${p.new} sac stoğa girdi, ${p.to_zero} sac 0'a çekildi`,
+      );
       onClose();
     } catch (error) {
       notify.error(countErrorMessage(error, 'Saclar işlenemedi'));
-      // What stopped it may have changed the list too.
-      void preview.refetch();
+      // What stopped it may have changed the list too; and an answer that never came
+      // may have been a yes, so the count is read again as well (with the list).
+      void queryClient.invalidateQueries({ queryKey: countKeys.all });
     }
   };
 
@@ -127,8 +142,8 @@ export function PostPlatesModal({ count, onClose }: PostPlatesModalProps) {
     >
       <Stack gap="md">
         <Text size="sm">
-          Yalnız bu sayımın sac satırları stoğa işlenir; böylece sayılan saclar kesim için
-          seçilebilir. Raflar, boylar ve sayımın geri kalanı açık kalır.
+          Bu sayımın yalnız sacları stoğa işlenir; böylece sayılan saclar kesim için seçilebilir.
+          Raflar, boylar ve sayımın geri kalanı açık kalır.
         </Text>
         {preview.isPending ? (
           <Stack align="center" gap="xs" py="lg">
@@ -174,13 +189,20 @@ export function PostPlatesModal({ count, onClose }: PostPlatesModalProps) {
             </Stack>
             <Alert color="red" icon={<FaIcon icon="fas fa-exclamation-triangle" />}>
               Bu işlem geri alınamaz. İşlendikten sonra bu sayıma sac satırı eklenemez ve sac
-              föyleri geri gönderilemez; sonradan bulunan sac Sac Stoğu&apos;ndan eklenir. Sayım
-              işlenirken saclar bir daha işlenmez.
+              föyleri geri gönderilemez; sonradan bulunan sac Sac Stoğu&apos;ndan yeni kodla
+              eklenir. Sayım işlenirken saclar bir daha işlenmez.
             </Alert>
+            {p.empty_sheets.length ? (
+              <Alert color="orange" icon={<FaIcon icon="fas fa-file-alt" />}>
+                Hiç satır girilmemiş Sac föyü: <b>{p.empty_sheets.join(', ')}</b>. Üzerinde yazılmış
+                sac varsa önce föyü girip onaylatın; saclar işlendikten sonra bu föy girilemez ve
+                kodları kullanılamaz.
+              </Alert>
+            ) : null}
             {uncounted.length ? (
               <DataTable<UncountedPlateRow>
                 columnsKey="stock-count-plates-preview"
-                title={`Kimsenin saymadığı saclar (${uncounted.length})`}
+                title={`Kimsenin saymadığı saclar (${p.to_zero + p.kept})`}
                 icon="fas fa-search-minus"
                 columns={columns}
                 data={uncounted}
@@ -193,7 +215,7 @@ export function PostPlatesModal({ count, onClose }: PostPlatesModalProps) {
             {needsCheck ? (
               <Checkbox
                 checked={checked}
-                onChange={(event) => setChecked(event.currentTarget.checked)}
+                onChange={(event) => setCheckedToken(event.currentTarget.checked ? p.token : null)}
                 label={`Listeyi kontrol ettim: 0'a çekilecek ${p.to_zero} sac depoda yok.`}
               />
             ) : null}

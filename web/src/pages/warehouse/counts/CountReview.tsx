@@ -352,8 +352,12 @@ export function CountReview({
     });
   };
 
+  // Plates booked ahead of the rest (Sacları İşle) are not sent back to count,
+  // nor are those ticked before they were booked.
+  const platesPosted = Boolean(count.plates_posted_at);
+  const picked = [...selected.values()].filter((r) => !(platesPosted && r.kind === 'plate'));
+
   const doRecount = async () => {
-    const picked = [...selected.values()];
     if (!picked.length) return;
     const ok = await confirm({
       title: 'Tekrar Saydır',
@@ -412,8 +416,7 @@ export function CountReview({
       getRowId={(row) => row.key}
       loading={review.isFetching}
       selection={
-        // Plates booked ahead of the rest (Sacları İşle) are not sent back to count.
-        mode.reviewing && !(kind === 'plate' && count.plates_posted_at)
+        mode.reviewing && !(kind === 'plate' && platesPosted)
           ? { selectedIds: [...selected.keys()], onChange: changeSelection }
           : undefined
       }
@@ -493,11 +496,11 @@ export function CountReview({
                 <Button
                   variant="default"
                   leftSection={<FaIcon icon="fas fa-redo" />}
-                  disabled={!selected.size}
+                  disabled={!picked.length}
                   loading={recount.isPending}
                   onClick={() => void doRecount()}
                 >
-                  {selected.size ? `Tekrar Saydır (${selected.size})` : 'Tekrar Saydır'}
+                  {picked.length ? `Tekrar Saydır (${picked.length})` : 'Tekrar Saydır'}
                 </Button>
                 <Button
                   leftSection={

@@ -27,6 +27,8 @@ let platesPostedAt: string | null | undefined = null;
 let preview: Record<string, unknown> = {};
 let previewFails = false;
 let postError: string | null = null;
+// What the list is once the server refused (undefined: as it was).
+let previewAfterRefusal: (() => void) | undefined;
 
 const SHEET = {
   id: 21,
@@ -146,6 +148,8 @@ const READY = () => ({
   new: 3,
   to_zero: 1,
   kept: 1,
+  empty_sheets: [],
+  token: 'list-1',
   uncounted: [
     uncounted({}),
     uncounted({
@@ -189,6 +193,7 @@ beforeEach(() => {
   preview = READY();
   previewFails = false;
   postError = null;
+  previewAfterRefusal = undefined;
   fetchMock.mockReset();
   fetchMock.mockImplementation((url, init) => {
     const method = init?.method ?? 'GET';
@@ -199,7 +204,10 @@ beforeEach(() => {
       return previewFails ? json({ detail: 'Sunucu hatası' }, 500) : json(preview);
     }
     if (method === 'POST' && path === `${base}post-plates/`) {
-      if (postError) return json({ detail: postError }, 400);
+      if (postError) {
+        previewAfterRefusal?.();
+        return json({ detail: postError }, 400);
+      }
       platesPostedAt = '2026-12-04T12:00:00Z';
       return json(COUNT());
     }
@@ -273,12 +281,81 @@ describe('the window before the plates are booked', () => {
 
     await waitFor(() => expect(posts('/5/post-plates/')).toHaveLength(1));
     await waitFor(() =>
-      expect(notify.success).toHaveBeenCalledWith("SAY-2026-0005 sacları Sac Stoğu'na işlendi"),
+      expect(notify.success).toHaveBeenCalledWith(
+        "SAY-2026-0005 sacları işlendi: 3 sac stoğa girdi, 1 sac 0'a çekildi",
+      ),
     );
+    // Only the list that was read is booked: the server compares.
+    expect(JSON.parse(String(posts('/5/post-plates/')[0]![1]!.body))).toEqual({ token: 'list-1' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // The count now says so and does not offer it again.
     expect(await screen.findByText('Saclar işlendi')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sacları İşle' })).toBeNull();
+  });
+
+  it('wants a list that changed looked at again', async () => {
+    postError = 'Liste siz baktıktan sonra değişti';
+    previewAfterRefusal = () => {
+      preview = {
+        ...READY(),
+        to_zero: 2,
+        token: 'list-2',
+        uncounted: [
+          ...READY().uncounted,
+          uncounted({
+            key: 's57',
+            piece: 57,
+            code: 'S26-00099',
+            created_at: '2026-12-04T09:00:00Z',
+          }),
+        ],
+      };
+    };
+    renderDetail();
+    fireEvent.click(await openButton());
+    const dialog = await screen.findByRole('dialog', { name: /Sacları İşle/ });
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: /Listeyi kontrol ettim/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sacları İşle' }));
+    const again = await within(dialog).findByRole('checkbox', { name: /0'a çekilecek 2 sac/ });
+    expect(again).not.toBeChecked();
+    expect(within(dialog).getByText('S26-00099')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Sacları İşle' })).toBeDisabled();
+    postError = null;
+    fireEvent.click(again);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sacları İşle' }));
+    await waitFor(() => expect(posts('/5/post-plates/')).toHaveLength(2));
+    expect(JSON.parse(String(posts('/5/post-plates/')[1]![1]!.body))).toEqual({ token: 'list-2' });
+  });
+
+  it('does not book a list it could not read again', async () => {
+    postError = 'Sunucu hatası';
+    previewAfterRefusal = () => (previewFails = true);
+    renderDetail();
+    fireEvent.click(await openButton());
+    const dialog = await screen.findByRole('dialog', { name: /Sacları İşle/ });
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: /Listeyi kontrol ettim/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sacları İşle' }));
+    expect(await within(dialog).findByText(/Liste görülmeden saclar/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Sacları İşle' })).toBeDisabled();
+  });
+
+  it('names a Sac föyü nothing was typed into, and a record only part of which stays', async () => {
+    preview = {
+      ...READY(),
+      empty_sheets: [2, 3],
+      to_zero: 2,
+      kept: 1,
+      uncounted: [uncounted({ code: null, system: 3, held: 1 })],
+    };
+    renderDetail();
+    fireEvent.click(await openButton());
+    const dialog = await screen.findByRole('dialog', { name: /Sacları İşle/ });
+    expect(await within(dialog).findByText(/Hiç satır girilmemiş Sac föyü/)).toHaveTextContent(
+      '2, 3',
+    );
+    expect(within(dialog).getAllByRole('row')[1]).toHaveTextContent(
+      "2 adedi 0'a çekilecek, 1 adedi kalır",
+    );
   });
 
   it('needs no tick when no sheet goes to 0', async () => {
@@ -356,6 +433,8 @@ describe('once the plates are booked', () => {
   it('cancelling the count says the plates stay', async () => {
     renderDetail();
     fireEvent.click(await screen.findByRole('button', { name: 'İptal' }));
-    expect(await screen.findByText(/İşlenmiş saclar stokta kalır/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/stoğa girenler ve 0'a çekilenler olduğu gibi kalır/),
+    ).toBeInTheDocument();
   });
 });

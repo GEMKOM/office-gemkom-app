@@ -235,7 +235,7 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
       title: 'Sayımı İptal Et',
       icon: 'fas fa-ban',
       message: platesPosted
-        ? `${c.number} iptal edilecek. İşlenmiş saclar stokta kalır; başka stok değişmez. Devam edilsin mi?`
+        ? `${c.number} iptal edilecek. Saclar daha önce işlendi: stoğa girenler ve 0'a çekilenler olduğu gibi kalır; başka stok değişmez. Devam edilsin mi?`
         : `${c.number} iptal edilecek; stok değişmez. Devam edilsin mi?`,
       confirmLabel: 'Evet, İptal Et',
       cancelLabel: 'Vazgeç',
@@ -299,7 +299,7 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
               ) : null}
               {canPostPlates ? (
                 <Tooltip
-                  label="Yalnız sayılan sacları stoğa işler; rafların ve boyların sayımı açık kalır"
+                  label="Sayımın yalnız saclarını stoğa işler; rafların ve boyların sayımı açık kalır. Önce ne olacağını gösterir."
                   withArrow
                   multiline
                   w={300}
@@ -489,7 +489,7 @@ export function StockCountDetail({ countId }: StockCountDetailProps) {
                     <Alert color="green" icon={<FaIcon icon="fas fa-check-double" />}>
                       Bu sayımın sacları {formatDateTime(c.plates_posted_at)} tarihinde stoğa
                       işlendi ({c.plates_posted_by_name || '-'}). Sac satırı eklenmez ve
-                      değiştirilmez; sonradan bulunan sac Sac Stoğu&apos;ndan eklenir.
+                      değiştirilmez; sonradan bulunan sac Sac Stoğu&apos;ndan yeni kodla eklenir.
                     </Alert>
                   ) : null}
                   <CountSheets count={c} kind="plate" mode={plateMode} />

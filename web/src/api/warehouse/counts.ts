@@ -482,6 +482,7 @@ export type ReviewRow = CardReviewRow | PlateReviewRow | BarReviewRow;
 
 /** A sheet the system holds that nobody found on the count. */
 export interface UncountedPlateRow extends PlateReviewRow {
+  system: number;
   /** How many of it stay, held for a cut / talep (the rest goes to 0). */
   held: number;
   /** How and when the sheet came into stock: "Mal kabul", "Fire sac", "Elle giriş"… */
@@ -502,6 +503,10 @@ export interface PlatesPreview {
   to_zero: number;
   kept: number;
   uncounted: UncountedPlateRow[];
+  /** Numbers of the Sac föyleri nothing was typed into: their codes cannot be used afterwards. */
+  empty_sheets: number[];
+  /** Goes back with the booking: a list that changed since it was read is refused. */
+  token: string;
 }
 
 export interface ReviewParams {
@@ -887,10 +892,14 @@ export function platesPreviewQueryOptions(id: number) {
 
 /**
  * Sacları İşle (approver only): the count's plates into Sac Stoğu now; the
- * count stays open for its cards and bars. Not undone.
+ * count stays open for its cards and bars. Not undone. `token`: of the preview
+ * that was read; only that list is booked.
  */
-export function postCountPlates(id: number) {
-  return apiFetch<StockCount>(`${detail(id)}post-plates/`, { method: 'POST' });
+export function postCountPlates(id: number, token: string) {
+  return apiFetch<StockCount>(`${detail(id)}post-plates/`, {
+    method: 'POST',
+    body: { token },
+  });
 }
 
 export function cancelStockCount(id: number) {
