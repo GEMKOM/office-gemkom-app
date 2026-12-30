@@ -2,6 +2,7 @@ import { authedFetch } from '@/auth/authService';
 import { ModalsProvider } from '@mantine/modals';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useLocation } from 'react-router';
+import { utils, write } from 'xlsx';
 import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
 import { EquipmentPage } from './EquipmentPage';
@@ -156,8 +157,13 @@ it('the create form validates and posts the legacy payload with merged JSON', as
   fireEvent.change(within(dialog).getByRole('textbox', { name: /^Ad(?!et)/ }), {
     target: { value: 'Mikrometre' },
   });
-  fireEvent.change(within(dialog).getByLabelText('Tip'), { target: { value: 'instrument' } });
+  fireEvent.click(within(dialog).getByLabelText('Tip'));
+  // (The dropdown is still mid-transition in jsdom, hence hidden: true.)
+  fireEvent.click(await screen.findByRole('option', { name: 'Ölçü aleti', hidden: true }));
   fireEvent.change(within(dialog).getByLabelText('Adet'), { target: { value: '4' } });
+  fireEvent.change(within(dialog).getByLabelText('Açıklama'), { target: { value: ' kutuda ' } });
+  fireEvent.change(within(dialog).getByLabelText('Seri No'), { target: { value: ' S-9 ' } });
+  fireEvent.click(within(dialog).getByLabelText('Kalibrasyon gerekli'));
   fireEvent.change(within(dialog).getByLabelText('Ek Alanlar (JSON)'), {
     target: { value: '{"serial":"123"}' },
   });
@@ -169,10 +175,15 @@ it('the create form validates and posts the legacy payload with merged JSON', as
   expect(post.body).toEqual({
     code: null,
     name: 'Mikrometre',
+    description: 'kutuda',
     asset_type: 'instrument',
     category: null,
     location: null,
     is_active: true,
+    serial_no: 'S-9',
+    needs_calibration: true,
+    calibrated_on: null,
+    calibration_due_on: null,
     quantity: 4,
     serial: '123',
   });
@@ -201,10 +212,16 @@ it('edits a row with PATCH and keeps the modal open on failure', async () => {
   expect(patches[1]!.body).toEqual({
     code: null,
     name: 'Darbeli Matkap',
+    description: null,
+    // A kind typed in by hand on an old record is kept as it is.
     asset_type: 'tool',
     category: null,
     location: null,
     is_active: false,
+    serial_no: '',
+    needs_calibration: false,
+    calibrated_on: null,
+    calibration_due_on: null,
     quantity: 1,
   });
 });
@@ -235,4 +252,216 @@ it('deletes only after the confirm', async () => {
   await waitFor(() => expect(calls().some((c) => c.method === 'DELETE')).toBe(true));
   expect(calls().find((c) => c.method === 'DELETE')!.url.pathname).toBe('/equipment/items/1/');
   await waitFor(() => expect(listCalls().length).toBeGreaterThan(1));
+});
+
+// ---- calibration, and loading a list from Excel ----
+
+const LOAD = {
+  id: 7,
+  file_name: 'takimhane.xlsx',
+  note: 'ilk yükleme',
+  item_count: 12,
+  created_at: '2026-12-30T11:00:00Z',
+  created_by_name: 'Deneme Kullanıcı',
+  cancelled_at: null,
+  cancelled_by_name: null,
+};
+const CHECKED = {
+  rows: [
+    {
+      row: 2,
+      sheet: 'Liste',
+      code: 'T-1',
+      name: 'Ø6 RAYBA',
+      asset_type: 'cutting_tool',
+      asset_type_label: 'Kesici takım',
+      category: 'Rayba',
+      location: 'Atölye',
+      quantity: 3,
+      description: 'RAFTA',
+      serial_no: '',
+      needs_calibration: false,
+      calibrated_on: null,
+      calibration_due_on: null,
+      errors: [],
+      warnings: ['Bu adla kayıt zaten var: ELLE-1.'],
+    },
+    {
+      row: 3,
+      sheet: 'Liste',
+      code: 'O-1',
+      name: 'DİJİTAL KUMPAS',
+      asset_type: 'instrument',
+      asset_type_label: 'Ölçü aleti',
+      category: 'Kumpas',
+      location: 'Atölye',
+      quantity: 1,
+      description: '',
+      serial_no: '',
+      needs_calibration: true,
+      calibrated_on: null,
+      calibration_due_on: null,
+      errors: [],
+      warnings: [],
+    },
+  ],
+  ok: 2,
+  errors: 0,
+  warnings: 1,
+  pieces: 4,
+  needs_calibration: 1,
+};
+
+/** The page as an admin sees it; `checked` is what the preview answers. */
+function asAdmin(checked: unknown = CHECKED) {
+  fetchMock.mockImplementation((url, init) => {
+    const method = init?.method ?? 'GET';
+    const path = new URL(String(url)).pathname;
+    if (method === 'GET' && path === '/equipment/items/') {
+      return json({ count: 2, next: null, previous: null, results: ITEMS, can_manage: true });
+    }
+    if (method === 'GET' && path === '/equipment/loads/') {
+      return json({ count: 1, next: null, previous: null, results: [LOAD] });
+    }
+    if (path === '/equipment/loads/preview/') return json(checked);
+    if (method === 'POST' && path === '/equipment/loads/') return json(LOAD, 201);
+    if (path === '/equipment/loads/7/cancel/') return json({ ...LOAD, cancelled_at: 'x' });
+    return json({ detail: 'not mocked' }, 404);
+  });
+}
+const sent = (path: string) => calls().find((c) => c.method === 'POST' && c.url.pathname === path);
+
+function toolFile() {
+  const book = utils.book_new();
+  utils.book_append_sheet(
+    book,
+    utils.aoa_to_sheet([
+      ['Kod', 'Ad', 'Tip', 'Kategori', 'Lokasyon', 'Adet', 'Açıklama', 'Kalibrasyon Gerekli'],
+      ['T-1', 'Ø6 RAYBA', 'Kesici takım', 'Rayba', 'Atölye', 3, 'RAFTA'],
+      ['O-1', 'DİJİTAL KUMPAS', 'Ölçü aleti', 'Kumpas', 'Atölye', 1, '', 'Evet'],
+    ]),
+    'Liste',
+  );
+  return new File([write(book, { type: 'array', bookType: 'xlsx' })], 'takimhane.xlsx');
+}
+
+it('shows the kind in Turkish, the note under the name and the calibration state', async () => {
+  fetchMock.mockImplementation(() =>
+    json({
+      count: 1,
+      results: [
+        {
+          ...ITEMS[0],
+          description: 'KALİBRASYON GEREKLİ',
+          serial_no: 'S-9',
+          needs_calibration: true,
+          calibration_due_on: '2027-01-10',
+          calibration_state: 'needed',
+        },
+      ],
+    }),
+  );
+  renderPage();
+  const row = (await screen.findByText('Kumpas')).closest('tr')!;
+  expect(within(row).getByText('Ölçü aleti')).toBeInTheDocument();
+  expect(within(row).getByText('KALİBRASYON GEREKLİ')).toBeInTheDocument();
+  expect(within(row).getByText('S-9')).toBeInTheDocument();
+  expect(within(row).getByText('Kalibrasyon gerekli')).toBeInTheDocument();
+  expect(within(row).getByText('Sonraki 10.01.2027')).toBeInTheDocument();
+});
+
+it('asks the backend for the tools that need calibration, and for one load', async () => {
+  renderPage('/planning/inventory/equipment?calibration=attention&load=7');
+  await screen.findByText('Kumpas');
+  expect(Object.fromEntries(listCalls()[0]!.url.searchParams)).toEqual({
+    calibration: 'attention',
+    load: '7',
+    page: '1',
+    page_size: '20',
+  });
+  expect(screen.getByText(/7 numaralı yüklemenin eklediği kayıtlar/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Tümünü Göster' }));
+  await waitFor(() => expect(listCalls().at(-1)!.url.searchParams.has('load')).toBe(false));
+  expect(listCalls().at(-1)!.url.searchParams.get('calibration')).toBe('attention');
+});
+
+it('leaves out loading and the loads list for someone who is not an admin', async () => {
+  renderPage('/planning/inventory/equipment?tab=loads');
+  expect(await screen.findByText('Kumpas')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: "Excel'den Yükle" })).not.toBeInTheDocument();
+  expect(screen.queryByText('Yüklemeler')).not.toBeInTheDocument();
+  expect(calls().some((c) => c.url.pathname.startsWith('/equipment/loads/'))).toBe(false);
+});
+
+it('checks the Excel first and saves it only when asked', async () => {
+  asAdmin();
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: "Excel'den Yükle" }));
+  await screen.findByText(/Kaydedene kadar hiçbir şey değişmez/);
+  fireEvent.change(document.querySelector('input[type="file"]')!, {
+    target: { files: [toolFile()] },
+  });
+  expect(await screen.findByText(/2 kayıt eklenecek, toplam 4 adet/)).toBeInTheDocument();
+  expect(sent('/equipment/loads/preview/')!.body).toEqual({
+    rows: [
+      expect.objectContaining({ row: 2, sheet: 'Liste', code: 'T-1', quantity: '3' }),
+      expect.objectContaining({ row: 3, code: 'O-1', quantity: '1', needs_calibration: 'Evet' }),
+    ],
+  });
+  expect(sent('/equipment/loads/')).toBeUndefined();
+  const dialog = screen.getByRole('dialog');
+  expect(within(dialog).getByText('Okunan sayfalar: Liste (2 satır)')).toBeInTheDocument();
+  expect(within(dialog).getByText('RAFTA')).toBeInTheDocument();
+  expect(within(dialog).getByText('Bu adla kayıt zaten var: ELLE-1.')).toBeInTheDocument();
+  expect(within(dialog).getByText('Kalibrasyon gerekli')).toBeInTheDocument();
+
+  fireEvent.click(within(dialog).getByRole('button', { name: '2 kaydı ekle' }));
+  await waitFor(() =>
+    expect(sent('/equipment/loads/')!.body).toMatchObject({
+      file_name: 'takimhane.xlsx',
+      note: '',
+    }),
+  );
+  expect((sent('/equipment/loads/')!.body as { rows: unknown[] }).rows).toHaveLength(2);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+it('saves nothing while a row is wrong', async () => {
+  const wrong = {
+    ...CHECKED,
+    rows: [
+      { ...CHECKED.rows[0]!, quantity: null, errors: ['Adet tam sayı olmalı: "2,5".'] },
+      CHECKED.rows[1]!,
+    ],
+    ok: 1,
+    errors: 1,
+    warnings: 0,
+  };
+  asAdmin(wrong);
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: "Excel'den Yükle" }));
+  fireEvent.change(document.querySelector('input[type="file"]')!, {
+    target: { files: [toolFile()] },
+  });
+  const dialog = await screen.findByRole('dialog');
+  expect(
+    await within(dialog).findByText(/1 satırda hata var. Hata varken hiçbir şey kaydedilmez/),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByText('Adet tam sayı olmalı: "2,5".')).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+  expect(sent('/equipment/loads/')).toBeUndefined();
+});
+
+it('takes a load back only after asking, and shows its records', async () => {
+  asAdmin();
+  renderPage('/planning/inventory/equipment?tab=loads');
+  expect(await screen.findByText('takimhane.xlsx')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Geri Al' }));
+  expect(await screen.findByText('12 kayıtlık yükleme geri alınsın mı?')).toBeInTheDocument();
+  expect(sent('/equipment/loads/7/cancel/')).toBeUndefined();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Geri Al' }));
+  await waitFor(() => expect(sent('/equipment/loads/7/cancel/')!.body).toEqual({}));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Kayıtları Gör' }));
+  await waitFor(() => expect(listCalls().at(-1)!.url.searchParams.get('load')).toBe('7'));
 });
