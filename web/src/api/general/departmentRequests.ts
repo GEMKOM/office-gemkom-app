@@ -61,6 +61,59 @@ export interface ApprovalWorkflow {
   [key: string]: unknown;
 }
 
+/**
+ * Where a request planning took over stands in purchasing. The backend reads it
+ * from planning, purchasing and Mal Kabul; nobody types it in.
+ */
+export type PurchaseStage =
+  | 'planning'
+  | 'to_buy'
+  | 'approval'
+  | 'in_pr'
+  | 'proforma'
+  | 'ordered'
+  | 'partially_received'
+  | 'received'
+  | 'from_stock'
+  | 'cancelled';
+
+export interface PurchaseProgressCount {
+  stage: PurchaseStage | string;
+  label: string;
+  count: number;
+}
+
+/** One planning line of the request (the detail only). */
+export interface PurchaseProgressLine {
+  id: number;
+  stage: PurchaseStage | string;
+  stage_label: string;
+  /** The row of `items` the line was made from, when planning kept it. */
+  source_item_index?: number | null;
+  item_code?: string | null;
+  item_name?: string | null;
+  item_unit?: string | null;
+  item_description?: string | null;
+  job_no?: string | null;
+  quantity?: number | string | null;
+  planning_request_number?: string | null;
+  purchase_request_number?: string | null;
+  order_no?: number | null;
+  ordered_at?: string | null;
+  expected_delivery?: string | null;
+}
+
+export interface PurchaseProgress {
+  /** The least advanced stage among the lines that are not cancelled. */
+  stage: PurchaseStage | string;
+  label: string;
+  total: number;
+  /** The lines are not all at one stage. */
+  mixed: boolean;
+  counts: PurchaseProgressCount[];
+  lines?: PurchaseProgressLine[];
+}
+
 export interface DepartmentRequest {
   id: number;
   request_number?: string | null;
@@ -84,6 +137,8 @@ export interface DepartmentRequest {
   updated_at?: string | null;
   planning_request_keys?: string[] | null;
   purchase_request_keys?: string[] | null;
+  /** Only on a transferred request that has planning lines. */
+  purchase_progress?: PurchaseProgress | null;
   /** A workshop fason request: its job on the Fason page (/general/fason?job=). */
   fason_job_id?: number | null;
   /** The user's own decision and when (decided_by_me only). */
