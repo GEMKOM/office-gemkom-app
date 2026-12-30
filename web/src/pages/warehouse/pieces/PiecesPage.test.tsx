@@ -1,3 +1,4 @@
+import { itemKeys } from '@/api/procurement/items';
 import { authedFetch } from '@/auth/authService';
 import { ModalsProvider } from '@mantine/modals';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -475,7 +476,10 @@ it('shows the new sheets their codes to write on them, with a print', async () =
 });
 
 it('sends a lot to a supplier (fason) from its detail', async () => {
-  renderPage('/warehouse/plate-stock?piece=2');
+  const { queryClient } = renderPage('/warehouse/plate-stock?piece=2');
+  // Stok Kartları lists what the pieces of a card add up to: a list read before the move.
+  const cardList = [...itemKeys.all, 'list', { page: 1 }];
+  queryClient.setQueryData(cardList, { count: 0, results: [] });
   expect(await screen.findByText('Fire sac #1053')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Taşı / Fasona Gönder' }));
   const dialog = await screen.findByRole('dialog', { name: /Taşı \/ Fasona Gönder/ });
@@ -494,6 +498,8 @@ it('sends a lot to a supplier (fason) from its detail', async () => {
   await waitFor(() => expect(notify.success).toHaveBeenCalled());
   const move = calls().find((c) => c.url.pathname === '/warehouse/pieces/2/move/');
   expect(move!.body).toEqual({ quantity: 1, note: '', supplier: 5, job_no: '' });
+  // ...is read again the next time the page is opened, not shown stale.
+  expect(queryClient.getQueryState(cardList)?.isInvalidated).toBe(true);
 });
 
 it('lists the cards with what each is missing', async () => {

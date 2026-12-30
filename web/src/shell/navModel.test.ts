@@ -3,8 +3,10 @@ import {
   findParent,
   findTrail,
   flattenMenu,
+  isListedUnder,
   isPathActive,
   isUnbuiltGeneralPage,
+  menuLabel,
   withoutPaths,
 } from './navModel';
 
@@ -43,6 +45,55 @@ describe('navModel', () => {
       ['label', '/general/overtime', 0],
       ['link', '/general/overtime/pending', 1],
       ['link', '/isg/issues', 0],
+    ]);
+  });
+
+  it('sets a page in under the entry it is listed under, with its short label', () => {
+    const stock: NavTree = {
+      '/stock/cards': leaf('Stok Kartları'),
+      '/stock/free': { ...leaf('Hammadde'), under: '/stock/cards' },
+      '/stock/plates': { ...leaf('Sac Stoğu'), shortLabel: 'Sac', under: '/stock/cards' },
+      '/stock/equipment': leaf('Ekipman'),
+    };
+    expect(flattenMenu(stock, 1).map((r) => [r.kind, r.label, r.depth])).toEqual([
+      ['link', 'Stok Kartları', 1],
+      ['link', 'Hammadde', 2],
+      ['link', 'Sac', 2],
+      ['link', 'Ekipman', 1],
+    ]);
+    // Without the entry (the user cannot open it) the pages stand on their own, full label.
+    const withoutCards = withoutPaths(stock, ['/stock/cards']);
+    expect(flattenMenu(withoutCards).map((r) => [r.label, r.depth])).toEqual([
+      ['Hammadde', 0],
+      ['Sac Stoğu', 0],
+      ['Ekipman', 0],
+    ]);
+    expect(isListedUnder(stock['/stock/plates']!, stock)).toBe(true);
+    expect(isListedUnder(stock['/stock/plates']!, withoutCards)).toBe(false);
+    expect(menuLabel(stock['/stock/equipment']!, stock)).toBe('Ekipman');
+  });
+
+  it('lists the four inventories under Stok Kartları in Depo › Stoklar', () => {
+    const stoklar = NAVIGATION_STRUCTURE['/warehouse']!.children['/warehouse#stoklar']!.children;
+    expect(
+      flattenMenu(stoklar)
+        .slice(0, 7)
+        .map((r) => [r.label, r.path, r.depth]),
+    ).toEqual([
+      ['Stok Kartları', '/warehouse/stock', 0],
+      ['Hammadde', '/warehouse/raw-materials', 1],
+      ['İş Emri', '/warehouse/job-stock', 1],
+      ['Sac', '/warehouse/plate-stock', 1],
+      ['Boy', '/warehouse/bar-stock', 1],
+      // Not a view of the stock cards: a row of its own, after the four.
+      ['İş Emri Parçaları', '/warehouse/job-parts', 0],
+      ['Ekipman', '/warehouse/equipment', 0],
+    ]);
+    // They are still pages of Stoklar: the trail and the way back do not change.
+    expect(findTrail(NAVIGATION_STRUCTURE, '/warehouse/plate-stock').map((s) => s.label)).toEqual([
+      'Depo',
+      'Stoklar',
+      'Sac Stoğu',
     ]);
   });
 

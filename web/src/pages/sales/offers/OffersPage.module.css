@@ -141,6 +141,112 @@
   white-space: nowrap;
 }
 
+/* "+N": the files a Danışmalar row does not name. */
+.fileMore {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--gk-radius-sm);
+  background: var(--gk-surface-subtle);
+  color: var(--gk-ink-2);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+}
+
+/* ── Danışmalar ───────────────────────────────────────────────────── */
+
+/*
+ * One line per row, as wide as the column allows (its maxWidth, or the width
+ * the user dragged it to): the text gives way, the button and "+N" stay.
+ */
+.consultCell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.consultCell > :not(.consultCellText, .fileChip) {
+  flex: none;
+}
+
+.consultCell .fileChip {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.consultCellText {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.consultFacts {
+  display: grid;
+  gap: 10px 20px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  margin: 0 0 20px;
+  padding: 12px 14px;
+  border-radius: var(--gk-radius-md);
+  background: var(--gk-surface-subtle);
+}
+
+.consultFacts dt {
+  color: var(--gk-muted);
+  font-size: var(--mantine-font-size-xs);
+}
+
+.consultFacts dd {
+  margin: 2px 0 0;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.consultColumns {
+  display: grid;
+  gap: 22px 28px;
+  grid-template-columns: minmax(0, 1fr);
+  margin-bottom: 22px;
+}
+
+/* Each column is its own box, so the two sections start level. */
+.consultColumns > div {
+  min-width: 0;
+}
+
+@media (min-width: 992px) {
+  .consultColumns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Scrolled to from a notification's link: stop below the window's sticky header. */
+.consultComments {
+  scroll-margin-top: 88px;
+}
+
+.consultStale {
+  margin: 0 0 12px;
+  color: var(--gk-muted);
+  font-size: var(--mantine-font-size-xs);
+}
+
+.consultNote {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--gk-line);
+  border-radius: var(--gk-radius-md);
+}
+
+.consultNoteText {
+  margin: 0;
+  font-size: var(--mantine-font-size-sm);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .comment {
   margin-bottom: 12px;
   padding-bottom: 12px;

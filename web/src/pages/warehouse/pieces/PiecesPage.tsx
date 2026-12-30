@@ -18,6 +18,7 @@ import {
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
+import { itemKeys } from '@/api/procurement/items';
 import { useJobOrderOptions } from '@/api/reference';
 import { countErrorMessage } from '@/api/warehouse/counts';
 import {
@@ -674,7 +675,11 @@ function PlacePicker({
 
 function useInvalidatePieces() {
   const queryClient = useQueryClient();
-  return () => void queryClient.invalidateQueries({ queryKey: pieceKeys.all });
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: pieceKeys.all });
+    // Stok Kartları lists what these pieces add up to per card.
+    void queryClient.invalidateQueries({ queryKey: itemKeys.all });
+  };
 }
 
 // --- new pieces -------------------------------------------------------------------

@@ -14,6 +14,11 @@ export interface MenuFeature {
   /** CSS colour of the icon. Default the card's own colour. */
   iconColor?: string;
   link?: string;
+  /**
+   * Pages that belong under this one (Stok Kartları › Hammadde, İş Emri…):
+   * listed indented below it, each a link of its own.
+   */
+  children?: MenuFeature[];
 }
 
 export interface MenuCard {
@@ -74,6 +79,21 @@ function resolveLink(link: string): string {
 }
 
 /**
+ * The features the user may open. A feature with pages under it keeps the
+ * ones that are granted; when its own page is not, it stays as their heading
+ * (no link) while one of them is left, and goes with the last of them.
+ */
+function visibleFeatures(features: MenuFeature[]): MenuFeature[] {
+  return features.flatMap((feature) => {
+    const granted = !feature.link || hasRouteAccess(resolveLink(feature.link));
+    if (!feature.children) return granted ? [feature] : [];
+    const children = visibleFeatures(feature.children);
+    if (granted) return [{ ...feature, children }];
+    return children.length > 0 ? [{ ...feature, link: undefined, children }] : [];
+  });
+}
+
+/**
  * Same rule as legacy MenuComponent.visibleCards(): a card whose own link is
  * not granted goes; ungranted feature links go; a link-less card goes once
  * none of its features is left; a link-less card without features stays.
@@ -82,11 +102,9 @@ export function visibleMenuCards(cards: MenuCard[]): MenuCard[] {
   return cards.flatMap((card) => {
     if (card.link && !hasRouteAccess(resolveLink(card.link))) return [];
     const features = card.features ?? [];
-    const visibleFeatures = features.filter(
-      (feature) => !feature.link || hasRouteAccess(resolveLink(feature.link)),
-    );
-    if (!card.link && features.length > 0 && visibleFeatures.length === 0) return [];
-    return [{ ...card, features: visibleFeatures }];
+    const shown = visibleFeatures(features);
+    if (!card.link && features.length > 0 && shown.length === 0) return [];
+    return [{ ...card, features: shown }];
   });
 }
 
@@ -105,6 +123,39 @@ function usePermissionsVersion(): number {
 
 function isFromLink(event: MouseEvent) {
   return event.target instanceof Element && event.target.closest('a') !== null;
+}
+
+/** A card's pages, one row each; a page's own pages follow it, indented. */
+function FeatureLinks({ features, className }: { features: MenuFeature[]; className?: string }) {
+  return (
+    <ul className={className}>
+      {features.map((feature, index) => {
+        const content = (
+          <>
+            {feature.icon ? (
+              <FaIcon
+                icon={feature.icon}
+                color={feature.iconColor ?? 'var(--fam-fg)'}
+                style={{ width: 16 }}
+              />
+            ) : null}
+            {feature.label}
+            {feature.link ? (
+              <i className={`fas fa-chevron-right ${classes.hubLinkChevron}`} aria-hidden />
+            ) : null}
+          </>
+        );
+        return (
+          <li key={index}>
+            {feature.link ? <AppLink to={feature.link}>{content}</AppLink> : <span>{content}</span>}
+            {feature.children && feature.children.length > 0 ? (
+              <FeatureLinks features={feature.children} className={classes.hubSubLinks} />
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 function Card({ card, compact }: { card: MenuCard; compact: boolean }) {
@@ -155,34 +206,7 @@ function Card({ card, compact }: { card: MenuCard; compact: boolean }) {
         </div>
       ) : null}
       {card.features && card.features.length > 0 ? (
-        <ul className={classes.hubLinks}>
-          {card.features.map((feature, index) => {
-            const content = (
-              <>
-                {feature.icon ? (
-                  <FaIcon
-                    icon={feature.icon}
-                    color={feature.iconColor ?? 'var(--fam-fg)'}
-                    style={{ width: 16 }}
-                  />
-                ) : null}
-                {feature.label}
-                {feature.link ? (
-                  <i className={`fas fa-chevron-right ${classes.hubLinkChevron}`} aria-hidden />
-                ) : null}
-              </>
-            );
-            return (
-              <li key={index}>
-                {feature.link ? (
-                  <AppLink to={feature.link}>{content}</AppLink>
-                ) : (
-                  <span>{content}</span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <FeatureLinks features={card.features} className={classes.hubLinks} />
       ) : null}
     </article>
   );

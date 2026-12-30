@@ -208,14 +208,17 @@ it('renders the header and the item rows with the legacy request', async () => {
   expect(await screen.findByText('M-001')).toBeInTheDocument();
   expect(screen.getByText('Cıvata M8')).toBeInTheDocument();
   expect(screen.getByText('Kaynak Teli')).toBeInTheDocument();
-  expect(screen.getByText('12,50')).toBeInTheDocument();
+  // Hammadde, and Toplam (Hammadde + İş Emri) beside it.
+  expect(screen.getAllByText('12,50').length).toBe(2);
   expect(screen.getByText('PO')).toBeInTheDocument();
   expect(screen.getByText('YOK')).toBeInTheDocument();
   expect(within(document.getElementById('total-items-count')!).getByText('45')).toBeInTheDocument();
-  // Açılış: who opened the card and when; older cards have no record.
+  // Kart Açılışı: who opened the card and when; older cards have no record (a dash that says so).
+  expect(screen.getByRole('columnheader', { name: /^Kart Açılışı/ })).toBeInTheDocument();
   expect(screen.getByText('Ayşe Yılmaz')).toBeInTheDocument();
   expect(screen.getByText('07.12.2026')).toBeInTheDocument();
-  expect(screen.getByText('Kayıt yok')).toBeInTheDocument();
+  expect(screen.queryByText('Kayıt yok')).not.toBeInTheDocument();
+  expect(screen.getByTitle(/Kartın açılış kaydı yok/)).toHaveTextContent('–');
 
   // Active cards by default.
   expect(lastListParams()).toEqual({
@@ -541,7 +544,7 @@ it('every column sorts, sending the backend field (prices, families, stock per w
     /^Hammadde/,
     /^İş Emri/,
     /^Mamul/,
-    /^Son Birim Fiyat/,
+    /^Son Fiyat/,
     /^Fiyat Kaynağı/,
   ]) {
     expect(
@@ -550,8 +553,8 @@ it('every column sorts, sending the backend field (prices, families, stock per w
   }
   await waitFor(async () => expect(await sortBy(/^İş Emri/)).toBe('job_area_quantity'));
   await waitFor(async () => expect(await sortBy(/^Mamul/)).toBe('finished_quantity'));
-  await waitFor(async () => expect(await sortBy(/^Son Birim Fiyat/)).toBe('last_price_eur'));
-  await waitFor(async () => expect(await sortBy(/^Son Birim Fiyat/)).toBe('-last_price_eur'));
+  await waitFor(async () => expect(await sortBy(/^Son Fiyat/)).toBe('last_price_eur'));
+  await waitFor(async () => expect(await sortBy(/^Son Fiyat/)).toBe('-last_price_eur'));
   await waitFor(async () => expect(await sortBy(/^Aile/)).toBe('category__code'));
   await waitFor(async () => expect(await sortBy(/^Birim/)).toBe('unit'));
   // The URL keeps the backend field and reads it back on reload.
@@ -563,7 +566,7 @@ it('reads a backend sort field from the URL', async () => {
   renderPage('/planning/inventory/cards?ordering=-last_price_eur');
   await screen.findByText('M-001');
   expect(lastListParams().ordering).toBe('-last_price_eur');
-  expect(screen.getByRole('columnheader', { name: /^Son Birim Fiyat/ })).toHaveAttribute(
+  expect(screen.getByRole('columnheader', { name: /^Son Fiyat/ })).toHaveAttribute(
     'aria-sort',
     'descending',
   );

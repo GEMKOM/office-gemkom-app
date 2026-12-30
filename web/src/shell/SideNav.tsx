@@ -2,7 +2,7 @@ import type { NavTree } from '@/shell/navigationStructure';
 import { NavLink, ScrollArea } from '@mantine/core';
 import { useLocation } from 'react-router';
 import { FaIcon } from './FaIcon';
-import { hasChildren, isPathActive } from './navModel';
+import { hasChildren, isListedUnder, isPathActive, menuLabel } from './navModel';
 import { CountBadge } from '@/ui';
 import { useNavBadgeCount } from './navBadges';
 import { useNavigation } from './useNavigation';
@@ -13,13 +13,21 @@ function NavTreeLinks({ tree, currentPath, onOpen }: { tree: NavTree; currentPat
     const active = isPathActive(path, item, currentPath);
     const label = (
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-        {item.label}
+        {menuLabel(item, tree)}
         <CountBadge count={countFor(path, item)} label="bekleyen" />
       </span>
     );
     if (!hasChildren(item)) {
       return (
-        <NavLink key={path} label={label} leftSection={<FaIcon icon={item.icon} />} active={active} onClick={() => onOpen(path)} />
+        <NavLink
+          key={path}
+          label={label}
+          leftSection={<FaIcon icon={item.icon} />}
+          active={active}
+          onClick={() => onOpen(path)}
+          // A page listed under the entry before it (Stok Kartları › Hammadde) sits one step in.
+          pl={isListedUnder(item, tree) ? 'xl' : undefined}
+        />
       );
     }
     return (

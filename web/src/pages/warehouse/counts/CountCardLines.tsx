@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from 'react';
 import { cardLabel, itemKeys, lookupCountCard } from '@/api/procurement/items';
 import {
   countErrorMessage,
+  fetchCountCardLine,
   jobParam,
   removeStockCountLines,
   setStockCountLines,
@@ -22,8 +23,8 @@ import {
   useCountMutation,
   type StockCountLine,
 } from '@/api/warehouse/counts';
-import { formatQuantity, toNumber } from '@/lib/format';
-import { DataTable, FaIcon, notify, type DataTableColumn } from '@/ui';
+import { formatDateTime, formatQuantity, toNumber } from '@/lib/format';
+import { confirm, DataTable, FaIcon, notify, type DataTableColumn } from '@/ui';
 import {
   confirmRemoveLine,
   CountedBy,
@@ -59,6 +60,51 @@ function useCountCode() {
 const countedText = (line: StockCountLine) =>
   line.counted_quantity === null ? '' : String(toNumber(line.counted_quantity));
 
+/** Two amounts added, to the three decimals a count keeps (no 0.1 + 0.2 tails). */
+export function addQuantities(a: string | number, b: string | number): string {
+  return String(Math.round(((toNumber(a) ?? 0) + (toNumber(b) ?? 0)) * 1000) / 1000);
+}
+
+/**
+ * A found card that already has an amount on this shelf (in this box): saving
+ * the new amount would replace the one entered before, so the counter is shown
+ * both and adds on top or gives up. Changing an amount is done in its row.
+ */
+function confirmAddOnTop(
+  code: string,
+  place: string,
+  line: StockCountLine,
+  found: string,
+  total: string,
+): Promise<boolean> {
+  const who = [line.counted_by_name, line.counted_at ? formatDateTime(line.counted_at) : null]
+    .filter(Boolean)
+    .join(', ');
+  return confirm({
+    title: 'Bu kod zaten girilmiş',
+    icon: 'fas fa-layer-group',
+    message: `${code} ${place} daha önce girilmiş. Şimdi girdiğiniz miktar öncekinin üstüne eklensin mi?`,
+    description:
+      'Bu miktarı az önce siz girdiyseniz ya da önceki miktarı değiştirmek istiyorsanız Vazgeç deyin; miktar listedeki satırında düzeltilir.',
+    details: (
+      <Stack gap={2}>
+        <Text size="sm">
+          Önce girilen: <b>{formatQuantity(line.counted_quantity)}</b>
+          {who ? ` (${who})` : ''}
+        </Text>
+        <Text size="sm">
+          Şimdi girilen: <b>{formatQuantity(found)}</b>
+        </Text>
+        <Text size="sm">
+          Toplam: <b>{formatQuantity(total)}</b>
+        </Text>
+      </Stack>
+    ),
+    confirmLabel: `Üstüne ekle (toplam ${formatQuantity(total)})`,
+    cancelLabel: 'Vazgeç',
+  });
+}
+
 /**
  * A shelf's (or job box's) counter: the stock code found there, typed in full
  * (Enter goes on to the quantity), and how many, added on Ekle or Enter (back
@@ -85,13 +131,25 @@ function FoundEntryPanel({
       quantityRef.current?.focus();
     }
   }, [card]);
+  // One add at a time: a second Enter while the first is being checked or
+  // saved would enter the same amount twice.
+  const adding = useRef(false);
+  const [busy, setBusy] = useState(false);
   const add = async () => {
+    if (adding.current) return;
     if (!card) return notify.warning(codeProblem(code, NOT_COUNTED_HERE) ?? 'Stok kodunu girin');
-    if (quantity === '' || Number(quantity) < 0) return notify.warning('Sayılan miktarı girin');
-    if (await onAdd(card.id, card.code, String(quantity))) {
-      setText('');
-      setQuantity('');
-      codeRef.current?.focus();
+    if (quantity === '' || !(Number(quantity) >= 0)) return notify.warning('Sayılan miktarı girin');
+    adding.current = true;
+    setBusy(true);
+    try {
+      if (await onAdd(card.id, card.code, String(quantity))) {
+        setText('');
+        setQuantity('');
+        codeRef.current?.focus();
+      }
+    } finally {
+      adding.current = false;
+      setBusy(false);
     }
   };
   return (
@@ -137,7 +195,7 @@ function FoundEntryPanel({
           <Button
             leftSection={<FaIcon icon="fas fa-plus" />}
             disabled={!card}
-            loading={submitting}
+            loading={submitting || busy}
             onClick={() => void add()}
           >
             Ekle
@@ -273,28 +331,72 @@ export function CountCardLines({
     }
   };
 
-  const addOnShelf = async (item: number, code: string, counted: string) => {
-    if (typeof location !== 'number') return false;
+  /**
+   * A card found on the shelf / in the box. The line is (card, job, shelf), so a
+   * second amount for the same card there would replace the first: the server
+   * is asked first, and an amount already there is only ever added to, after
+   * the counter said so.
+   */
+  const addFound = async (
+    item: number,
+    code: string,
+    counted: string,
+    where: { location: number } | { jobNo: string },
+    place: string,
+  ) => {
+    let checked = false;
     try {
-      await setLines.mutateAsync([{ item, location, counted_quantity: counted }]);
-      notify.success(`${code} eklendi`);
+      const existing = await fetchCountCardLine(countId, { item, code, ...where });
+      checked = true;
+      let total = counted;
+      if (existing && existing.counted_quantity !== null) {
+        // The list may be older than this line: after Vazgeç its row is the place to look.
+        void lines.refetch();
+        total = addQuantities(existing.counted_quantity, counted);
+        if (!(await confirmAddOnTop(code, place, existing, counted, total))) return false;
+        // Read again: the total is only right for the amount that was shown.
+        checked = false;
+        const now = await fetchCountCardLine(countId, { item, code, ...where });
+        checked = true;
+        if (now?.counted_quantity !== existing.counted_quantity) {
+          notify.warning(`${code} satırı az önce değişti. Listeyi kontrol edip yeniden deneyin`);
+          void lines.refetch();
+          return false;
+        }
+      }
+      await setLines.mutateAsync([
+        {
+          item,
+          ...('location' in where ? { location: where.location } : { job_no: where.jobNo }),
+          counted_quantity: total,
+        },
+      ]);
+      notify.success(
+        total === counted
+          ? `${code} eklendi`
+          : `${code}: üstüne eklendi, toplam ${formatQuantity(total)}`,
+      );
       return true;
     } catch (error) {
-      notify.error(countErrorMessage(error, 'Kart eklenemedi'));
+      // A failed check says so itself: the server's own words alone ("HTTP 500")
+      // would not tell the counter that nothing was saved.
+      notify.error(
+        checked
+          ? countErrorMessage(error, 'Kart eklenemedi')
+          : `Satır kontrol edilemedi, kart eklenmedi: ${countErrorMessage(error, 'bağlantı hatası')}`,
+      );
       return false;
     }
   };
 
+  const addOnShelf = async (item: number, code: string, counted: string) => {
+    if (typeof location !== 'number') return false;
+    return addFound(item, code, counted, { location }, `${locationLabel ?? ''} rafında`.trim());
+  };
+
   const addInBox = async (item: number, code: string, counted: string) => {
     if (jobNo === undefined) return false;
-    try {
-      await setLines.mutateAsync([{ item, job_no: jobNo, counted_quantity: counted }]);
-      notify.success(`${code} eklendi`);
-      return true;
-    } catch (error) {
-      notify.error(countErrorMessage(error, 'Kart eklenemedi'));
-      return false;
-    }
+    return addFound(item, code, counted, { jobNo }, `${jobLabel ?? ''} kutusunda`.trim());
   };
 
   const lineLabel = (row: StockCountLine) =>
