@@ -208,7 +208,8 @@ it('renders the header and the item rows with the legacy request', async () => {
   expect(await screen.findByText('M-001')).toBeInTheDocument();
   expect(screen.getByText('Cıvata M8')).toBeInTheDocument();
   expect(screen.getByText('Kaynak Teli')).toBeInTheDocument();
-  expect(screen.getByText('12,50')).toBeInTheDocument();
+  // Hammadde, and Toplam (Hammadde + İş Emri) beside it.
+  expect(screen.getAllByText('12,50').length).toBe(2);
   expect(screen.getByText('PO')).toBeInTheDocument();
   expect(screen.getByText('YOK')).toBeInTheDocument();
   expect(within(document.getElementById('total-items-count')!).getByText('45')).toBeInTheDocument();

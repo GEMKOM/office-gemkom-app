@@ -1,8 +1,9 @@
 import { authedFetch } from '@/auth/authService';
 import { ModalsProvider } from '@mantine/modals';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { formatDateTime } from '@/lib/format';
 import { renderWithProviders } from '@/test/render';
+import { exportToExcel } from '@/ui/DataTable/exportExcel';
 import { InventoryCardsPage } from './InventoryCardsPage';
 
 // Plate / bar cards on Tüm Stok Kartları: their stock is pieces, which the
@@ -15,6 +16,7 @@ vi.mock('@/auth/authService', () => ({
   hasPerm: () => false,
 }));
 vi.mock('@/lib/backend', () => ({ backendBase: 'https://api.test' }));
+vi.mock('@/ui/DataTable/exportExcel', () => ({ exportToExcel: vi.fn(() => Promise.resolve()) }));
 
 const fetchMock = vi.mocked(authedFetch);
 
@@ -89,6 +91,7 @@ const paths = () => fetchMock.mock.calls.map(([url]) => new URL(String(url)));
 beforeEach(() => {
   items = [BAR, PLATE, UNWEIGHED, BOLT];
   fetchMock.mockReset();
+  vi.mocked(exportToExcel).mockClear();
   fetchMock.mockImplementation((url) => {
     const { pathname } = new URL(String(url));
     if (pathname === '/procurement/items/') {
@@ -263,16 +266,112 @@ it('a plate card shows its total kg; without a thickness, how many sheets and a 
   renderPage();
   const plate = await rowOf(PLATE.code);
   expect(cells(plate)).toEqual(expect.arrayContaining(['706,5 kg', '0 kg']));
-  expect(within(plate).getByText('706,5 kg')).toHaveAttribute('title', '2 sac · 706,5 kg');
+  // Hammadde, and Toplam beside İş Emri.
+  const weights = within(plate).getAllByText('706,5 kg');
+  expect(weights).toHaveLength(2);
+  expect(weights[0]).toHaveAttribute('title', '2 sac · 706,5 kg');
 
   const unweighed = await rowOf(UNWEIGHED.code);
-  const amount = within(unweighed).getByText('3 sac');
+  const [amount, totalAmount] = within(unweighed).getAllByText('3 sac');
   expect(amount).toHaveAttribute(
     'title',
     '3 sac · ağırlık hesaplanamıyor (kartta sac kalınlığı yok)',
   );
-  expect(within(unweighed).getByLabelText('Ağırlığı eksik')).toBeInTheDocument();
+  expect(totalAmount).toBeInTheDocument();
+  expect(within(unweighed).getAllByLabelText('Ağırlığı eksik')).toHaveLength(2);
   expect(within(unweighed).getAllByText('0 kg').length).toBe(2); // İş Emri, Mamul: nothing there
+});
+
+const cellOf = (row: HTMLElement, column: string) =>
+  row.querySelector<HTMLElement>(`td[data-col="${column}"]`)?.textContent?.trim();
+
+it('Toplam adds Hammadde and İş Emri, in the measure of the card', async () => {
+  renderPage();
+  // A bar card in metres, with the count and the weight a hover away.
+  const bar = await rowOf(BAR.code);
+  expect(cellOf(bar, 'total_quantity')).toBe('68,5 m');
+  expect(within(bar).getByText('68,5 m')).toHaveAttribute('title', '13 boy · 68,5 m · 685 kg');
+  // A plate card in kg; a card kept in the ledger in its own unit.
+  expect(cellOf(await rowOf(PLATE.code), 'total_quantity')).toBe('706,5 kg');
+  expect(cellOf(await rowOf(BOLT.code), 'total_quantity')).toBe('15,00');
+  // The column stands between İş Emri and Mamul.
+  const headers = screen.getAllByRole('columnheader').map((th) => th.textContent?.trim());
+  expect(headers.slice(headers.indexOf('İş Emri'), headers.indexOf('Mamul') + 1)).toEqual([
+    'İş Emri',
+    'Toplam',
+    'Mamul',
+  ]);
+});
+
+it('one font down the row: no monospace code, no badges for Birim and Tip', async () => {
+  renderPage();
+  const row = await rowOf(BAR.code);
+  const code = within(row).getByText(BAR.code);
+  expect(code.className).toBe('');
+  expect(cellOf(row, 'unit_label')).toBe('Metre');
+  expect(row.querySelector('td[data-col="unit_label"] *')).toBeNull();
+  expect(row.querySelector('td[data-col="item_type_label"] *')).toBeNull();
+});
+
+it('"Stokta olanlar" asks the backend for the cards that hold something, from page 1', async () => {
+  renderPage();
+  await rowOf(BAR.code);
+  const asked = () => paths().filter((url) => url.pathname === '/procurement/items/');
+  expect(asked().at(-1)!.searchParams.has('in_stock')).toBe(false);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Stokta olanlar' }));
+  await waitFor(() => expect(asked().at(-1)!.searchParams.get('in_stock')).toBe('true'));
+  expect(asked().at(-1)!.searchParams.get('page')).toBe('1');
+  expect(screen.getByRole('checkbox', { name: 'Stokta olanlar' })).toBeChecked();
+  // Off again: back to the whole list (already read, so not asked for twice).
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Stokta olanlar' }));
+  await waitFor(() =>
+    expect(screen.getByRole('checkbox', { name: 'Stokta olanlar' })).not.toBeChecked(),
+  );
+});
+
+it('Dışa Aktar writes every card that matches the filters, with the columns on screen', async () => {
+  // 2,500 cards match; the screen holds one page of them.
+  const total = 2500;
+  fetchMock.mockImplementation((url) => {
+    const { pathname, searchParams } = new URL(String(url));
+    if (pathname !== '/procurement/items/') return json({ count: 0, results: [] });
+    const size = Number(searchParams.get('page_size'));
+    const page = Number(searchParams.get('page'));
+    const from = (page - 1) * size;
+    const results = Array.from({ length: Math.max(0, Math.min(size, total - from)) }, (_, i) => ({
+      ...BOLT,
+      id: 1000 + from + i,
+      code: `0900 ${String(from + i).padStart(4, '0')}`,
+    }));
+    return json({ count: total, next: null, previous: null, results });
+  });
+  renderWithProviders(
+    <ModalsProvider>
+      <InventoryCardsPage />
+    </ModalsProvider>,
+    { route: '/warehouse/stock?in_stock=true&name=civata&ordering=-name' },
+  );
+  await rowOf('0900 0000');
+  fireEvent.click(screen.getByRole('button', { name: 'Dışa Aktar' }));
+  await waitFor(() => expect(exportToExcel).toHaveBeenCalledTimes(1));
+
+  const [rows, columns, options] = vi.mocked(exportToExcel).mock.calls[0]!;
+  expect(rows).toHaveLength(total);
+  expect(new Set((rows as { id: number }[]).map((row) => row.id)).size).toBe(total);
+  // Three requests of 1000, each with the filters and the order of the list.
+  const asked = paths().filter((url) => url.searchParams.get('page_size') === '1000');
+  expect(asked.map((url) => url.searchParams.get('page'))).toEqual(['1', '2', '3']);
+  for (const url of asked) {
+    expect(url.searchParams.get('in_stock')).toBe('true');
+    expect(url.searchParams.get('name')).toBe('civata');
+    expect(url.searchParams.get('is_active')).toBe('true');
+    expect(url.searchParams.get('ordering')).toBe('-name');
+  }
+  // The columns on screen, plus what the quantities are counted in.
+  const keys = columns.map((column) => column.key);
+  expect(keys).toEqual(expect.arrayContaining(['code', 'name', 'total_quantity', 'stock_measure']));
+  expect(keys).not.toContain('fason_quantity');
+  expect(options.fileName).toMatch(/^stok-kartlari-\d{4}-\d{2}-\d{2}$/);
 });
 
 it('a card that is not kept as pieces keeps its ledger balances', async () => {
@@ -285,7 +384,7 @@ it('a piece card from a backend that does not send the totals yet shows as befor
   items = [{ ...BAR, piece_stock: undefined }];
   renderPage();
   const row = await rowOf(BAR.code);
-  expect(within(row).getAllByText('0,00').length).toBe(3);
+  expect(within(row).getAllByText('0,00').length).toBe(4); // Hammadde, İş Emri, Toplam, Mamul
   expect(within(row).queryByRole('button', { name: 'Boylar ve Adetler' })).not.toBeInTheDocument();
 });
 
