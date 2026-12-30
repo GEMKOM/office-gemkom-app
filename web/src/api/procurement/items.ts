@@ -149,6 +149,8 @@ export interface ItemsParams {
   warehouse?: string;
   /** Cards with İş Emri stock on jobs starting with this; İş Emri shows their share. */
   job_no?: string;
+  /** Only the cards that hold something: a balance that is not 0 in any warehouse, or pieces. */
+  in_stock?: 'true';
 }
 
 /** A row of /procurement/items/{id}/purchase-requests/ and /planning-requests/. */
@@ -200,6 +202,34 @@ export function getItems(params: ItemsParams = {}, signal?: AbortSignal) {
   return apiFetch<unknown>(BASE, { params: { ...params }, signal }).then((data) =>
     toPaginated<Item>(data),
   );
+}
+
+const EXPORT_PAGE_SIZE = 1000;
+
+/**
+ * Every card that matches the filters, in their order, read page by page
+ * (the backend gives at most 1000 a page) for the Excel export. The list can
+ * change while it is read: a card that moves onto a later page is written
+ * once, and a list that got shorter (its last page is gone: 404) ends there.
+ */
+export async function getAllItems(
+  params: Omit<ItemsParams, 'page' | 'page_size'>,
+  signal?: AbortSignal,
+): Promise<Item[]> {
+  const all = new Map<Item['id'], Item>();
+  for (let page = 1, read = 0; ; page++) {
+    let data: Awaited<ReturnType<typeof getItems>>;
+    try {
+      data = await getItems({ ...params, page, page_size: EXPORT_PAGE_SIZE }, signal);
+    } catch (error) {
+      if (page > 1 && isApiError(error) && error.status === 404) break;
+      throw error;
+    }
+    for (const item of data.results) if (!all.has(item.id)) all.set(item.id, item);
+    read += data.results.length;
+    if (data.results.length === 0 || read >= data.count) break;
+  }
+  return [...all.values()];
 }
 
 export function itemsQueryOptions(params: ItemsParams) {

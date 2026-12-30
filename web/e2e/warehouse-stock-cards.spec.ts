@@ -208,6 +208,8 @@ test('Stok Kartları: a bar card in metres, a plate card in kg, and the sizes be
     '706,5 kg',
   );
   await expect(main.getByRole('row').filter({ hasText: 'E2E FLANŞ' })).toContainText('10,00');
+  // Toplam: Hammadde + İş Emri, in the card's measure.
+  await expect(bar.locator('td[data-col="total_quantity"]')).toHaveText('68,5 m');
 
   // The whole row is on screen on a laptop, with the menu open beside it too:
   // the long name is cut with "…", not the buttons at the end of the row.
@@ -243,6 +245,21 @@ test('Stok Kartları: a bar card in metres, a plate card in kg, and the sizes be
   );
   await expect(movements.getByRole('row').filter({ hasText: '12 boy' })).toContainText('66 m');
   expect(backend.callsTo('/warehouse/stock-balances/')).toHaveLength(0);
+
+  await movements.getByRole('button', { name: 'Kapat' }).last().click();
+  await expect(movements).toBeHidden();
+
+  // Dışa Aktar asks for every matching card (1000 a page), not the 20 on screen.
+  const download = page.waitForEvent('download');
+  await main.getByRole('button', { name: 'Dışa Aktar' }).click();
+  expect((await download).suggestedFilename()).toMatch(/^stok-kartlari-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  expect(backend.callsTo('/procurement/items/', 'GET').at(-1)?.query).toContain('page_size=1000');
+
+  // "Stokta olanlar" is the backend's filter, so it holds over every page.
+  await main.getByRole('checkbox', { name: 'Stokta olanlar' }).click();
+  await expect
+    .poll(() => backend.callsTo('/procurement/items/', 'GET').at(-1)?.query)
+    .toContain('in_stock=true');
 
   consoleErrors.expectNone();
 });
