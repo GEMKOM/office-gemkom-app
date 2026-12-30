@@ -6,7 +6,13 @@ import {
 import { Anchor } from '@mantine/core';
 import { Link } from 'react-router';
 import { DetailModal, type DetailSection } from '@/ui';
-import { departmentLabel, FileAttachmentList, ItemsTable } from '../shared';
+import {
+  departmentLabel,
+  FileAttachmentList,
+  ItemsTable,
+  PurchaseProgressTable,
+  RequestStatusBadge,
+} from '../shared';
 
 const joinKeys = (keys: string[] | null | undefined) =>
   keys && keys.length > 0 ? keys.join(', ') : '-';
@@ -31,15 +37,18 @@ export function DepartmentRequestDetailModal({
           icon: 'fas fa-info-circle',
           fields: [
             { label: 'Talep No', value: r.request_number || r.id || '-', span: 3 },
-            {
-              label: 'Durum',
-              value:
-                r.status_label ||
-                DEPARTMENT_REQUEST_STATUS_OPTIONS.find((o) => o.value === r.status)?.label ||
-                r.status ||
-                '-',
-              span: 3,
-            },
+            // A transferred request says where it stands in purchasing instead.
+            r.status === 'transferred' && r.purchase_progress
+              ? { label: 'Durum', render: <RequestStatusBadge row={r} />, span: 3 }
+              : {
+                  label: 'Durum',
+                  value:
+                    r.status_label ||
+                    DEPARTMENT_REQUEST_STATUS_OPTIONS.find((o) => o.value === r.status)?.label ||
+                    r.status ||
+                    '-',
+                  span: 3,
+                },
             {
               label: 'Öncelik',
               value:
@@ -81,6 +90,12 @@ export function DepartmentRequestDetailModal({
           icon: 'fas fa-boxes',
           hidden: !r.items || r.items.length === 0,
           content: <ItemsTable items={r.items ?? []} />,
+        },
+        {
+          title: 'Satın Alma Durumu',
+          icon: 'fas fa-truck',
+          hidden: !r.purchase_progress?.lines || r.purchase_progress.lines.length === 0,
+          content: <PurchaseProgressTable lines={r.purchase_progress?.lines ?? []} />,
         },
         {
           title: 'Dosya Ekleri',

@@ -5,6 +5,7 @@ import {
   Group,
   Paper,
   SimpleGrid,
+  Stack,
   Table,
   Text,
   Tooltip,
@@ -14,8 +15,10 @@ import {
   type DepartmentRequest,
   type DepartmentRequestFile,
   type DepartmentRequestItem,
+  type PurchaseProgress,
+  type PurchaseProgressLine,
 } from '@/api/general/departmentRequests';
-import { formatDate } from '@/lib/format';
+import { formatDate, formatQuantity } from '@/lib/format';
 import { FaIcon, StatusBadge, type StatusFamily } from '@/ui';
 import uiClasses from '@/ui/ui.module.css';
 
@@ -31,13 +34,114 @@ const STATUS_FAMILY: Record<string, StatusFamily> = {
   draft: 'grey',
 };
 
+// A transferred request says where it stands in purchasing (purchase_progress).
+const STAGE_FAMILY: Record<string, StatusFamily> = {
+  planning: 'grey',
+  to_buy: 'blue',
+  approval: 'yellow',
+  in_pr: 'yellow',
+  proforma: 'orange',
+  ordered: 'purple',
+  partially_received: 'green',
+  received: 'green',
+  from_stock: 'green',
+  closed: 'grey',
+  cancelled: 'red',
+};
+
+export function PurchaseStageBadge({ stage, label }: { stage: string; label: string }) {
+  return <StatusBadge color={STAGE_FAMILY[stage] ?? 'blue'}>{label}</StatusBadge>;
+}
+
+/**
+ * The request's stage is its least advanced line's. When the lines differ the
+ * badge says how many are there ("1/3") and the other stages follow in small.
+ */
+function PurchaseProgressBadge({ progress }: { progress: PurchaseProgress }) {
+  if (!progress.mixed) return <PurchaseStageBadge stage={progress.stage} label={progress.label} />;
+  const here = progress.counts.find((c) => c.stage === progress.stage)?.count ?? 0;
+  const others = progress.counts.filter((c) => c.stage !== progress.stage);
+  return (
+    <Stack gap={2} align="flex-start">
+      <PurchaseStageBadge
+        stage={progress.stage}
+        label={`${progress.label} (${here}/${progress.total})`}
+      />
+      <Text size="xs" c="dimmed">
+        {others.map((c) => `${c.count} ${c.label}`).join(' · ')}
+      </Text>
+    </Stack>
+  );
+}
+
 export function RequestStatusBadge({
   row,
 }: {
-  row: Pick<DepartmentRequest, 'status' | 'status_label'>;
+  row: Pick<DepartmentRequest, 'status' | 'status_label' | 'purchase_progress'>;
 }) {
+  if (row.status === 'transferred' && row.purchase_progress) {
+    return <PurchaseProgressBadge progress={row.purchase_progress} />;
+  }
   const family = STATUS_FAMILY[row.status ?? ''] ?? 'grey';
   return <StatusBadge color={family}>{row.status_label || row.status || 'Bilinmiyor'}</StatusBadge>;
+}
+
+const dash = (value: string | number | null | undefined) =>
+  value === null || value === undefined || value === '' ? '-' : String(value);
+
+/** Each planning line of a transferred request with where it stands. */
+export function PurchaseProgressTable({ lines }: { lines: PurchaseProgressLine[] }) {
+  return (
+    <Table.ScrollContainer minWidth={820}>
+      <Table striped withTableBorder verticalSpacing={6} fz="sm">
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>#</Table.Th>
+            <Table.Th>Kalem</Table.Th>
+            <Table.Th>Miktar</Table.Th>
+            <Table.Th>Durum</Table.Th>
+            <Table.Th>Planlama Talebi</Table.Th>
+            <Table.Th>Satın Alma Talebi</Table.Th>
+            <Table.Th>Sipariş No</Table.Th>
+            <Table.Th>Sipariş Tarihi</Table.Th>
+            <Table.Th>Tahmini Teslim</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {lines.map((line, index) => (
+            <Table.Tr key={line.id}>
+              <Table.Td>{index + 1}</Table.Td>
+              <Table.Td>
+                <Text size="sm" fw={500}>
+                  {line.item_description || line.item_name || '-'}
+                </Text>
+                <Text size="xs" c="dimmed">
+                  {[line.item_code, line.item_description ? line.item_name : null]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+              </Table.Td>
+              <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                {[formatQuantity(line.quantity ?? null), line.item_unit]
+                  .filter(Boolean)
+                  .join(' ') || '-'}
+              </Table.Td>
+              <Table.Td>
+                <PurchaseStageBadge stage={line.stage} label={line.stage_label} />
+              </Table.Td>
+              <Table.Td>{dash(line.planning_request_number)}</Table.Td>
+              <Table.Td>{dash(line.purchase_request_number)}</Table.Td>
+              <Table.Td>{dash(line.order_no)}</Table.Td>
+              <Table.Td>{line.ordered_at ? formatDate(line.ordered_at) : '-'}</Table.Td>
+              <Table.Td>
+                {line.expected_delivery ? formatDate(line.expected_delivery) : '-'}
+              </Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+    </Table.ScrollContainer>
+  );
 }
 
 const PRIORITY: Record<string, { color: StatusFamily; label: string }> = {
