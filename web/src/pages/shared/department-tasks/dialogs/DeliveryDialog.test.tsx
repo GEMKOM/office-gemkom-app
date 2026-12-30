@@ -84,6 +84,31 @@ it('asks a bar line without a size for the bars that came and sends them', async
   ]);
 });
 
+it('shows a 100 m length as a mistake unless the card is a coil (KANGAL)', async () => {
+  const problem =
+    'Boy 100 m olamaz; en fazla 20 m girilebilir. Boy metre girilir: 100 mm ise 0,1 yazın. ' +
+    'Kangal ise stok kartının adında "KANGAL" yazmalı.';
+  const first = renderDialog({ ...TASK, quantity: 100 } as DepartmentTask);
+  fireEvent.change(await screen.findByLabelText('Boy 1 uzunluk'), { target: { value: '100' } });
+  expect(screen.getByText(problem)).toBeInTheDocument();
+  first.unmount();
+
+  renderDialog({
+    ...TASK,
+    title: '0011 0008 0001 000 000 - 8*1 BORU (KANGAL)',
+    quantity: 100,
+  } as DepartmentTask);
+  fireEvent.change(await screen.findByLabelText('Boy 1 uzunluk'), { target: { value: '100' } });
+  fireEvent.change(screen.getByLabelText('Boy 1 adet'), { target: { value: '1' } });
+  expect(screen.queryByText(/olamaz/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Evet, Teslim Alındı' }));
+  await waitFor(() => expect(notify.success).toHaveBeenCalled());
+  expect(posted()[0]!.body).toEqual({
+    quantity: '100',
+    bars: [{ length_mm: 100000, quantity: 1 }],
+  });
+});
+
 it('a line ordered in sizes says its bars and asks nothing', async () => {
   renderDialog({ ...TASK, quantity: 18, bar_length_mm: 6000 } as DepartmentTask);
   expect(await screen.findByTestId('delivery-bars-sized')).toHaveTextContent(
