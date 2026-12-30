@@ -84,9 +84,18 @@ export const isBlankPiece = (row: PieceDraft) =>
   !row.heat &&
   !row.certificate;
 
-/** The first bar row whose length no bar has (mm typed in metres), as a message. */
-export const tooLongBar = (kind: 'plate' | 'boy', rows: readonly PieceDraft[]) =>
-  kind === 'boy' ? rows.map((row) => barMetresProblem(row.length)).find(Boolean) : undefined;
+/**
+ * The first bar row whose length no bar has (mm typed in metres), as a message. `cardName`
+ * is the line's card: a coil card takes a coil's length.
+ */
+export const tooLongBar = (
+  kind: 'plate' | 'boy',
+  rows: readonly PieceDraft[],
+  cardName?: string | null,
+) =>
+  kind === 'boy'
+    ? rows.map((row) => barMetresProblem(row.length, cardName)).find(Boolean)
+    : undefined;
 
 /**
  * A bar line in metres or adet: its bars already say how much came, so the amount is
@@ -145,7 +154,7 @@ export const tooManyBarsText = (
 
 /** Bu Teslimat of a bar line: worked out from Gelen parçalar, not typed. */
 export function BarsAmount({ line, rows }: { line: OrderLineState; rows: readonly PieceDraft[] }) {
-  if (tooLongBar('boy', rows)) {
+  if (tooLongBar('boy', rows, line.item_name)) {
     return (
       <Text size="sm" c="red.8">
         -
@@ -241,7 +250,7 @@ export function ReceiptPiecesEditor({
   const update = (key: number, patch: Partial<PieceDraft>) =>
     onChange(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const label = `${line.item_code}`;
-  const tooLong = tooLongBar(kind, rows);
+  const tooLong = tooLongBar(kind, rows, line.item_name);
   // These bars are the line's amount: none (0, or no row) means the line did not come.
   const isAmount = amountFromBars(line);
 
@@ -288,7 +297,7 @@ export function ReceiptPiecesEditor({
               size="xs"
               w={90}
               {...BAR_METRES_INPUT}
-              error={Boolean(barMetresProblem(row.length))}
+              error={Boolean(barMetresProblem(row.length, line.item_name))}
               placeholder="Boy (m)"
               aria-label={`${label} parça ${index + 1} boy`}
               value={row.length}

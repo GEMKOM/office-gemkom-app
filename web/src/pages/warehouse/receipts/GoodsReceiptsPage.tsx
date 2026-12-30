@@ -486,7 +486,7 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
         return;
       }
       const rows = barRows(l);
-      const tooLong = tooLongBar('boy', rows);
+      const tooLong = tooLongBar('boy', rows, l.item_name);
       if (tooLong) {
         notify.warning(`${l.item_code}: ${tooLong}`);
         return;
@@ -546,7 +546,7 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
         notify.warning(`${line.item_code}: her parça satırında ${what} ve adet girilmeli`);
         return;
       }
-      const tooLong = tooLongBar(kind, pieces[line.po_line] ?? []);
+      const tooLong = tooLongBar(kind, pieces[line.po_line] ?? [], line.item_name);
       if (tooLong) {
         notify.warning(`${line.item_code}: ${tooLong}`);
         return;

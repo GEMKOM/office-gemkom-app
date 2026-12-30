@@ -100,7 +100,7 @@ function AddLotPanel({
       return notify.warning(codeProblem(code, NOT_PIECE_KIND[kind]) ?? 'Stok kodunu girin');
     const lengthMm = metresToMm(length);
     if (bar && !(Number(lengthMm) > 0)) return notify.warning('Boy (m) girin');
-    const wrong = bar ? barMetresProblem(length) : plateSizeError(plateSize);
+    const wrong = bar ? barMetresProblem(length, card.name) : plateSizeError(plateSize);
     if (wrong) return notify.warning(wrong);
     const ok = await onAdd(
       {
@@ -147,7 +147,7 @@ function AddLotPanel({
           <NumberInput
             label="Boy (m)"
             {...BAR_METRES_INPUT}
-            error={barMetresProblem(length)}
+            error={barMetresProblem(length, card?.name)}
             value={length}
             onChange={setLength}
           />

@@ -231,8 +231,8 @@ export function RowSizeEditor({
                   m
                 </Text>
               }
-              error={Boolean(barMetresProblem(length / 1000))}
-              title={barMetresProblem(length / 1000)}
+              error={Boolean(barMetresProblem(length / 1000, row.item_name))}
+              title={barMetresProblem(length / 1000, row.item_name)}
               value={length > 0 ? length / 1000 : ''}
               onChange={(value) =>
                 onChange({

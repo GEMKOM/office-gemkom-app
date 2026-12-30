@@ -79,6 +79,38 @@ describe('barMetresProblem', () => {
     expect(barMetresProblem(60)).toBe('Boy 60 m olamaz; en fazla 20 m girilebilir.');
   });
 
+  it('takes a coil on a card whose name says KANGAL, up to 200 m', () => {
+    for (const name of ['8*1 BAKIR BORU (KANGAL)', '12 mm nervürlü kangal inşaat demiri']) {
+      for (const v of [48, '51', 100, '100,0', 200]) {
+        expect(barMetresProblem(v, name)).toBeUndefined();
+      }
+      expect(barMetresProblem(6000, name)).toBe(
+        'Boy 6000 m olamaz; en fazla 200 m girilebilir. Boy metre girilir: 6000 mm ise 6 yazın.',
+      );
+      expect(barMetresProblem('200,1', name)).toContain('en fazla 200 m girilebilir');
+    }
+  });
+
+  it('keeps the bar limit on any other card and says what a coil needs', () => {
+    const hint = 'Kangal ise stok kartının adında "KANGAL" yazmalı.';
+    expect(barMetresProblem(20, '8*1 BAKIR BORU')).toBeUndefined();
+    expect(barMetresProblem(60, '8*1 BAKIR BORU')).toBe(
+      `Boy 60 m olamaz; en fazla 20 m girilebilir. ${hint}`,
+    );
+    expect(barMetresProblem(100, '')).toBe(
+      `Boy 100 m olamaz; en fazla 20 m girilebilir. Boy metre girilir: 100 mm ise 0,1 yazın. ${hint}`,
+    );
+    // Longer than any coil: renaming the card would not help.
+    expect(barMetresProblem(6000, '8*1 BAKIR BORU')).toBe(
+      'Boy 6000 m olamaz; en fazla 20 m girilebilir. Boy metre girilir: 6000 mm ise 6 yazın.',
+    );
+    // No card known (a cutting plan's bar): the bar limit, no hint.
+    expect(barMetresProblem(100)).toBe(
+      'Boy 100 m olamaz; en fazla 20 m girilebilir. Boy metre girilir: 100 mm ise 0,1 yazın.',
+    );
+    expect(barMetresProblem(100, null)).toBe(barMetresProblem(100));
+  });
+
   it('takes real lengths and unfinished input', () => {
     for (const v of ['', null, undefined, '-', '2,5', 0.045, 12, 16, 20]) {
       expect(barMetresProblem(v)).toBeUndefined();
