@@ -252,6 +252,45 @@ it('edits an employee: patches the fields, then assigns the shift rule', async (
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Çalışan Düzenle' })).toBeNull());
 });
 
+async function openEdit() {
+  renderPage();
+  await screen.findByText('aliveli');
+  fireEvent.click(screen.getAllByRole('button', { name: 'Düzenle' })[0]!);
+  return screen.findByRole('dialog', { name: 'Çalışan Düzenle' });
+}
+
+it('edits the personel kodu: tidied on save', async () => {
+  const dialog = await openEdit();
+  const input = within(dialog).getByLabelText('Personel Kodu');
+  expect(input).toHaveValue('P-7');
+  fireEvent.change(input, { target: { value: ' p0394 ' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(callTo('PATCH', '/users/7/')).toBeDefined());
+  expect(callTo('PATCH', '/users/7/')!.body).toMatchObject({ personel_kodu: 'P0394' });
+});
+
+it('clears the personel kodu with null', async () => {
+  const dialog = await openEdit();
+  fireEvent.change(within(dialog).getByLabelText('Personel Kodu'), { target: { value: '' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(callTo('PATCH', '/users/7/')).toBeDefined());
+  expect(callTo('PATCH', '/users/7/')!.body).toMatchObject({ personel_kodu: null });
+});
+
+it('shows on the field who already has the personel kodu, and stays open', async () => {
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) =>
+    init?.method === 'PATCH'
+      ? json({ personel_kodu: ['Bu personel kodu başka bir çalışanda kayıtlı: Ayşe Kara.'] }, 400)
+      : base(url, init),
+  );
+  const dialog = await openEdit();
+  fireEvent.change(within(dialog).getByLabelText('Personel Kodu'), { target: { value: 'P0394' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+  expect(await within(dialog).findByText(/Ayşe Kara/)).toBeInTheDocument();
+  expect(notify.error).not.toHaveBeenCalled();
+});
+
 it('the İzinler tab loads lazily, saves itself and hides the footer Kaydet', async () => {
   fetchMock.mockImplementation((url, init) => {
     const method = init?.method ?? 'GET';

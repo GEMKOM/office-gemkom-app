@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { zod4Resolver } from 'mantine-form-zod-resolver';
 import { useState } from 'react';
 import { z } from 'zod';
-import { qk } from '@/api';
+import { isApiError, qk } from '@/api';
 import {
   activeShiftRulesQueryOptions,
   assignShiftRuleToUser,
@@ -33,6 +33,7 @@ const schema = z.object({
   email: z.string().refine((v) => v === '' || EMAIL_RE.test(v), 'Geçerli bir e-posta adresi girin'),
   first_name: z.string().min(1, REQUIRED),
   last_name: z.string().min(1, REQUIRED),
+  personel_kodu: z.string(),
   tc_kimlik_no: z.string(),
   gender: z.string(),
   sigorta_yuzde_grubu: z.string(),
@@ -55,6 +56,7 @@ function initialValues(user: HrUser): Values {
     email: user.email || '',
     first_name: user.first_name || '',
     last_name: user.last_name || '',
+    personel_kodu: user.personel_kodu || '',
     tc_kimlik_no: user.tc_kimlik_no || '',
     gender: user.gender ? String(user.gender) : '',
     sigorta_yuzde_grubu: user.sigorta_yuzde_grubu ? String(user.sigorta_yuzde_grubu) : '',
@@ -67,16 +69,18 @@ function initialValues(user: HrUser): Values {
 }
 
 /**
- * The legacy update PATCH: blanks become null, unknown choices too. The hire
- * and leaving dates go only when changed here: the İzinler tab saves the hire
- * date too, and the leaving date reads empty for whoever is not HR.
+ * The legacy update PATCH: blanks become null, unknown choices too. The
+ * personel kodu, hire and leaving dates go only when changed here: the İzinler
+ * tab saves the hire date too, and the leaving date reads empty for whoever is
+ * not HR.
  */
 export function updateUserPayload(
   values: Values,
-  before: Pick<Values, 'hire_date' | 'leave_date'>,
+  before: Pick<Values, 'personel_kodu' | 'hire_date' | 'leave_date'>,
 ): Record<string, unknown> {
   const gender = values.gender.trim();
   const sigorta = values.sigorta_yuzde_grubu.trim();
+  const personelKodu = values.personel_kodu.trim().toUpperCase();
   return {
     username: values.username,
     email: values.email,
@@ -87,6 +91,7 @@ export function updateUserPayload(
     sigorta_yuzde_grubu: sigorta === 'normal' || sigorta === 'emekli' ? sigorta : null,
     birth_date: values.birth_date.trim() || null,
     is_active: values.is_active,
+    ...(personelKodu !== before.personel_kodu ? { personel_kodu: personelKodu || null } : {}),
     ...(values.hire_date !== before.hire_date ? { hire_date: values.hire_date || null } : {}),
     ...(!values.is_active && values.leave_date !== before.leave_date
       ? { leave_date: values.leave_date || null }
@@ -151,7 +156,14 @@ export function UserEditModal({
       void queryClient.invalidateQueries({ queryKey: qk.users.all });
       onClose();
     } catch (error) {
-      notify.error(userErrorMessage(error, 'Çalışan güncellenemedi'));
+      // Wrong shape, or someone else's code: the backend's words go on the field.
+      const taken = isApiError(error)
+        ? (error.data as { personel_kodu?: string[] } | null)?.personel_kodu?.[0]
+        : undefined;
+      if (taken) {
+        form.setFieldError('personel_kodu', taken);
+        setTab('info');
+      } else notify.error(userErrorMessage(error, 'Çalışan güncellenemedi'));
     } finally {
       setSubmitting(false);
     }
@@ -230,6 +242,14 @@ export function UserEditModal({
                       withAsterisk
                       description={FIELD_HELP.last_name}
                       {...form.getInputProps('last_name')}
+                    />
+                  </Grid.Col>
+                  <Grid.Col span={{ base: 12, sm: 6 }}>
+                    <TextInput
+                      label="Personel Kodu"
+                      placeholder="P0123"
+                      maxLength={20}
+                      {...form.getInputProps('personel_kodu')}
                     />
                   </Grid.Col>
                   <Grid.Col span={{ base: 12, sm: 6 }}>
