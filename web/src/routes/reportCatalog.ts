@@ -369,6 +369,18 @@ export const REPORT_CATALOG: ReportEntry[] = [
     departments: ['management'],
   },
   {
+    // Opens for superusers and external drawing reviewers only (the
+    // review_drawings_externally permission); nobody else sees the entry.
+    route: '/design/drawing-quality',
+    title: 'Çizim Kalite Raporu',
+    question:
+      'Çizimler neden geri dönüyor, kim yayınladı, kim onayladı ve ne kadar hızlı onaylandı?',
+    topic: 'yonetim',
+    icon: 'fas fa-chart-column',
+    departments: ['management'],
+    keywords: ['dizayn', 'tasarım hatası', 'revizyon', 'dış inceleme', 'onay süresi'],
+  },
+  {
     route: '/management/dashboard',
     title: 'Yönetim Dashboard',
     question: 'Fabrikanın hangi alanı şu an kırmızıda ve bugün neye karar verilmeli?',

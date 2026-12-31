@@ -47,6 +47,7 @@ it("counts pending revision requests and release reviews with the legacy pages' 
     'Projeler',
     'Revizyon Talepleri',
     'Çizim İncelemesi',
+    'Çizim Kalite Raporu',
   ]);
   await waitFor(() => expect(document.getElementById('pending-revisions')).toHaveTextContent('5'));
   expect(document.getElementById('pending-releases')).toHaveTextContent('2');

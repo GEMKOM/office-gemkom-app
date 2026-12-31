@@ -5,7 +5,12 @@ import { renderWithProviders } from '@/test/render';
 import { ApprovalsPage } from './ApprovalsPage';
 import type { EmbeddableProps } from './embedded';
 
-vi.mock('@/auth/authService', () => ({ authedFetch: vi.fn() }));
+vi.mock('@/auth/authService', () => ({
+  authedFetch: vi.fn(),
+  // A superuser is granted every permission; the drawing queue must not lean on that.
+  hasPerm: () => me.superuser,
+  isSuperuser: () => me.superuser,
+}));
 vi.mock('@/lib/backend', () => ({ backendBase: 'https://api.test' }));
 const access = vi.hoisted(() => ({ open: new Set<string>() }));
 vi.mock('@/auth/accessControl', () => ({

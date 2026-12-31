@@ -1262,6 +1262,13 @@ export const appRoutes: RouteObject[] = [
         .ReleaseApprovalsPage,
     }),
   },
+  {
+    path: '/design/drawing-quality',
+    lazy: async () => ({
+      Component: (await import('@/pages/design/drawing-quality/DrawingQualityPage'))
+        .DrawingQualityPage,
+    }),
+  },
   // Capacity planning and machining reports on the React Gantt.
   {
     path: '/planning/cnc-cutting/capacity',

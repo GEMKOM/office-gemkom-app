@@ -9,6 +9,9 @@ export interface ReleaseApprovalState {
   approval_count?: number;
   required_count?: number;
   has_lead_approval?: boolean;
+  external_review_required?: boolean;
+  external_review_waived?: boolean;
+  has_external_approval?: boolean;
 }
 
 export interface TaskFile {

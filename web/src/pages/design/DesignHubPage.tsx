@@ -21,6 +21,7 @@ import { countFigure, countValue } from '../hubCount';
 const PROJECTS = '/design/projects';
 const REVISION_REQUESTS = '/design/revision-requests';
 const RELEASE_APPROVALS = '/design/release-approvals';
+const DRAWING_QUALITY = '/design/drawing-quality';
 
 function releaseRecord(release: DrawingRelease): HubRecord {
   const state = release.approval_state;
@@ -90,6 +91,14 @@ export function DesignHubPage() {
       iconColor: 'success',
       link: RELEASE_APPROVALS,
       stat: { value: countValue(releases), label: 'inceleme bekliyor' },
+    },
+    {
+      title: 'Çizim Kalite Raporu',
+      description:
+        'Çizimlerin neden geri döndüğünü, kimin yayınlayıp onayladığını ve onay sürelerini görüntüleyin.',
+      icon: 'fas fa-chart-column',
+      iconColor: 'info',
+      link: DRAWING_QUALITY,
     },
   ];
 

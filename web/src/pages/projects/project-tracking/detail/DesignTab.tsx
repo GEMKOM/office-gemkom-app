@@ -1,4 +1,4 @@
-import { Button, Textarea } from '@mantine/core';
+import { Button, Stack, Textarea } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
@@ -10,6 +10,13 @@ import {
   type DrawingRelease,
 } from '@/api/projects/design';
 import { formatDateTime } from '@/lib/format';
+import { ReturnCategoryFields } from '@/pages/design/drawing-review/ReturnCategoryFields';
+import {
+  emptyReturnCategories,
+  returnCategoryPayload,
+  validateReturnCategories,
+  type ReturnCategoryErrors,
+} from '@/pages/design/drawing-review/returnCategories';
 import {
   DataTable,
   FaIcon,
@@ -56,10 +63,19 @@ function RequestRevisionModal({ releaseId, onClose }: { releaseId: number; onClo
     validate: { reason: (v) => (v.trim() ? null : 'Bu alan gereklidir') },
   });
 
+  const [categories, setCategories] = useState(() => emptyReturnCategories());
+  const [errors, setErrors] = useState<ReturnCategoryErrors>({});
+
   const save = async ({ reason }: { reason: string }) => {
+    const missing = validateReturnCategories(categories);
+    setErrors(missing);
+    if (Object.keys(missing).length) return;
     setBusy(true);
     try {
-      await requestReleaseRevision(releaseId, { reason: reason.trim() });
+      await requestReleaseRevision(releaseId, {
+        reason: reason.trim(),
+        ...returnCategoryPayload(categories),
+      });
       notify.success('Revizyon isteği gönderildi');
       onClose();
       await queryClient.invalidateQueries({ queryKey: releaseKeys.all });
@@ -81,15 +97,25 @@ function RequestRevisionModal({ releaseId, onClose }: { releaseId: number; onClo
       onSubmit={form.onSubmit((values) => void save(values))}
     >
       <ModalSection title="Revizyon İsteği" icon="fas fa-edit">
-        <Textarea
-          label="Revizyon Nedeni"
-          withAsterisk
-          autosize
-          minRows={3}
-          placeholder="Revizyon nedenini açıklayın..."
-          description="Revizyon nedenini detaylı olarak açıklayın"
-          {...form.getInputProps('reason')}
-        />
+        <Stack gap="sm">
+          <Textarea
+            label="Revizyon Nedeni"
+            withAsterisk
+            autosize
+            minRows={3}
+            placeholder="Revizyon nedenini açıklayın..."
+            description="Revizyon nedenini detaylı olarak açıklayın"
+            {...form.getInputProps('reason')}
+          />
+          <ReturnCategoryFields
+            values={categories}
+            errors={errors}
+            onChange={(next) => {
+              setCategories(next);
+              setErrors({});
+            }}
+          />
+        </Stack>
       </ModalSection>
     </FormModal>
   );
