@@ -68,8 +68,14 @@ function EntryField({
     onChange,
   });
   // The text being typed. A value set from outside (neither the one it stands
-  // for nor the one before it) wins over it.
-  const [draft, setDraft] = useState<{ text: string; value: string; from: string } | null>(null);
+  // for nor the one before it) wins over it. `start` is what the field held
+  // when the typing began, which comes back when it ends in no date.
+  const [draft, setDraft] = useState<{
+    text: string;
+    value: string;
+    from: string;
+    start: string;
+  } | null>(null);
   const [opened, setOpened] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const typing = draft && (draft.value === current || draft.from === current) ? draft : null;
@@ -95,6 +101,24 @@ function EntryField({
     };
   }, [dirty]);
 
+  // The calendar's own click-outside would count its button as outside, close
+  // on the press and have the click open it again.
+  const dropdown = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!opened) return;
+    const press = (event: Event) => {
+      const at = event.target as Node;
+      if (input.current?.parentElement?.contains(at) || dropdown.current?.contains(at)) return;
+      setOpened(false);
+    };
+    document.addEventListener('mousedown', press, true);
+    document.addEventListener('touchstart', press, true);
+    return () => {
+      document.removeEventListener('mousedown', press, true);
+      document.removeEventListener('touchstart', press, true);
+    };
+  }, [opened]);
+
   const read = (typed: string) => {
     let next = entry.parse(typed);
     if (!next) return next;
@@ -106,7 +130,12 @@ function EntryField({
 
   const type = (typed: string) => {
     const next = typed.trim() && !entry.whole.test(typed) ? null : read(typed);
-    setDraft({ text: typed, value: next ?? current, from: current });
+    setDraft({
+      text: typed,
+      value: next ?? current,
+      from: current,
+      start: typing ? typing.start : current,
+    });
     if (next !== null && next !== current) setCurrent(next);
   };
 
@@ -116,6 +145,7 @@ function EntryField({
     if (!typing) return true;
     const next = read(typing.text);
     if (next === null) {
+      if (typing.start !== current) setCurrent(typing.start);
       notify.warning(
         `"${typing.text.trim()}" geçerli bir tarih değil (${entry.placeholder}). Tarih değiştirilmedi.`,
       );
@@ -170,6 +200,7 @@ function EntryField({
     <Popover
       opened={opened}
       onChange={setOpened}
+      closeOnClickOutside={false}
       position="bottom-end"
       shadow="md"
       trapFocus={false}
@@ -226,6 +257,7 @@ function EntryField({
         />
       </Popover.Target>
       <Popover.Dropdown
+        ref={dropdown}
         p="sm"
         onMouseDown={(event) => event.preventDefault()}
         onClick={(event) => event.stopPropagation()}

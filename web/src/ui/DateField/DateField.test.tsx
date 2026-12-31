@@ -43,6 +43,7 @@ describe('what is typed is the day first', () => {
     expect(steps.at(7)).toBe('03/04/2026');
     expect(steps.at(8)).toBe('03/04/2026 1');
     expect(steps.at(-1)).toBe('03/04/2026 14:30');
+    expect(dateTimeEntry.mask('03/04/2026 930')).toBe('03/04/2026 09:30');
     expect(dateTimeEntry.mask('03/04/2026 9:30')).toBe('03/04/2026 9:30');
     expect(dateTimeEntry.mask('03/04/2026 ')).toBe('03/04/2026 ');
   });
@@ -224,6 +225,36 @@ it('picks a day from the calendar, and Escape closes only the calendar', async (
   expect(field()).toHaveAttribute('data-mantine-stop-propagation', 'true');
   fireEvent.keyDown(field(), { key: 'Escape' });
   expect(field()).not.toHaveAttribute('data-mantine-stop-propagation');
+});
+
+it('the calendar button closes the calendar too, and so does a press elsewhere', async () => {
+  renderWithProviders(<Host start="2026-04-03" />);
+  const isOpen = () => field().hasAttribute('data-mantine-stop-propagation');
+  const press = (target: Element) => {
+    fireEvent.touchStart(target);
+    fireEvent.mouseDown(target);
+    fireEvent.mouseUp(target);
+    fireEvent.click(target);
+  };
+  const button = screen.getByRole('button', { name: 'Takvimi aç' });
+  press(button.firstElementChild!);
+  expect(isOpen()).toBe(true);
+  press(await screen.findByRole('dialog'));
+  expect(isOpen()).toBe(true);
+  press(button.firstElementChild!);
+  expect(isOpen()).toBe(false);
+  press(button);
+  press(document.body);
+  expect(isOpen()).toBe(false);
+});
+
+it('emptied and then typed wrong: the date from before the typing comes back', () => {
+  renderWithProviders(<Host start="2026-12-01" />);
+  typeIn('');
+  typeIn('31/11/2026');
+  fireEvent.blur(field());
+  expect(saved()).toBe('2026-12-01');
+  expect(field()).toHaveValue('01/12/2026');
 });
 
 it('refuses a typed day outside the allowed ones', () => {

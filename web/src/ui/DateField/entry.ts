@@ -40,7 +40,8 @@ export const dateEntry: DateEntry = {
 function maskTime(text: string): string {
   const typed = /^(\d*)[:.](.*)$/.exec(text.trim());
   if (typed) return `${typed[1]!.slice(0, 2)}:${digits(typed[2]!).slice(0, 2)}`;
-  const d = digits(text);
+  // No hour starts with 3 to 9: 930 is 09:30.
+  const d = digits(text).replace(/^(?=[3-9])/, '0');
   return d.length > 2 ? `${d.slice(0, 2)}:${d.slice(2, 4)}` : d;
 }
 
