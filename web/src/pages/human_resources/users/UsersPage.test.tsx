@@ -385,7 +385,9 @@ it('asks for the leaving date when Aktif is unticked, and sends the hire date on
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).queryByLabelText('İşten Ayrılış Tarihi')).not.toBeInTheDocument();
   fireEvent.click(within(dialog).getByLabelText('Aktif'));
-  expect(within(dialog).getByLabelText('İşten Ayrılış Tarihi')).toHaveValue(todayIso());
+  expect(within(dialog).getByLabelText('İşten Ayrılış Tarihi')).toHaveValue(
+    todayIso().split('-').reverse().join('/'),
+  );
   fireEvent.change(within(dialog).getByLabelText('İşten Ayrılış Tarihi'), {
     target: { value: '2026-12-18' },
   });

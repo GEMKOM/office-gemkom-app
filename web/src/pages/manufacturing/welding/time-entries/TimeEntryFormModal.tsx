@@ -10,7 +10,7 @@ import {
   weldingTimeEntryErrorMessage,
   type WeldingTimeEntry,
 } from '@/api/welding/timeEntries';
-import { FormModal, ModalSection, notify } from '@/ui';
+import { DateField, FormModal, ModalSection, notify } from '@/ui';
 import { OVERTIME_OPTIONS } from './bulkPaste';
 import { employeeIdOf, employeeNames } from './columns';
 
@@ -130,8 +130,7 @@ export function TimeEntryFormModal({ entry, users, jobOrders, onClose }: TimeEnt
             />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6 }}>
-            <TextInput
-              type="date"
+            <DateField
               label="Tarih"
               description="Tarih seçin"
               withAsterisk

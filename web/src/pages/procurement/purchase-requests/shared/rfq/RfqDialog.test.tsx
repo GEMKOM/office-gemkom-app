@@ -154,8 +154,8 @@ it('a new header date carries the lines still on the old date; unticking all dis
     target: { value: '2027-02-01' },
   });
   fireEvent.change(within(d).getByLabelText('İstenen teslim'), { target: { value: '2027-01-20' } });
-  expect(within(d).getByLabelText('A1 istenen teslim')).toHaveValue('2027-01-20');
-  expect(within(d).getByLabelText('A2 istenen teslim')).toHaveValue('2027-02-01');
+  expect(within(d).getByLabelText('A1 istenen teslim')).toHaveValue('20/01/2027');
+  expect(within(d).getByLabelText('A2 istenen teslim')).toHaveValue('01/02/2027');
 
   fireEvent.click(within(d).getByLabelText('Tümünü seç'));
   expect(within(d).getByRole('button', { name: 'Excel İndir' })).toBeDisabled();

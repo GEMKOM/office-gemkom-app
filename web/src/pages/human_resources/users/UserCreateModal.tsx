@@ -12,7 +12,7 @@ import {
   type OrgPosition,
 } from '@/api/human_resources/users';
 import { createWageRate } from '@/api/human_resources/wages';
-import { FormModal, ModalSection, notify } from '@/ui';
+import { DateField, FormModal, ModalSection, notify } from '@/ui';
 import { EMAIL_RE, FIELD_HELP, REQUIRED, todayIso } from './userForm';
 
 const schema = z.object({
@@ -158,7 +158,7 @@ export function UserCreateModal({ positions, onClose, onSaved }: UserCreateModal
             />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6 }}>
-            <TextInput label="Doğum Tarihi" type="date" {...form.getInputProps('birth_date')} />
+            <DateField label="Doğum Tarihi" birth {...form.getInputProps('birth_date')} />
           </Grid.Col>
         </Grid>
       </ModalSection>
@@ -166,11 +166,7 @@ export function UserCreateModal({ positions, onClose, onSaved }: UserCreateModal
       <ModalSection title="Maaş" icon="fas fa-money-bill-wave">
         <Grid gap="sm">
           <Grid.Col span={{ base: 12, sm: 6 }}>
-            <TextInput
-              label="Geçerlilik Tarihi"
-              type="date"
-              {...form.getInputProps('wage_effective_from')}
-            />
+            <DateField label="Geçerlilik Tarihi" {...form.getInputProps('wage_effective_from')} />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6 }}>
             <TextInput

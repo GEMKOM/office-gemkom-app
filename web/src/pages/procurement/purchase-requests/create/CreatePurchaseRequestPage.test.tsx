@@ -285,7 +285,7 @@ describe('CreatePurchaseRequestPage', () => {
     let dialog = await screen.findByRole('dialog', { name: 'Teklif İste' });
     expect(within(dialog).getByLabelText('Firma')).toHaveValue('Acme');
     expect(within(dialog).getByLabelText('A1 teklife dahil')).toBeChecked();
-    expect(within(dialog).getByLabelText('İstenen teslim')).toHaveValue('2026-11-20');
+    expect(within(dialog).getByLabelText('İstenen teslim')).toHaveValue('20/11/2026');
     fireEvent.change(within(dialog).getByLabelText('A1 miktar'), { target: { value: '9' } });
     fireEvent.click(within(dialog).getAllByRole('button', { name: 'Kapat' }).at(-1)!);
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Teklif İste' })).toBeNull());

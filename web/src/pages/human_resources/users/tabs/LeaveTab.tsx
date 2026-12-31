@@ -11,6 +11,7 @@ import {
 } from '@/api/human_resources/leave';
 import { formatDate } from '@/lib/format';
 import {
+  DateField,
   DataTable,
   FaIcon,
   notify,
@@ -194,13 +195,7 @@ function LeaveSetupForm({
   return (
     <Grid gap="sm" align="flex-end">
       <Grid.Col span={{ base: 12, md: 3 }}>
-        <TextInput
-          size="xs"
-          label="İşe Giriş Tarihi"
-          type="date"
-          value={hireDate}
-          onChange={(e) => setHireDate(e.currentTarget.value)}
-        />
+        <DateField size="xs" label="İşe Giriş Tarihi" value={hireDate} onChange={setHireDate} />
       </Grid.Col>
       <Grid.Col span={{ base: 12, md: 3 }}>
         <TextInput

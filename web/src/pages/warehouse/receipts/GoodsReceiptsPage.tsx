@@ -39,6 +39,7 @@ import { pieceKeys, sizeLabel } from '@/api/warehouse/pieces';
 import { hasPerm, isAdmin } from '@/auth/authService';
 import { formatDate, formatDateTime, formatNumber, formatQuantity } from '@/lib/format';
 import {
+  DateField,
   confirm,
   DataTable,
   DetailModal,
@@ -659,12 +660,11 @@ function NewReceiptModal({ onClose, target }: { onClose: () => void; target?: Re
             value={noIrsaliye ? '' : irsaliyeNo}
             onChange={(e) => setIrsaliyeNo(e.currentTarget.value)}
           />
-          <TextInput
+          <DateField
             label="İrsaliye Tarihi"
-            type="date"
             disabled={noIrsaliye}
             value={noIrsaliye ? '' : irsaliyeDate}
-            onChange={(e) => setIrsaliyeDate(e.currentTarget.value)}
+            onChange={setIrsaliyeDate}
           />
         </Group>
         <Checkbox

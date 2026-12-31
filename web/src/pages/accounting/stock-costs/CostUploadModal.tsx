@@ -8,7 +8,6 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
-import { DateInput } from '@mantine/dates';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -21,6 +20,7 @@ import {
 } from '@/api/warehouse/stockValue';
 import { formatNumber } from '@/lib/format';
 import {
+  DateField,
   DataTable,
   errorMessage,
   FaIcon,
@@ -182,9 +182,8 @@ export function CostUploadModal({ onClose }: { onClose: () => void }) {
             onChange={(next: File | null) => void pick(next)}
           />
           <Group grow align="flex-start">
-            <DateInput
+            <DateField
               label="Tarihi boş satırlar için maliyet tarihi"
-              valueFormat="DD.MM.YYYY"
               value={date}
               maxDate={dayjs().format('YYYY-MM-DD')}
               onChange={(next) => next && setDate(next)}

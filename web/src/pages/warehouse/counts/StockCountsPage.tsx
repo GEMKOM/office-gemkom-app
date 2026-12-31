@@ -1,4 +1,4 @@
-import { Button, Checkbox, Select, Stack, Text, TextInput, Textarea } from '@mantine/core';
+import { Button, Checkbox, Select, Stack, Text, Textarea } from '@mantine/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { WAREHOUSE_LABELS, type WarehouseCode } from '@/api/procurement/stock';
@@ -11,6 +11,7 @@ import {
 } from '@/api/warehouse/counts';
 import { formatDate, formatDateTime } from '@/lib/format';
 import {
+  DateField,
   DataTable,
   FaIcon,
   FilterBar,
@@ -192,12 +193,7 @@ function NewCountModal({
           checked={trial}
           onChange={(e) => setTrial(e.currentTarget.checked)}
         />
-        <TextInput
-          type="date"
-          label="Sayım Tarihi"
-          value={countedOn}
-          onChange={(e) => setCountedOn(e.currentTarget.value)}
-        />
+        <DateField label="Sayım Tarihi" value={countedOn} onChange={setCountedOn} />
         <Textarea label="Not" value={note} onChange={(e) => setNote(e.currentTarget.value)} />
       </Stack>
     </FormModal>

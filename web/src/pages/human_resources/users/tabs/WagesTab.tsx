@@ -13,7 +13,7 @@ import {
   WAGES_KEY,
 } from '@/api/human_resources/wages';
 import { formatDate } from '@/lib/format';
-import { confirm, FaIcon, FormModal, ModalSection, notify } from '@/ui';
+import { DateField, confirm, FaIcon, FormModal, ModalSection, notify } from '@/ui';
 import { REQUIRED, todayIso, userDisplayName } from '../userForm';
 
 const time = (v: string | null | undefined) => (v ? new Date(v).getTime() || 0 : 0);
@@ -212,9 +212,8 @@ function WageFormModal({
         <Stack gap="sm">
           <TextInput label="Kullanıcı" value={userDisplayName(user)} readOnly />
           <Group grow align="flex-start">
-            <TextInput
+            <DateField
               label="Geçerlilik Tarihi"
-              type="date"
               withAsterisk
               {...form.getInputProps('effective_from')}
             />

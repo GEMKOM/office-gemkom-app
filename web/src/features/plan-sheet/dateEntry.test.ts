@@ -78,3 +78,9 @@ it('round-trips whatever is typed to what the cell shows', () => {
     expect(formatDMY(iso)).toBe(april10 ? '10.04.2026' : '03.04.2026');
   }
 });
+
+it('digits typed one by one all arrive, past the separators the mask puts in', () => {
+  let text = '';
+  for (const key of '03042026') text = maskDMY(text + key);
+  expect(text).toBe('03.04.2026');
+});

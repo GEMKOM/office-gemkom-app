@@ -14,6 +14,7 @@ import {
 } from '@/api/finance/operations';
 import { formatDate } from '@/lib/format';
 import {
+  DateField,
   confirm,
   DataTable,
   FilterBar,
@@ -338,12 +339,7 @@ function AdhocCostFormModal({ cost, onClose }: { cost: AdhocJobCost | null; onCl
           />
         </Grid.Col>
         <Grid.Col span={{ base: 12, sm: 4 }}>
-          <TextInput
-            type="date"
-            label="Gider tarihi"
-            withAsterisk
-            {...form.getInputProps('cost_date')}
-          />
+          <DateField label="Gider tarihi" withAsterisk {...form.getInputProps('cost_date')} />
         </Grid.Col>
         <Grid.Col span={12}>
           <Textarea label="Notlar" rows={2} {...form.getInputProps('notes')} />

@@ -12,6 +12,7 @@ import {
 } from '@/api/finance/operations';
 import { formatDate } from '@/lib/format';
 import {
+  DateField,
   confirm,
   DataTable,
   FilterBar,
@@ -313,16 +314,10 @@ function ExpenseFormModal({ onClose }: { onClose: () => void }) {
           />
         </Grid.Col>
         <Grid.Col span={{ base: 12, sm: 6 }}>
-          <TextInput
-            type="date"
-            label="Başlangıç tarihi"
-            withAsterisk
-            {...form.getInputProps('start_date')}
-          />
+          <DateField label="Başlangıç tarihi" withAsterisk {...form.getInputProps('start_date')} />
         </Grid.Col>
         <Grid.Col span={{ base: 12, sm: 6 }}>
-          <TextInput
-            type="date"
+          <DateField
             label="Bitiş tarihi"
             description="Boş bırakılırsa süresiz geçerlidir."
             {...form.getInputProps('end_date')}

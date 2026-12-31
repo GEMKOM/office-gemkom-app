@@ -1,14 +1,4 @@
-import {
-  Alert,
-  Button,
-  Center,
-  Grid,
-  List,
-  Loader,
-  Text,
-  Textarea,
-  TextInput,
-} from '@mantine/core';
+import { Alert, Button, Center, Grid, List, Loader, Text, Textarea } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import {
@@ -20,7 +10,7 @@ import {
   useInvalidateOffers,
   type OfferDetail,
 } from '@/api/sales/offers';
-import { FaIcon, FormModal, ModalSection, notify } from '@/ui';
+import { DateField, FaIcon, FormModal, ModalSection, notify } from '@/ui';
 import { useOffers } from '../context';
 import { missingCustomerFields } from '../logic';
 import { FileChecklist } from '../parts';
@@ -144,15 +134,14 @@ function ConvertForm({ offer, onClose }: { offer: OfferDetail; onClose: () => vo
         ) : null}
         <Grid>
           <Grid.Col span={{ base: 12, sm: 6 }}>
-            <TextInput
-              type="date"
+            <DateField
               label="İstenen Termin Tarihi"
               withAsterisk
               description="İş emrine dönüştürmek için termin tarihi zorunludur."
               value={date}
               error={dateError}
-              onChange={(e) => {
-                setDate(e.currentTarget.value);
+              onChange={(next) => {
+                setDate(next);
                 setDateError(null);
               }}
             />

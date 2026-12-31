@@ -7,7 +7,7 @@ import {
 } from '@/api/manufacturing/finishedTimers';
 import type { TimerModule } from '@/api/manufacturing/counts';
 import { formatDateTime } from '@/lib/format';
-import { FaIcon, FormModal, ModalSection, notify } from '@/ui';
+import { DateTimeField, FaIcon, FormModal, ModalSection, notify } from '@/ui';
 
 /** "2h 5m" / "5m", as legacy formatDuration; '0m' for nothing. */
 export function formatDurationSeconds(seconds: number): string {
@@ -142,9 +142,8 @@ export function TimerEditModal({ module, timer, onClose }: TimerEditModalProps) 
           />
           <ReadOnly label="Makine" value={timer.machine_name || ''} icon="fas fa-cogs" />
           <Grid.Col span={{ base: 12, sm: 6 }}>
-            <TextInput
+            <DateTimeField
               label="Bitiş Zamanı"
-              type="datetime-local"
               leftSection={<FaIcon icon="fas fa-calendar-times" />}
               {...form.getInputProps('finish_time')}
             />

@@ -8,7 +8,6 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
-import { DateInput } from '@mantine/dates';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useMemo, useRef, useState } from 'react';
@@ -23,6 +22,7 @@ import {
 } from '@/api/warehouse/jobParts';
 import { formatNumber } from '@/lib/format';
 import {
+  DateField,
   DataTable,
   errorMessage,
   FaIcon,
@@ -257,9 +257,8 @@ export function CountUploadModal({ onClose }: { onClose: () => void }) {
             onChange={(next: File | null) => void pick(next)}
           />
           <Group grow align="flex-start">
-            <DateInput
+            <DateField
               label="Sayım tarihi"
-              valueFormat="DD.MM.YYYY"
               value={date}
               maxDate={today}
               onChange={(next) => next && setDate(next)}

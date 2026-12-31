@@ -212,7 +212,7 @@ test('HR previews a day from İnsan Kaynakları > Özel Günler, like impersonat
   await expect(page.getByRole('heading', { level: 1, name: 'Özel Günler' })).toBeVisible();
   await expect(page.locator('html')).not.toHaveAttribute('data-occasion', /.+/);
   await page.getByRole('tab', { name: 'Önizleme' }).click();
-  await page.getByRole('textbox', { name: 'Gün', exact: true }).fill('2026-10-28');
+  await page.getByRole('textbox', { name: 'Gün', exact: true }).fill('28/10/2026');
   if (shots) await page.screenshot({ path: `${shots}/6-hr-preview-page.png` });
   await page.getByRole('button', { name: 'Bu Günü Önizle' }).click();
 

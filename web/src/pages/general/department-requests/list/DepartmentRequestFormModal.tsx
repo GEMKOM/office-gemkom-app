@@ -30,6 +30,7 @@ import { cardFromSearch, itemKeys, searchMaterialCards } from '@/api/procurement
 import { useJobOrderOptions } from '@/api/reference';
 import { hasRouteAccess } from '@/auth/accessControl';
 import {
+  DateField,
   errorMessage,
   FaIcon,
   FileDropInput,
@@ -369,8 +370,7 @@ export function DepartmentRequestFormModal({
                 allowDeselect={false}
                 {...form.getInputProps('priority')}
               />
-              <TextInput
-                type="date"
+              <DateField
                 label="İhtiyaç Tarihi"
                 description="Talebin ihtiyaç duyulduğu tarih (opsiyonel)"
                 {...form.getInputProps('needed_date')}

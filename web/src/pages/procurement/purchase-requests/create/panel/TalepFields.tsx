@@ -1,5 +1,6 @@
 import { Grid, NativeSelect, Textarea, TextInput } from '@mantine/core';
 import type { Ref } from 'react';
+import { DateField } from '@/ui';
 import { PRIORITY_OPTIONS, type PrState } from '../model';
 
 export type Touched = Partial<Record<'title' | 'description' | 'needed_date', boolean>>;
@@ -54,15 +55,14 @@ export function TalepFields({
         />
       </Grid.Col>
       <Grid.Col span={compact ? 6 : span}>
-        <TextInput
+        <DateField
           size={size}
-          type="date"
           label="İhtiyaç Tarihi"
           withAsterisk
           value={state.needed_date}
           error={errors.needed_date}
-          onChange={(e) => {
-            const needed_date = e.currentTarget.value;
+          onChange={(next) => {
+            const needed_date = next;
             update((s) => ({ ...s, needed_date }));
             touch('needed_date');
           }}

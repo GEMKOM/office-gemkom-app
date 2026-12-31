@@ -1,4 +1,5 @@
-import { ActionIcon, Anchor, Button, Group, Loader, TextInput } from '@mantine/core';
+import { ActionIcon, Anchor, Button, Group, Loader } from '@mantine/core';
+import { MonthPickerInput } from '@mantine/dates';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { myAttendanceMonthlyQueryOptions, type AttendanceDay } from '@/api/general/vacation';
@@ -355,15 +356,14 @@ export function AttendanceCalendar({ onOpenRequest }: AttendanceCalendarProps) {
             </Button>
           </Group>
           <Group gap="xs" wrap="nowrap">
-            <TextInput
-              type="month"
+            <MonthPickerInput
               size="xs"
+              w={150}
               aria-label="Ay"
-              value={`${month.year}-${pad(month.month)}`}
-              onChange={(event) => {
-                const [y, m] = event.currentTarget.value
-                  .split('-')
-                  .map((v) => Number.parseInt(v, 10));
+              valueFormat="MMMM YYYY"
+              value={`${month.year}-${pad(month.month)}-01`}
+              onChange={(next) => {
+                const [y, m] = (next ?? '').split('-').map((v) => Number.parseInt(v, 10));
                 if (y && m) setMonth({ year: y, month: m });
               }}
             />

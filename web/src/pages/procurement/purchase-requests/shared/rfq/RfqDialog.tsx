@@ -21,6 +21,7 @@ import { supplierQueryOptions, type Supplier } from '@/api/procurement/suppliers
 import type { AuthUser } from '@/auth/authService';
 import { addDaysIso, isoDate } from '@/lib/workdays';
 import {
+  DateField,
   FaIcon,
   ModalBody,
   ModalFooter,
@@ -318,21 +319,19 @@ export function RfqDialog({ source, initialSupplierKey, onClose }: RfqDialogProp
                       />
                     </Grid.Col>
                     <Grid.Col span={3}>
-                      <TextInput
+                      <DateField
                         size="xs"
-                        type="date"
                         label="Son teklif tarihi"
                         value={responseDue}
-                        onChange={(e) => setResponseDue(e.currentTarget.value)}
+                        onChange={setResponseDue}
                       />
                     </Grid.Col>
                     <Grid.Col span={3}>
-                      <TextInput
+                      <DateField
                         size="xs"
-                        type="date"
                         label="İstenen teslim"
                         value={neededDate}
-                        onChange={(e) => changeNeededDate(e.currentTarget.value)}
+                        onChange={changeNeededDate}
                       />
                     </Grid.Col>
                     <Grid.Col span={4}>
@@ -443,14 +442,11 @@ export function RfqDialog({ source, initialSupplierKey, onClose }: RfqDialogProp
                           />
                         </Table.Td>
                         <Table.Td>
-                          <TextInput
+                          <DateField
                             size="xs"
-                            type="date"
                             aria-label={`${line.code} istenen teslim`}
                             value={line.neededDate}
-                            onChange={(e) =>
-                              setLine(line.key, { neededDate: e.currentTarget.value })
-                            }
+                            onChange={(next) => setLine(line.key, { neededDate: next })}
                           />
                         </Table.Td>
                         <Table.Td>

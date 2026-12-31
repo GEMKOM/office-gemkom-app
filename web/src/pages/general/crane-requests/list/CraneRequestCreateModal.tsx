@@ -4,7 +4,7 @@ import { zod4Resolver } from 'mantine-form-zod-resolver';
 import { z } from 'zod';
 import { craneErrorText, useCreateCraneRequest, type CraneType } from '@/api/general/craneRequests';
 import type { JobOrderOption } from '@/api/reference';
-import { FaIcon, FileDropInput, FormModal, ModalSection, notify } from '@/ui';
+import { DateField, FaIcon, FileDropInput, FormModal, ModalSection, notify } from '@/ui';
 import {
   availablePricingOptions,
   computeCraneEstimate,
@@ -199,12 +199,7 @@ export function CraneRequestCreateModal({
             />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6 }}>
-            <TextInput
-              type="date"
-              label="İhtiyaç Tarihi"
-              withAsterisk
-              {...form.getInputProps('needed_date')}
-            />
+            <DateField label="İhtiyaç Tarihi" withAsterisk {...form.getInputProps('needed_date')} />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6 }}>
             <TextInput type="time" label="Saat" {...form.getInputProps('needed_time')} />

@@ -17,6 +17,7 @@ import {
 } from '@/api/isg/issues';
 import { useUsers } from '@/api/reference/users';
 import {
+  DateField,
   FileDropzone,
   FormModal,
   ModalSection,
@@ -166,7 +167,7 @@ export function IsgIssueFormModal({
             />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6 }}>
-            <TextInput label="Termin Tarihi" type="date" {...form.getInputProps('due_date')} />
+            <DateField label="Termin Tarihi" {...form.getInputProps('due_date')} />
           </Grid.Col>
         </Grid>
       </ModalSection>
@@ -291,12 +292,7 @@ export function IsgWorkflowModal({
           </Grid.Col>
           {kind === 'reopen' ? (
             <Grid.Col span={{ base: 12, sm: 6 }}>
-              <TextInput
-                label="Yeni Termin (opsiyonel)"
-                type="date"
-                value={dueDate}
-                onChange={(event) => setDueDate(event.currentTarget.value)}
-              />
+              <DateField label="Yeni Termin (opsiyonel)" value={dueDate} onChange={setDueDate} />
             </Grid.Col>
           ) : null}
         </Grid>

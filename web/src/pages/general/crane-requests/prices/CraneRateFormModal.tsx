@@ -4,7 +4,7 @@ import dayjs from 'dayjs';
 import { zod4Resolver } from 'mantine-form-zod-resolver';
 import { z } from 'zod';
 import { craneErrorText, useCreateCraneRate, type CraneType } from '@/api/general/craneRequests';
-import { FormModal, ModalSection, notify } from '@/ui';
+import { DateField, FormModal, ModalSection, notify } from '@/ui';
 import { CURRENCY_OPTIONS } from '../crane';
 
 const price = z
@@ -102,8 +102,7 @@ export function CraneRateFormModal({ craneType, onClose }: CraneRateFormModalPro
       <ModalSection title="Fiyat Bilgileri" icon="fas fa-tags">
         <Grid gap="sm">
           <Grid.Col span={{ base: 12, sm: 6 }}>
-            <TextInput
-              type="date"
+            <DateField
               label="Geçerlilik Başlangıcı"
               withAsterisk
               description="Bu tarihten itibaren geçerli olur; eski kayıtlar tarihçede kalır"

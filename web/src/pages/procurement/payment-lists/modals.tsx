@@ -32,7 +32,7 @@ import {
   type PaymentListInput,
   type PoolRow,
 } from '@/api/procurement/paymentLists';
-import { confirm, FaIcon, FileDropInput, FormModal, notify } from '@/ui';
+import { DateField, confirm, FaIcon, FileDropInput, FormModal, notify } from '@/ui';
 import {
   currencyBreakdown,
   fmtDate,
@@ -166,7 +166,7 @@ export function ListFormModal({ mode, list, carryOverFrom, onSaved, onClose }: L
           <TextInput label="Başlık" withAsterisk {...form.getInputProps('title')} />
         </Grid.Col>
         <Grid.Col span={{ base: 12, sm: 4 }}>
-          <TextInput label="Tarih" type="date" withAsterisk {...form.getInputProps('list_date')} />
+          <DateField label="Tarih" withAsterisk {...form.getInputProps('list_date')} />
         </Grid.Col>
         <Grid.Col span={{ base: 12, sm: 4 }}>
           <TextInput
@@ -348,7 +348,7 @@ export function MarkPaidModal({ row, mode, listId, itemId, onClose }: MarkPaidPr
           <ReadOnly label="Vade tarihi" value={fmtDate(row.due_date)} />
         </Grid.Col>
         <Grid.Col span={{ base: 12, sm: 6 }}>
-          <TextInput label="Ödeme tarihi" type="date" withAsterisk {...form.getInputProps('paid_at')} />
+          <DateField label="Ödeme tarihi" withAsterisk {...form.getInputProps('paid_at')} />
         </Grid.Col>
         <Grid.Col span={{ base: 12, sm: 6 }} pt={32}>
           <Checkbox
@@ -429,9 +429,8 @@ export function BulkPaidModal({ rows, onDone, onClose }: { rows: PoolRow[]; onDo
           />
         </Grid.Col>
         <Grid.Col span={{ base: 12, sm: 6 }}>
-          <TextInput
+          <DateField
             label="Ödeme tarihi"
-            type="date"
             withAsterisk
             description="Geçmiş ödemeler için gerçek ödeme tarihini girin."
             {...form.getInputProps('paid_at')}

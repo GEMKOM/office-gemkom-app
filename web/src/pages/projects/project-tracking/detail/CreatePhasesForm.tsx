@@ -6,7 +6,7 @@ import {
   type PhaseAllocation,
   type PhaseInput,
 } from '@/api/projects/jobOrders';
-import { FaIcon, notify } from '@/ui';
+import { DateField, FaIcon, notify } from '@/ui';
 import type { ChildJob } from './GenelTab';
 import css from './JobOrderDetail.module.css';
 
@@ -152,12 +152,11 @@ export function CreatePhasesForm({
               value={p.title}
               onChange={(e) => setPhase(i, { title: e.currentTarget.value })}
             />
-            <TextInput
+            <DateField
               size="xs"
-              type="date"
               aria-label={`Faz P${i + 1} hedef tarih`}
               value={p.date}
-              onChange={(e) => setPhase(i, { date: e.currentTarget.value })}
+              onChange={(next) => setPhase(i, { date: next })}
             />
           </div>
         ))}

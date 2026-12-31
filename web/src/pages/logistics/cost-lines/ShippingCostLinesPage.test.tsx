@@ -109,7 +109,7 @@ it('edits the lines of a job order and submits the ones with a description', asy
   expect(callsTo('/projects/shipping-cost-lines/')[0]!.url.searchParams.get('job_order')).toBe(
     '254-01',
   );
-  expect(within(dialog).getByLabelText('Tarih 1')).toHaveValue('2026-10-05');
+  expect(within(dialog).getByLabelText('Tarih 1')).toHaveValue('05/10/2026');
   expect(within(dialog).getByTestId('lines-summary')).toHaveTextContent('1 satır, Toplam: €100.00');
 
   fireEvent.click(within(dialog).getByRole('button', { name: 'Satır Ekle' }));

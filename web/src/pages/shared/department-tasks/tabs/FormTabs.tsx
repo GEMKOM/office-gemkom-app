@@ -18,7 +18,7 @@ import {
   patchDepartmentTask,
   type DepartmentTask,
 } from '@/api/projects/departmentTasks';
-import { FaIcon, notify } from '@/ui';
+import { DateField, FaIcon, notify } from '@/ui';
 import { useDepartmentTasks } from '../context';
 import { dateOnly, isTitleEditable, legacyErrorText } from '../logic';
 import { TabTitle } from './SimpleTabs';
@@ -119,17 +119,15 @@ export function EditTab({ task }: { task: DepartmentTask }) {
             value={values.assigned_to}
             onChange={(v) => set('assigned_to', v ?? '')}
           />
-          <TextInput
-            type="date"
+          <DateField
             label="Hedef Başlangıç Tarihi"
             value={values.target_start_date}
-            onChange={(e) => set('target_start_date', e.currentTarget.value)}
+            onChange={(next) => set('target_start_date', next)}
           />
-          <TextInput
-            type="date"
+          <DateField
             label="Hedef Bitiş Tarihi"
             value={values.target_completion_date}
-            onChange={(e) => set('target_completion_date', e.currentTarget.value)}
+            onChange={(next) => set('target_completion_date', next)}
           />
           <NumberInput
             label={

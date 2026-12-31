@@ -30,6 +30,7 @@ export { PageHeader, type PageFigure, type PageHeaderProps } from './PageHeader'
 export { Panel, type PanelProps } from './Panel';
 export { CountBadge, badgeText, type CountBadgeProps } from './CountBadge';
 export { StatusBadge, type StatusBadgeProps, type StatusFamily } from './StatusBadge';
+export { DateField, DateTimeField, type DateFieldProps } from './DateField/DateField';
 export { SizeNote } from './SizeNote';
 export { SizedQuantity, type SizedQuantityProps } from './SizedQuantity';
 

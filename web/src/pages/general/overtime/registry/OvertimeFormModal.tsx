@@ -26,7 +26,7 @@ import {
   type OvertimeRequestInput,
 } from '@/api/general/overtime';
 import { useJobOrderOptions, useUsers, userLabel } from '@/api/reference';
-import { FaIcon, FormModal, ModalSection, notify } from '@/ui';
+import { DateField, FaIcon, FormModal, ModalSection, notify } from '@/ui';
 import { nextRowIndex } from './participantIndex';
 
 const REQUIRED = 'Bu alan gereklidir';
@@ -344,8 +344,7 @@ export function OvertimeFormModal({ request, onClose, onSaved }: OvertimeFormMod
       <ModalSection title="Tarih ve Saat" icon="fas fa-calendar">
         <Grid gap="sm">
           <Grid.Col span={{ base: 12, sm: 6 }}>
-            <TextInput
-              type="date"
+            <DateField
               label="Başlangıç Tarihi"
               withAsterisk
               {...form.getInputProps('start_date')}
@@ -360,12 +359,7 @@ export function OvertimeFormModal({ request, onClose, onSaved }: OvertimeFormMod
             />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6 }}>
-            <TextInput
-              type="date"
-              label="Bitiş Tarihi"
-              withAsterisk
-              {...form.getInputProps('end_date')}
-            />
+            <DateField label="Bitiş Tarihi" withAsterisk {...form.getInputProps('end_date')} />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6 }}>
             <TextInput

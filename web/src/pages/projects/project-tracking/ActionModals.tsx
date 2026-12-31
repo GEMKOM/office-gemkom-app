@@ -1,7 +1,7 @@
-import { Stack, TextInput, Textarea } from '@mantine/core';
+import { Stack, Textarea } from '@mantine/core';
 import { useState } from 'react';
 import { holdJobOrder, reviseTargetCompletionDate } from '@/api/projects/jobOrders';
-import { FormModal, ModalSection, notify } from '@/ui';
+import { DateField, FormModal, ModalSection, notify } from '@/ui';
 import { joinedErrorMessage } from './JobOrderFormModal';
 
 // The two small forms behind the list's actions: Beklet (holdJobOrderModal)
@@ -121,12 +121,7 @@ export function TargetDateRevisionModal({
     >
       <ModalSection title="Hedef Tarih Revizesi">
         <Stack gap="sm">
-          <TextInput
-            type="date"
-            label="Yeni Hedef Tamamlanma Tarihi"
-            value={date}
-            onChange={(event) => setDate(event.currentTarget.value)}
-          />
+          <DateField label="Yeni Hedef Tamamlanma Tarihi" value={date} onChange={setDate} />
           <Textarea
             label="Değişiklik Nedeni"
             placeholder="Örn: Tedarik gecikmesi"

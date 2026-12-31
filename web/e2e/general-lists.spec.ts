@@ -49,8 +49,8 @@ test('vacation requests: list, summary figures and a new request', async ({ page
 
   await main.getByRole('button', { name: 'Yeni İzin Talebi' }).click();
   const dialog = page.getByRole('dialog', { name: 'Yeni İzin Talebi' });
-  await dialog.getByLabel('Başlangıç Tarihi').fill('2026-12-01');
-  await dialog.getByLabel('Bitiş Tarihi').fill('2026-12-02');
+  await dialog.getByLabel('Başlangıç Tarihi').fill('01/12/2026');
+  await dialog.getByLabel('Bitiş Tarihi').fill('02/12/2026');
   await expect(dialog.getByTestId('preview-days')).toHaveText('2');
   await dialog.getByLabel('Gerekçe (opsiyonel)').fill('E2E izin');
   await dialog.getByRole('button', { name: 'Talep Oluştur' }).click();

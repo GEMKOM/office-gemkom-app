@@ -12,7 +12,7 @@ import {
   type VacationRequestInput,
 } from '@/api/general/vacation';
 import { formatDate } from '@/lib/format';
-import { FaIcon, FormModal, ModalSection, notify } from '@/ui';
+import { DateField, FaIcon, FormModal, ModalSection, notify } from '@/ui';
 import { isCompensatoryLeave } from '../shared/vacationParts';
 
 const REQUIRED = 'İzin türü ve tarih aralığı zorunludur.';
@@ -277,8 +277,7 @@ export function VacationRequestFormModal({ onClose, onCreated }: VacationRequest
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6 }} />
           <Grid.Col span={{ base: 12, sm: compensatory ? 4 : 12 }}>
-            <TextInput
-              type="date"
+            <DateField
               label="Başlangıç Tarihi"
               withAsterisk
               {...form.getInputProps('start_date')}
@@ -307,12 +306,7 @@ export function VacationRequestFormModal({ onClose, onCreated }: VacationRequest
             </>
           ) : (
             <Grid.Col span={12}>
-              <TextInput
-                type="date"
-                label="Bitiş Tarihi"
-                withAsterisk
-                {...form.getInputProps('end_date')}
-              />
+              <DateField label="Bitiş Tarihi" withAsterisk {...form.getInputProps('end_date')} />
             </Grid.Col>
           )}
           <Grid.Col span={12}>

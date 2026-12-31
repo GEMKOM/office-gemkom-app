@@ -12,7 +12,7 @@ import {
   type SupplierInput,
 } from '@/api/procurement/suppliers';
 import { countryOptions } from '@/lib/countries';
-import { FormModal, ModalSection, notify } from '@/ui';
+import { DateField, FormModal, ModalSection, notify } from '@/ui';
 
 // The legacy EditModal shows 'Bu alan gereklidir' under any invalid field.
 const REQUIRED = 'Bu alan gereklidir';
@@ -428,11 +428,7 @@ export function SupplierFormModal({ supplier, onClose }: SupplierFormModalProps)
             <TextInput label="Sözleşme no" {...form.getInputProps('dbs_agreement_no')} />
           </Grid.Col>
           <Grid.Col span={half}>
-            <TextInput
-              label="Limit bitiş tarihi"
-              type="date"
-              {...form.getInputProps('dbs_expiry_date')}
-            />
+            <DateField label="Limit bitiş tarihi" {...form.getInputProps('dbs_expiry_date')} />
           </Grid.Col>
           <Grid.Col span={12}>
             <Textarea label="DBS notları" rows={2} {...form.getInputProps('dbs_details')} />

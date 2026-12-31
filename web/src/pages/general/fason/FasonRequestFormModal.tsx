@@ -22,7 +22,15 @@ import {
 } from '@/api/general/departmentRequests';
 import { fasonOperationsQueryOptions, type Item } from '@/api/procurement/items';
 import { useJobOrderOptions } from '@/api/reference';
-import { errorMessage, FaIcon, FileDropInput, FormModal, ModalSection, notify } from '@/ui';
+import {
+  DateField,
+  errorMessage,
+  FaIcon,
+  FileDropInput,
+  FormModal,
+  ModalSection,
+  notify,
+} from '@/ui';
 
 const REQUIRED = 'Bu alan gereklidir';
 
@@ -325,7 +333,7 @@ export function FasonRequestFormModal({ onClose, onCreated }: FasonRequestFormMo
 
         <Grid gap="md">
           <Grid.Col span={{ base: 12, sm: 6 }}>
-            <TextInput type="date" label="İhtiyaç Tarihi" {...form.getInputProps('needed_date')} />
+            <DateField label="İhtiyaç Tarihi" {...form.getInputProps('needed_date')} />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6 }}>
             <FileDropInput

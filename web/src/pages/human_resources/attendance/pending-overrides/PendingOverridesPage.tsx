@@ -1,4 +1,4 @@
-import { Stack, Text, TextInput, Textarea } from '@mantine/core';
+import { Stack, Text, Textarea } from '@mantine/core';
 import { useEffect } from 'react';
 import {
   useApproveOverride,
@@ -10,6 +10,7 @@ import {
   type PendingOverrideRecord,
 } from '@/api/human_resources/attendanceAdmin';
 import {
+  DateTimeField,
   confirm,
   DataTable,
   notify,
@@ -118,11 +119,10 @@ export function PendingOverridesPage({ embedded = false }: EmbeddableProps = {})
       description: (row.user_display || '').trim() || undefined,
       details: (
         <Stack gap={4}>
-          <TextInput
-            type="datetime-local"
+          <DateTimeField
             label={isCheckIn ? 'Giriş saati (opsiyonel)' : 'Çıkış saati (opsiyonel)'}
-            onChange={(event) => {
-              raw = event.currentTarget.value;
+            onChange={(next) => {
+              raw = next;
             }}
           />
           <Text size="xs" c="dimmed">

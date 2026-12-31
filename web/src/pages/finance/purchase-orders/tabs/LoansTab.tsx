@@ -25,6 +25,7 @@ import {
 } from '@/api/finance/operations';
 import { formatDate } from '@/lib/format';
 import {
+  DateField,
   confirm,
   DataTable,
   DetailModal,
@@ -458,8 +459,7 @@ function LoanFormModal({
           />
         </Grid.Col>
         <Grid.Col span={{ base: 12, sm: 6 }}>
-          <TextInput
-            type="date"
+          <DateField
             label="İlk ödeme tarihi"
             withAsterisk
             {...form.getInputProps('first_payment_date')}

@@ -1,5 +1,5 @@
 import { isSuperuser } from '@/auth/authService';
-import { Alert, Button, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Text } from '@mantine/core';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { qk } from '@/api';
@@ -14,6 +14,7 @@ import {
   type HrUsersParams,
 } from '@/api/human_resources/users';
 import {
+  DateField,
   confirm,
   DataTable,
   FaIcon,
@@ -185,13 +186,12 @@ export function UsersPage() {
       description: 'Hesap kapatılır; ücret, izin ve mesai geçmişi silinmez.',
       details:
         row.is_active === false ? undefined : (
-          <TextInput
+          <DateField
             label="İşten Ayrılış Tarihi"
-            type="date"
             description="Çalışan ayrılmadıysa (ör. yanlış açılan hesap) boş bırakın"
             defaultValue={leaveDate}
-            onChange={(event) => {
-              leaveDate = event.currentTarget.value;
+            onChange={(next) => {
+              leaveDate = next;
             }}
           />
         ),

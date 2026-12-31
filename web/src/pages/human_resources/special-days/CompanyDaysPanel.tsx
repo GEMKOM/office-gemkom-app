@@ -19,6 +19,7 @@ import {
 } from '@/api/general/specialDays';
 import { isoDate } from '@/lib/workdays';
 import {
+  DateField,
   FormModal,
   ModalSection,
   Panel,
@@ -425,7 +426,7 @@ function SpecialDayFormModal({
             </>
           ) : (
             <Grid.Col span={{ base: 12, sm: 4 }}>
-              <TextInput type="date" label="Tarih" {...form.getInputProps('date')} />
+              <DateField label="Tarih" {...form.getInputProps('date')} />
             </Grid.Col>
           )}
           <Grid.Col span={{ base: 12, sm: 4 }}>

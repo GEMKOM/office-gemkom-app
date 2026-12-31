@@ -5,7 +5,7 @@ import {
   patchAttendanceHrRecord,
   type AttendanceRecord,
 } from '@/api/human_resources/userAttendance';
-import { FormModal, ModalSection, notify } from '@/ui';
+import { DateField, FormModal, ModalSection, notify } from '@/ui';
 import { isoToLocalTime, LEAVE_TYPE_OPTIONS, normalizeTime, timeOnDateToIso } from '../userForm';
 import { checkIn, checkOut } from './attendanceFormat';
 
@@ -130,7 +130,7 @@ export function AttendanceRecordModal({
       <ModalSection title="Kayıt" icon="fas fa-edit">
         <Grid gap="sm">
           <Grid.Col span={{ base: 12, sm: 4 }}>
-            <TextInput label="Tarih" type="date" value={date} readOnly />
+            <DateField label="Tarih" value={date} readOnly />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 4 }}>
             <Select
