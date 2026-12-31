@@ -192,6 +192,16 @@ export function QuoteImportModal({
                   {`Teklif ${plan.currency} cinsinden; ${supplier.name} tedarikçisinin para birimi ${supplier.default_currency || '—'} → ${plan.currency} olarak değiştirilecek.`}
                 </Alert>
               ) : null}
+              {plan?.dropped.length ? (
+                <Alert color="orange" p="xs" icon={<FaIcon icon="fas fa-triangle-exclamation" />}>
+                  {`Para birimi değişeceği için dosyada fiyatı olmayan eski teklifler silinecek (aynı tutar yeni para biriminde kalırdı): ${plan.dropped
+                    .map(
+                      (d) =>
+                        `${d.item.code || d.item.name} (${formatMoney(d.existing.unitPrice, supplier?.default_currency || 'TRY')})`,
+                    )
+                    .join(', ')}.`}
+                </Alert>
+              ) : null}
               {plan && blankCurrency && !plan.blockers.length ? (
                 <Text size="xs" c="dimmed">
                   {`Para birimi boş bırakılan kalemler ${currency} kabul edildi.`}

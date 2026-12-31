@@ -57,7 +57,12 @@ it('previews the filled form for the supplier it was made for, then hands it ove
     ws.getCell(`D${row(2) + 3}`).value = 'Q-77';
   });
   const onApply = vi.fn();
-  const talep = state();
+  const talep = {
+    ...state(),
+    offers: {
+      supplier_1: { item_2: { unitPrice: 30, totalPrice: 300, deliveryDays: 2, notes: 'eski' } },
+    },
+  };
   renderWithProviders(<QuoteImportModal state={talep} onClose={vi.fn()} onApply={onApply} />);
   expect(screen.getByRole('button', { name: 'Aktar' })).toBeDisabled();
 
@@ -70,6 +75,7 @@ it('previews the filled form for the supplier it was made for, then hands it ove
   expect(within(rows[0]!).getByText('€480,00')).toBeInTheDocument();
   expect(within(rows[2]!).getByText('Teslim süresi yok')).toBeInTheDocument();
   expect(screen.getByText(/para birimi TRY → EUR olarak değiştirilecek/)).toBeInTheDocument();
+  expect(screen.getByText(/eski teklifler silinecek.*A2 \(₺30,00\)/)).toBeInTheDocument();
   expect(
     screen.getByLabelText(/Teklif bilgilerini kalem notlarına ekle: Teklif No: Q-77/),
   ).toBeChecked();
