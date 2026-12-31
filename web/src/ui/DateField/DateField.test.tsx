@@ -107,6 +107,60 @@ it('says nothing while a date is half typed, not even the year 2020 on the way t
   expect(onChange.mock.calls).toEqual([['2026-02-01']]);
 });
 
+it('typing 31 over the day of a full date never passes on the 3rd', () => {
+  const onChange = vi.fn();
+  renderWithProviders(<Host start="2026-04-15" onChange={onChange} />);
+  for (const text of ['/04/2026', '3/04/2026', '31/04/2026']) typeIn(text);
+  fireEvent.blur(field());
+  expect(onChange).not.toHaveBeenCalled();
+  expect(field()).toHaveValue('15/04/2026');
+});
+
+it('typing 25 over the hour never passes on 02', () => {
+  const onChange = vi.fn();
+  renderWithProviders(<Host field={DateTimeField} start="2026-04-15T14:30" onChange={onChange} />);
+  for (const text of ['15/04/2026 :30', '15/04/2026 2:30', '15/04/2026 25:30']) typeIn(text);
+  fireEvent.blur(field());
+  expect(onChange).not.toHaveBeenCalled();
+  expect(field()).toHaveValue('15/04/2026 14:30');
+});
+
+it('a click that leaves an impossible date does not save; the next one does', () => {
+  const onClick = vi.fn();
+  renderWithProviders(
+    <>
+      <Host start="2026-12-31" />
+      <button onClick={onClick}>Kaydet</button>
+    </>,
+  );
+  const click = () => {
+    const button = screen.getByText('Kaydet');
+    fireEvent.mouseDown(button);
+    fireEvent.blur(field());
+    fireEvent.mouseUp(button);
+    fireEvent.click(button);
+  };
+  typeIn('31/11/2026');
+  click();
+  expect(onClick).not.toHaveBeenCalled();
+  expect(notify.warning).toHaveBeenCalled();
+  click();
+  expect(onClick).toHaveBeenCalledTimes(1);
+});
+
+it('a birth date takes a short year from the last century, and no day to come', () => {
+  renderWithProviders(<Host birth />);
+  typeIn('15/03/85');
+  fireEvent.blur(field());
+  expect(saved()).toBe('1985-03-15');
+  typeIn('15/03/05');
+  fireEvent.blur(field());
+  expect(saved()).toBe('2005-03-15');
+  typeIn('15/03/2085');
+  fireEvent.blur(field());
+  expect(saved()).toBe('2005-03-15');
+});
+
 it('completes a short year when left, and empties', () => {
   renderWithProviders(<Host start="2026-04-03" />);
   typeIn('01/02/27');

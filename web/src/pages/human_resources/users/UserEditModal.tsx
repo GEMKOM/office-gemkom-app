@@ -279,7 +279,7 @@ export function UserEditModal({
                     />
                   </Grid.Col>
                   <Grid.Col span={{ base: 12, sm: 6 }}>
-                    <DateField label="Doğum Tarihi" {...form.getInputProps('birth_date')} />
+                    <DateField label="Doğum Tarihi" birth {...form.getInputProps('birth_date')} />
                   </Grid.Col>
                 </Grid>
               </ModalSection>

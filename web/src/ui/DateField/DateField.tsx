@@ -1,7 +1,8 @@
 import { ActionIcon, Popover, TextInput, type TextInputProps } from '@mantine/core';
 import { DatePicker } from '@mantine/dates';
 import { useUncontrolled } from '@mantine/hooks';
-import { useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
+import dayjs from 'dayjs';
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { FaIcon } from '../FaIcon';
 import { notify } from '../notify';
 import { dateEntry, dateTimeEntry, type DateEntry } from './entry';
@@ -18,7 +19,28 @@ export interface DateFieldProps extends Omit<
   /** First and last day that can be picked or typed (`YYYY-MM-DD`). */
   minDate?: string;
   maxDate?: string;
+  /** A birth date: not after today, and a short year is 19xx where 20xx is still to come. */
+  birth?: boolean;
 }
+
+/**
+ * The click whose press has just taken the focus out of a field with no real
+ * date in it: Kaydet must not go on with the date put back, as Enter does not.
+ */
+function dropThisClick() {
+  const stop = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  document.addEventListener('click', stop, { capture: true, once: true });
+  document.addEventListener(
+    'mouseup',
+    () => setTimeout(() => document.removeEventListener('click', stop, { capture: true })),
+    { capture: true, once: true },
+  );
+}
+
+const today = () => dayjs().format('YYYY-MM-DD');
 
 function EntryField({
   entry,
@@ -26,7 +48,8 @@ function EntryField({
   defaultValue,
   onChange,
   minDate,
-  maxDate,
+  maxDate: lastDay,
+  birth,
   onBlur,
   onFocus,
   onKeyDown,
@@ -34,6 +57,7 @@ function EntryField({
   readOnly,
   ...rest
 }: DateFieldProps & { entry: DateEntry }) {
+  const maxDate = birth ? today() : lastDay;
   const [current, setCurrent] = useUncontrolled({
     value: value === null ? '' : value,
     defaultValue,
@@ -48,15 +72,37 @@ function EntryField({
   const typing = draft && (draft.value === current || draft.from === current) ? draft : null;
   const text = typing ? typing.text : entry.format(current);
 
+  // Whether a mouse (or finger) press is what takes the focus away.
+  const pressing = useRef(false);
+  const dirty = draft !== null;
+  useEffect(() => {
+    if (!dirty) return;
+    const down = () => {
+      pressing.current = true;
+    };
+    const up = () => {
+      pressing.current = false;
+    };
+    document.addEventListener('mousedown', down, true);
+    document.addEventListener('mouseup', up, true);
+    return () => {
+      up();
+      document.removeEventListener('mousedown', down, true);
+      document.removeEventListener('mouseup', up, true);
+    };
+  }, [dirty]);
+
   const read = (typed: string) => {
-    const next = entry.parse(typed);
+    let next = entry.parse(typed);
     if (!next) return next;
+    if (birth && next > today())
+      next = entry.parse(typed.trim().replace(/(\D)(\d{2})$/, '$119$2')) ?? next;
     const day = next.slice(0, 10);
     return (minDate && day < minDate) || (maxDate && day > maxDate) ? null : next;
   };
 
   const type = (typed: string) => {
-    const next = entry.unfinished(typed) ? null : read(typed);
+    const next = typed.trim() && !entry.whole.test(typed) ? null : read(typed);
     setDraft({ text: typed, value: next ?? current, from: current });
     if (next !== null && next !== current) setCurrent(next);
   };
@@ -136,7 +182,8 @@ function EntryField({
           }}
           onFocus={onFocus}
           onBlur={(event: FocusEvent<HTMLInputElement>) => {
-            settle();
+            const pressed = pressing.current;
+            if (!settle() && pressed) dropThisClick();
             setOpened(false);
             onBlur?.(event);
           }}

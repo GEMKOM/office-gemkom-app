@@ -210,7 +210,15 @@ export function CellEditor<T>({
       />
     );
   }
-  if (type === 'date') return <DateField {...common} value={raw} onChange={change} />;
+  if (type === 'date')
+    return (
+      <DateField
+        {...common}
+        value={raw}
+        onChange={change}
+        onFocus={(event) => event.currentTarget.select()}
+      />
+    );
   return (
     <TextInput
       {...common}

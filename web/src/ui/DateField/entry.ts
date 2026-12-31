@@ -13,8 +13,9 @@ export interface DateEntry {
   mask: (text: string) => string;
   /** Text to value: '' when emptied, null when it is no real date. */
   parse: (text: string) => string | null;
-  /** The text reads as a date but more is to come: 01/02/20 on the way to 2026. */
-  unfinished: (text: string) => boolean;
+  /** Every digit is there. Short forms (3/4/26) read as a date too, but may be on
+   *  the way to another one: "3/04/2026" while 15 is typed over with 31. */
+  whole: RegExp;
 }
 
 const SEP = '/';
@@ -33,7 +34,7 @@ export const dateEntry: DateEntry = {
   format: (value) => formatDMY(value, SEP),
   mask: (text) => maskDMY(ISO_START.exec(text)?.[1] ?? text, SEP),
   parse: parseDay,
-  unfinished: (text) => /[./-]\d{2}$/.test(text.trim()),
+  whole: /^\d{2}\D\d{2}\D\d{4}$/,
 };
 
 function maskTime(text: string): string {
@@ -68,5 +69,5 @@ export const dateTimeEntry: DateEntry = {
     if (!m || !day || Number(m[2]) > 23 || Number(m[3]) > 59) return null;
     return `${day}T${m[2]!.padStart(2, '0')}:${m[3]}`;
   },
-  unfinished: () => false,
+  whole: /^\d{2}\D\d{2}\D\d{4} \d{2}:\d{2}$/,
 };

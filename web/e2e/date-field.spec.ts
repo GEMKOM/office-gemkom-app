@@ -59,6 +59,15 @@ test('dates are typed and picked as gg/aa/yyyy in an English browser', async ({
   await expect(born).toHaveValue('05/02/1990');
   await expect(calendar).toBeHidden();
 
+  // 31 typed over the day of 5 February: no such day, so the click on Kaydet
+  // saves nothing and the date is back; the next click saves.
+  await born.fill('31/02/1990');
+  await dialog.getByRole('button', { name: 'Kaydet' }).click();
+  await expect(page.getByText(/"31\/02\/1990" geçerli bir tarih değil/)).toBeVisible();
+  await expect(born).toHaveValue('05/02/1990');
+  await expect(dialog).toBeVisible();
+  expect(backend.callsTo('/users/41/', 'PATCH')).toHaveLength(0);
+
   await dialog.getByRole('button', { name: 'Kaydet' }).click();
   await expect(dialog).toBeHidden();
   expect(backend.callsTo('/users/41/', 'PATCH')[0]!.body).toMatchObject({
