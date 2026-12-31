@@ -1,11 +1,11 @@
-import { Button, Group, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Group, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { formatDate } from '@/lib/format';
 import { isoDate } from '@/lib/workdays';
 import { useAppNavigate } from '@/shell/AppLink';
 import { endOccasionPreview, startOccasionPreview, useOccasionPreview } from '@/shell/occasion';
-import { PageHeader, Panel } from '@/ui';
+import { DateField, PageHeader, Panel } from '@/ui';
 import { CompanyDaysPanel, type DayEditing } from './CompanyDaysPanel';
 import { DesignEditor } from './design/DesignEditor';
 import css from './SpecialDaysPreviewPage.module.css';
@@ -121,14 +121,7 @@ function PreviewPanel({ onStart }: { onStart: (date: string) => void }) {
           }}
         >
           <Group align="flex-end" gap="sm">
-            <TextInput
-              type="date"
-              label="Gün"
-              value={day}
-              onChange={(event) => setDay(event.currentTarget.value)}
-              required
-              w={200}
-            />
+            <DateField label="Gün" value={day} onChange={setDay} required w={200} />
             <Button
               type="submit"
               leftSection={<i className="fas fa-eye" aria-hidden />}

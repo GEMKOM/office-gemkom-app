@@ -21,6 +21,7 @@ import {
 } from '@/api/manufacturing/machiningParts';
 import type { MachineDropdownOption } from '@/api/manufacturing/finishedTimers';
 import {
+  DateField,
   DataTable,
   FaIcon,
   ModalBody,
@@ -309,13 +310,12 @@ export function CreatePartModal({ opened, onClose, machines, onCreated }: Create
               />
             </Grid.Col>
             <Grid.Col span={{ base: 12, md: 3 }}>
-              <TextInput
-                type="date"
+              <DateField
                 label="Bitiş Tarihi"
                 description="Planlanan bitiş tarihi (ops.)"
                 inputWrapperOrder={['label', 'input', 'description', 'error']}
                 value={finishTime}
-                onChange={(event) => setFinishTime(event.currentTarget.value)}
+                onChange={setFinishTime}
               />
             </Grid.Col>
             <Grid.Col span={12}>

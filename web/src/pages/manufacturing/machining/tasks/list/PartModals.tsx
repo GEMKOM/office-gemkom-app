@@ -19,7 +19,16 @@ import {
   updatePart,
   type MachiningPart,
 } from '@/api/manufacturing/machiningParts';
-import { FaIcon, ModalBody, ModalFooter, ModalHeader, modalClassNames, notify } from '@/ui';
+import {
+  DateField,
+  DateTimeField,
+  FaIcon,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  modalClassNames,
+  notify,
+} from '@/ui';
 import {
   allocationError,
   allocationRows,
@@ -242,12 +251,7 @@ export function ConvertToDepartmentRequestModal({
               { value: 'critical', label: 'Kritik' },
             ]}
           />
-          <TextInput
-            type="date"
-            label="İhtiyaç Tarihi"
-            value={neededDate}
-            onChange={(e) => setNeededDate(e.currentTarget.value)}
-          />
+          <DateField label="İhtiyaç Tarihi" value={neededDate} onChange={setNeededDate} />
           <Textarea
             label="Açıklama"
             rows={2}
@@ -381,24 +385,22 @@ export function ManualTimeModal({
             ]}
             error={errors.machine}
           />
-          <TextInput
-            type="datetime-local"
+          <DateTimeField
             label="Başlangıç Zamanı"
             withAsterisk
             description="Operasyonun başladığı tarih ve saat"
             inputWrapperOrder={['label', 'input', 'description', 'error']}
             value={start}
-            onChange={(e) => setStart(e.currentTarget.value)}
+            onChange={setStart}
             error={errors.start}
           />
-          <TextInput
-            type="datetime-local"
+          <DateTimeField
             label="Bitiş Zamanı"
             withAsterisk
             description="Operasyonun bittiği tarih ve saat"
             inputWrapperOrder={['label', 'input', 'description', 'error']}
             value={finish}
-            onChange={(e) => setFinish(e.currentTarget.value)}
+            onChange={setFinish}
             error={errors.finish}
           />
           <Textarea

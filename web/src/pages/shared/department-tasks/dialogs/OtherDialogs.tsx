@@ -42,6 +42,7 @@ import {
 import { weldingTeamsQueryOptions } from '@/api/welding/teams';
 import { BAR_METRES_INPUT, barMetres, barMetresProblem, round3 } from '@/lib/format';
 import {
+  DateField,
   downloadFilesAsZip,
   FaIcon,
   FileDropInput,
@@ -204,19 +205,17 @@ export function CreateTaskDialog({ onClose }: Props) {
       </ModalSection>
       <ModalSection title="Planlama" icon="fas fa-calendar">
         <SimpleGrid cols={2}>
-          <TextInput
-            type="date"
+          <DateField
             label="Hedef Başlangıç Tarihi"
             description="İsteğe bağlı"
             value={v.target_start_date}
-            onChange={(e) => set('target_start_date', e.currentTarget.value)}
+            onChange={(next) => set('target_start_date', next)}
           />
-          <TextInput
-            type="date"
+          <DateField
             label="Hedef Bitiş Tarihi"
             description="İsteğe bağlı"
             value={v.target_completion_date}
-            onChange={(e) => set('target_completion_date', e.currentTarget.value)}
+            onChange={(next) => set('target_completion_date', next)}
           />
           <NumberInput
             label="Tahmini Süre (iş günü)"

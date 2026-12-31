@@ -15,7 +15,7 @@ import {
   type OfferDetail,
   type OfferInput,
 } from '@/api/sales/offers';
-import { FormModal, ModalSection, notify, SelectRemote, type RemoteOption } from '@/ui';
+import { DateField, FormModal, ModalSection, notify, SelectRemote, type RemoteOption } from '@/ui';
 import { useOffers } from '../context';
 
 const REQUIRED = 'Bu alan gereklidir';
@@ -191,16 +191,14 @@ export function OfferFormModal({ offer, onClose }: { offer?: OfferDetail; onClos
         />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 6 }}>
-        <TextInput
-          type="date"
+        <DateField
           label="İstenen Termin Tarihi"
           description="İsteğe bağlı — iş emrine dönüşümde zorunludur."
           {...form.getInputProps('delivery_date_requested')}
         />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 6 }}>
-        <TextInput
-          type="date"
+        <DateField
           label="Teklif Sunumu için Son Tarih"
           {...form.getInputProps('offer_expiry_date')}
         />

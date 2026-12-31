@@ -13,7 +13,7 @@ import {
   type ConsultationTask,
   type OfferDetail,
 } from '@/api/sales/offers';
-import { FormModal, ModalSection, notify } from '@/ui';
+import { DateField, FormModal, ModalSection, notify } from '@/ui';
 import { toDateInput } from '../logic';
 import { FileChecklist } from '../parts';
 
@@ -204,12 +204,7 @@ function ConsultationForm({
           ) : null}
           {task ? (
             <Grid.Col span={{ base: 12, sm: 6 }}>
-              <TextInput
-                type="date"
-                label="Hedef Tarih"
-                value={deadline}
-                onChange={(e) => setDeadline(e.currentTarget.value)}
-              />
+              <DateField label="Hedef Tarih" value={deadline} onChange={setDeadline} />
             </Grid.Col>
           ) : null}
         </Grid>

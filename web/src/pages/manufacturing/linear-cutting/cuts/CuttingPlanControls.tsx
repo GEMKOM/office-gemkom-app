@@ -12,7 +12,6 @@ import {
   Stack,
   Table,
   Text,
-  TextInput,
   Tooltip,
 } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -40,7 +39,7 @@ import type { LinearCuttingSession } from '@/api/manufacturing/linearCuttingSess
 import { formatDateTime } from '@/lib/format';
 import { RevisionChanges } from '../shared/RevisionChanges';
 import { RevisionStatus, StartRevisionButton } from './PlanRevisionControls';
-import {
+import { DateField,
   confirm,
   errorMessage,
   FaIcon,
@@ -50,8 +49,7 @@ import {
   ModalSection,
   modalClassNames,
   notify,
-  Panel,
-} from '@/ui';
+  Panel } from '@/ui';
 
 // Lineer Kesim cutting plans (backend linear_cutting/plans.py): bar requests
 // come from here. The plan cuts from bars in stock first; confirm holds them
@@ -301,11 +299,10 @@ export function PlanConfirmModal({
                 description="Talep, depo planı onaylayınca bu tarih ve öncelikle açılır."
               >
                 <Group grow>
-                  <TextInput
-                    type="date"
+                  <DateField
                     label="İhtiyaç Tarihi"
                     value={neededDate}
-                    onChange={(e) => setNeededDate(e.currentTarget.value)}
+                    onChange={setNeededDate}
                   />
                   <Select
                     label="Öncelik"

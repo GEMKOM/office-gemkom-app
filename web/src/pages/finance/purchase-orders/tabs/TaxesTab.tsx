@@ -12,6 +12,7 @@ import {
 } from '@/api/finance/operations';
 import { formatDate } from '@/lib/format';
 import {
+  DateField,
   confirm,
   DataTable,
   FilterBar,
@@ -305,12 +306,7 @@ function TaxFormModal({ onClose }: { onClose: () => void }) {
           <AmountInput label="Tutar" {...form.getInputProps('amount')} />
         </Grid.Col>
         <Grid.Col span={{ base: 12, sm: 6 }}>
-          <TextInput
-            type="date"
-            label="Son ödeme tarihi"
-            withAsterisk
-            {...form.getInputProps('due_date')}
-          />
+          <DateField label="Son ödeme tarihi" withAsterisk {...form.getInputProps('due_date')} />
         </Grid.Col>
         <Grid.Col span={12}>
           <TextInput label="Açıklama" {...form.getInputProps('description')} />

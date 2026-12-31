@@ -1,7 +1,7 @@
-import { Alert, Checkbox, Grid, NativeSelect, NumberInput, Stack, TextInput } from '@mantine/core';
+import { Alert, Checkbox, Grid, NativeSelect, NumberInput, Stack } from '@mantine/core';
 import { useState } from 'react';
 import type { CuttingPlanTask } from '@/api/manufacturing/capacityPlanning';
-import { FaIcon, FormModal } from '@/ui';
+import { DateTimeField, FaIcon, FormModal } from '@/ui';
 import type { AutoscheduleOptions } from './planLogic';
 
 /** ms -> "YYYY-MM-DDTHH:MM" for a datetime-local input (local time, as legacy formatDateForInput). */
@@ -59,20 +59,10 @@ export function TaskEditModal({
     >
       <Grid>
         <Grid.Col span={{ base: 12, md: 6 }}>
-          <TextInput
-            type="datetime-local"
-            label="Başlangıç Tarihi"
-            value={start}
-            onChange={(e) => setStart(e.currentTarget.value)}
-          />
+          <DateTimeField label="Başlangıç Tarihi" value={start} onChange={setStart} />
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 6 }}>
-          <TextInput
-            type="datetime-local"
-            label="Bitiş Tarihi"
-            value={end}
-            onChange={(e) => setEnd(e.currentTarget.value)}
-          />
+          <DateTimeField label="Bitiş Tarihi" value={end} onChange={setEnd} />
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 6 }}>
           <NumberInput
@@ -152,12 +142,7 @@ export function AutoscheduleModal({
             { value: 'estimated', label: 'Tahmini Saat' },
           ]}
         />
-        <TextInput
-          type="datetime-local"
-          label="Başlangıç Tarihi"
-          value={start}
-          onChange={(e) => setStart(e.currentTarget.value)}
-        />
+        <DateTimeField label="Başlangıç Tarihi" value={start} onChange={setStart} />
         {hasCalendar ? (
           <Alert color="green" icon={<FaIcon icon="fas fa-calendar-check" />}>
             <strong>Makine Takvimi Aktif (Turkey Time):</strong> Görevler sadece çalışma saatleri

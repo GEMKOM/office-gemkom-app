@@ -32,6 +32,7 @@ import {
 } from '@/api/fason/jobs';
 import { formatDate, formatDateTime, formatQuantity } from '@/lib/format';
 import {
+  DateField,
   DataTable,
   DetailModal,
   FaIcon,
@@ -1030,12 +1031,11 @@ function ReturnModal({
             value={noIrsaliye ? '' : irsaliyeNo}
             onChange={(e) => setIrsaliyeNo(e.currentTarget.value)}
           />
-          <TextInput
+          <DateField
             label="İrsaliye Tarihi"
-            type="date"
             disabled={noIrsaliye}
             value={noIrsaliye ? '' : irsaliyeDate}
-            onChange={(e) => setIrsaliyeDate(e.currentTarget.value)}
+            onChange={setIrsaliyeDate}
           />
         </Group>
         <Checkbox

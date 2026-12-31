@@ -9,7 +9,6 @@ import {
   Text,
   Tooltip,
 } from '@mantine/core';
-import { DateInput } from '@mantine/dates';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -28,6 +27,7 @@ import {
 } from '@/api/warehouse/stockValue';
 import { formatCurrency, formatDate, formatNumber } from '@/lib/format';
 import {
+  DateField,
   DataTable,
   errorMessage,
   FaIcon,
@@ -421,9 +421,8 @@ export function StockValuePage() {
           },
         ]}
         actions={
-          <DateInput
+          <DateField
             aria-label="Rapor tarihi"
-            valueFormat="DD.MM.YYYY"
             w={150}
             value={date}
             maxDate={today}

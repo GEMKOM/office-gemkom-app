@@ -14,6 +14,7 @@ import {
   type OrgPosition,
 } from '@/api/human_resources/users';
 import {
+  DateField,
   FaIcon,
   ModalBody,
   ModalFooter,
@@ -278,11 +279,7 @@ export function UserEditModal({
                     />
                   </Grid.Col>
                   <Grid.Col span={{ base: 12, sm: 6 }}>
-                    <TextInput
-                      label="Doğum Tarihi"
-                      type="date"
-                      {...form.getInputProps('birth_date')}
-                    />
+                    <DateField label="Doğum Tarihi" {...form.getInputProps('birth_date')} />
                   </Grid.Col>
                 </Grid>
               </ModalSection>
@@ -298,17 +295,12 @@ export function UserEditModal({
                     />
                   </Grid.Col>
                   <Grid.Col span={{ base: 12, sm: 6 }}>
-                    <TextInput
-                      label="İşe Giriş Tarihi"
-                      type="date"
-                      {...form.getInputProps('hire_date')}
-                    />
+                    <DateField label="İşe Giriş Tarihi" {...form.getInputProps('hire_date')} />
                   </Grid.Col>
                   {form.values.is_active ? null : (
                     <Grid.Col span={{ base: 12, sm: 6 }}>
-                      <TextInput
+                      <DateField
                         label="İşten Ayrılış Tarihi"
-                        type="date"
                         description="Çalışan ayrılmadıysa boş bırakın"
                         {...form.getInputProps('leave_date')}
                       />

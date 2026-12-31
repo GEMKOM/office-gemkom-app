@@ -7,7 +7,7 @@ import {
   type ShippingCostLine,
   type ShippingCostLineInput,
 } from '@/api/logistics/costLines';
-import { FaIcon, FormModal, notify } from '@/ui';
+import { DateField, FaIcon, FormModal, notify } from '@/ui';
 
 interface EditLine {
   description: string;
@@ -179,13 +179,12 @@ export function ShippingLinesModal({ jobNo, onClose, onSaved }: ShippingLinesMod
                     />
                   </Table.Td>
                   <Table.Td>
-                    <TextInput
+                    <DateField
                       size="xs"
                       w="10rem"
-                      type="date"
                       aria-label={`Tarih ${index + 1}`}
                       value={line.date}
-                      onChange={(e) => update(index, 'date', e.currentTarget.value)}
+                      onChange={(next) => update(index, 'date', next)}
                     />
                   </Table.Td>
                   <Table.Td>

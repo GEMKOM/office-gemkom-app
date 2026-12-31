@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Group, Text } from '@mantine/core';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -14,6 +14,7 @@ import {
 import { formatTime } from '@/lib/format';
 import { AppLink } from '@/shell/AppLink';
 import {
+  DateField,
   confirm,
   DataTable,
   FaIcon,
@@ -390,13 +391,7 @@ export function TimesheetsPage() {
               <FaIcon icon="fas fa-chevron-right" />
             </Button>
           </Button.Group>
-          <TextInput
-            type="date"
-            aria-label="Tarih"
-            value={date}
-            onChange={(event) => setDate(event.currentTarget.value)}
-            style={{ maxWidth: 190 }}
-          />
+          <DateField aria-label="Tarih" value={date} onChange={setDate} style={{ maxWidth: 190 }} />
           <Text fw={600}>{dayName(date)}</Text>
           {daily.data ? (
             <Group gap={6} data-testid="timesheet-counts">

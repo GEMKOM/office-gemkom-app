@@ -256,7 +256,7 @@ describe('DataTable inline editing', () => {
 
     fireEvent.click(cell('3', 'due'));
     const date = screen.getByLabelText('Termin');
-    expect(date).toHaveValue('2026-12-01');
+    expect(date).toHaveValue('01/12/2026');
     fireEvent.change(date, { target: { value: '2027-01-15' } });
     fireEvent.keyDown(date, { key: 'Enter' });
     expect(onCellEdit).toHaveBeenLastCalledWith(

@@ -6,7 +6,7 @@ import {
   type AttendanceHrRecord,
   type AttendanceHrSession,
 } from '@/api/human_resources/attendanceAdmin';
-import { errorMessage, FormModal, ModalSection, notify } from '@/ui';
+import { DateField, DateTimeField, errorMessage, FormModal, ModalSection, notify } from '@/ui';
 import {
   RECORD_LEAVE_TYPE_OPTIONS,
   RECORD_STATUS_OPTIONS,
@@ -66,7 +66,7 @@ export function RecordEditModal({
             <TextInput label="İnceleyen" value={record.reviewed_by_display || ''} readOnly />
           </Grid.Col>
           <Grid.Col span={{ base: 12, md: 4 }}>
-            <TextInput label="Tarih" type="date" value={record.date || ''} readOnly />
+            <DateField label="Tarih" value={record.date || ''} readOnly />
           </Grid.Col>
           <Grid.Col span={{ base: 12, md: 4 }}>
             <Select
@@ -162,21 +162,10 @@ export function SessionModal({ target, onClose }: { target: SessionTarget; onClo
     >
       <Grid gap="sm">
         <Grid.Col span={{ base: 12, md: 6 }}>
-          <TextInput
-            label="Giriş Saati"
-            type="datetime-local"
-            withAsterisk
-            value={checkIn}
-            onChange={(event) => setCheckIn(event.currentTarget.value)}
-          />
+          <DateTimeField label="Giriş Saati" withAsterisk value={checkIn} onChange={setCheckIn} />
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 6 }}>
-          <TextInput
-            label="Çıkış Saati"
-            type="datetime-local"
-            value={checkOut}
-            onChange={(event) => setCheckOut(event.currentTarget.value)}
-          />
+          <DateTimeField label="Çıkış Saati" value={checkOut} onChange={setCheckOut} />
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 6 }}>
           <Select

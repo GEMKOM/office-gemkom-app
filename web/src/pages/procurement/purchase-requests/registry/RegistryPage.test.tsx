@@ -314,7 +314,7 @@ describe('RegistryPage', () => {
     fireEvent.click(within(details).getByRole('button', { name: 'Teklif İste' }));
     const dialog = await screen.findByRole('dialog', { name: 'Teklif İste' });
     expect((within(dialog).getByLabelText('Teklif isteme no') as HTMLInputElement).value).toMatch(/^TI-SAT-1-\d{6}$/);
-    expect(within(dialog).getByLabelText('İstenen teslim')).toHaveValue('2027-01-15');
+    expect(within(dialog).getByLabelText('İstenen teslim')).toHaveValue('15/01/2027');
     expect(within(dialog).getByLabelText('B1 teklife dahil')).toBeChecked();
     expect(within(dialog).getByLabelText('B1 miktar')).toHaveValue('12,5');
     expect(within(dialog).getByLabelText('B1 teknik özellik')).toHaveValue('Ø48');

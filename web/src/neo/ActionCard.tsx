@@ -9,6 +9,7 @@ import {
 } from '@/api/assistant';
 import { isApiError } from '@/api/client';
 import { AppLink } from '@/shell/AppLink';
+import { DateField } from '@/ui/DateField/DateField';
 import { FaIcon } from '@/ui/FaIcon';
 import classes from './neo.module.css';
 import { closeNeo, setItemAction } from './neoStore';
@@ -99,10 +100,11 @@ function FieldInput({
       />
     );
   }
+  if (field.type === 'date') return <DateField {...common} value={value} onChange={onChange} />;
   return (
     <TextInput
       {...common}
-      type={field.type === 'date' ? 'date' : field.type === 'time' ? 'time' : 'text'}
+      type={field.type === 'time' ? 'time' : 'text'}
       value={value}
       onChange={(event) => onChange(event.currentTarget.value)}
     />

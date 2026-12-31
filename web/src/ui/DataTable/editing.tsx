@@ -1,5 +1,6 @@
 import { NativeSelect, Textarea, TextInput } from '@mantine/core';
 import { useRef, useState, type KeyboardEvent } from 'react';
+import { DateField } from '../DateField/DateField';
 import { columnValue } from './sorting';
 import type { CellValue, ColumnEditor, DataTableColumn, EditOption } from './types';
 
@@ -139,13 +140,19 @@ export function CellEditor<T>({
   onCancel,
 }: CellEditorProps<T>) {
   const [raw, setRaw] = useState(initial);
+  // A date typed to its end by Enter, Tab or leaving comes in just before `finish`.
+  const latest = useRef(initial);
+  const change = (next: string) => {
+    latest.current = next;
+    setRaw(next);
+  };
   // Enter/Escape/Tab end the edit; the blur that follows must not save again.
   const done = useRef(false);
   const multiline = editor.type === 'textarea';
   const finish = (via: CommitVia) => {
     if (done.current) return;
     done.current = true;
-    onCommit(raw, via);
+    onCommit(latest.current, via);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     // Keep the cell's own keys (Enter opens, arrows move) out of the editor.
@@ -187,7 +194,7 @@ export function CellEditor<T>({
         {...common}
         data={data.map((o) => ({ value: o.value, label: o.label }))}
         value={raw}
-        onChange={(event) => setRaw(event.currentTarget.value)}
+        onChange={(event) => change(event.currentTarget.value)}
       />
     );
   }
@@ -199,21 +206,19 @@ export function CellEditor<T>({
         styles={{ input: { resize: 'vertical', minHeight: 60, maxHeight: 120 } }}
         placeholder={editor.placeholder}
         value={raw}
-        onChange={(event) => setRaw(event.currentTarget.value)}
+        onChange={(event) => change(event.currentTarget.value)}
       />
     );
   }
+  if (type === 'date') return <DateField {...common} value={raw} onChange={change} />;
   return (
     <TextInput
       {...common}
-      type={type === 'date' ? 'date' : 'text'}
       inputMode={type === 'number' ? 'decimal' : undefined}
       placeholder={editor.placeholder}
       value={raw}
-      onChange={(event) => setRaw(event.currentTarget.value)}
-      onFocus={(event) => {
-        if (type !== 'date') event.currentTarget.select();
-      }}
+      onChange={(event) => change(event.currentTarget.value)}
+      onFocus={(event) => event.currentTarget.select()}
     />
   );
 }

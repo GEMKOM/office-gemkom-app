@@ -17,7 +17,7 @@ import {
   type QcCostLine,
   type QcCostLineInput,
 } from '@/api/quality-control/costLines';
-import { FaIcon, FormModal, ModalSection, notify } from '@/ui';
+import { DateField, FaIcon, FormModal, ModalSection, notify } from '@/ui';
 
 export interface LineDraft {
   description: string;
@@ -153,11 +153,7 @@ export function QcCostLinesModal({ jobNo, onClose }: QcCostLinesModalProps) {
                   />
                 </Grid.Col>
                 <Grid.Col span={{ base: 6, sm: 3 }}>
-                  <TextInput
-                    label="Tarih"
-                    type="date"
-                    {...form.getInputProps(`lines.${index}.date`)}
-                  />
+                  <DateField label="Tarih" {...form.getInputProps(`lines.${index}.date`)} />
                 </Grid.Col>
                 <Grid.Col span={{ base: 10, sm: 2 }}>
                   <TextInput

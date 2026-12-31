@@ -6,7 +6,7 @@ import { apiFetch, isApiError } from '@/api/client';
 import { createJobOrder, updateJobOrder, type JobOrder } from '@/api/projects/jobOrders';
 import { customersQueryOptions, getCustomerById } from '@/api/reference/customers';
 import { extractResults } from '@/api/types';
-import { FormModal, ModalSection, notify, SelectRemote, type RemoteOption } from '@/ui';
+import { DateField, FormModal, ModalSection, notify, SelectRemote, type RemoteOption } from '@/ui';
 import classes from './ProjectTracking.module.css';
 
 // Port of the create / child / edit job order forms of jobOrderList.js
@@ -474,8 +474,7 @@ export function JobOrderFormModal({ mode, onClose, onSaved }: JobOrderFormModalP
           <Grid gap="sm">
             {col(
               6,
-              <TextInput
-                type="date"
+              <DateField
                 label="Hedef Tamamlanma Tarihi"
                 description="Hedef tamamlanma tarihi"
                 {...form.getInputProps('target_completion_date')}

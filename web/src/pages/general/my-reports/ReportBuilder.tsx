@@ -11,7 +11,6 @@ import {
   Tooltip,
   UnstyledButton,
 } from '@mantine/core';
-import { DateInput } from '@mantine/dates';
 import { useDebouncedValue } from '@mantine/hooks';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
@@ -32,7 +31,7 @@ import {
   type ReportFilter,
   type VisualType,
 } from '@/api/customReports';
-import { FaIcon, PageHeader, Panel, notify } from '@/ui';
+import { DateField, FaIcon, PageHeader, Panel, notify } from '@/ui';
 import {
   currencyProblem,
   draftProblem,
@@ -198,11 +197,10 @@ function FilterValue({
           aria-label="Tarih"
         />
         {mode === 'custom' ? (
-          <DateInput
+          <DateField
             size="xs"
             value={text}
-            onChange={(v) => onChange(v ?? '')}
-            valueFormat="DD.MM.YYYY"
+            onChange={(v) => v && onChange(v)}
             aria-label="Tarih seç"
           />
         ) : null}

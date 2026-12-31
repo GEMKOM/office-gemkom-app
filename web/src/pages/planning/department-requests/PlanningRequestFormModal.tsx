@@ -44,6 +44,7 @@ import {
 } from '@/api/procurement/items';
 import { useJobOrderOptions } from '@/api/reference';
 import {
+  DateField,
   confirm,
   errorMessage,
   FaIcon,
@@ -598,8 +599,7 @@ export function PlanningRequestFormModal({
                   allowDeselect={false}
                   {...form.getInputProps('priority')}
                 />
-                <TextInput
-                  type="date"
+                <DateField
                   label="İhtiyaç Tarihi"
                   description={
                     editing

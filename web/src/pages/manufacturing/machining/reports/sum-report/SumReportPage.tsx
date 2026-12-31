@@ -1,4 +1,4 @@
-import { Button, TextInput } from '@mantine/core';
+import { Button } from '@mantine/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -14,6 +14,7 @@ import {
 import { useMachines, type Machine } from '@/api/reference';
 import { formatNumber } from '@/lib/format';
 import {
+  DateTimeField,
   DataTable,
   FaIcon,
   FilterBar,
@@ -190,9 +191,8 @@ function DateTimeFilter({
     return () => clearTimeout(timer);
   }, [draft, value, onApply]);
   return (
-    <TextInput
+    <DateTimeField
       size="xs"
-      type="datetime-local"
       aria-label={label}
       leftSection={
         <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--gk-ink-2)' }}>{label}</span>
@@ -200,7 +200,7 @@ function DateTimeFilter({
       leftSectionWidth={label.length * 7 + 14}
       w={label.length * 7 + 200}
       value={draft}
-      onChange={(event) => setDraft(event.currentTarget.value)}
+      onChange={setDraft}
     />
   );
 }

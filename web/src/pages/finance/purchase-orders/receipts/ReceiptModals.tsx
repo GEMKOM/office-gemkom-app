@@ -13,7 +13,7 @@ import {
   updateReceiptInstallment,
   type InflowRow,
 } from '@/api/finance/operations';
-import { FaIcon, FormModal, ModalSection, notify, SelectRemote } from '@/ui';
+import { DateField, FaIcon, FormModal, ModalSection, notify, SelectRemote } from '@/ui';
 import classes from '../FinanceOperations.module.css';
 import { jobOrderSeed, searchJobOrders } from '../jobOrderSearch';
 import {
@@ -293,11 +293,10 @@ function ReceiptForm({
                 value={draft.amount}
                 onChange={(value) => setDraft(index, { amount: value })}
               />
-              <TextInput
-                type="date"
+              <DateField
                 label="Vade"
                 value={draft.due_date}
-                onChange={(event) => setDraft(index, { due_date: event.currentTarget.value })}
+                onChange={(next) => setDraft(index, { due_date: next })}
               />
               <TextInput
                 label="Not"
@@ -440,8 +439,7 @@ export function InstallmentFormModal({
           <AmountInput label="Tutar" placeholder="" {...form.getInputProps('amount')} />
         </Grid.Col>
         <Grid.Col span={6}>
-          <TextInput
-            type="date"
+          <DateField
             label="Vade tarihi"
             withAsterisk={mode === 'add'}
             {...form.getInputProps('due_date')}

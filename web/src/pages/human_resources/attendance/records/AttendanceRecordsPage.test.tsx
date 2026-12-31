@@ -249,8 +249,8 @@ it('edits a session with its current values', async () => {
 
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByText('Oturum #102 Düzenle')).toBeInTheDocument();
-  expect(within(dialog).getByLabelText(/Giriş Saati/)).toHaveValue('2026-11-02T13:00');
-  expect(within(dialog).getByLabelText('Çıkış Saati')).toHaveValue('2026-11-02T17:45');
+  expect(within(dialog).getByLabelText(/Giriş Saati/)).toHaveValue('02/11/2026 13:00');
+  expect(within(dialog).getByLabelText('Çıkış Saati')).toHaveValue('02/11/2026 17:45');
   fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
 
   await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Oturum güncellendi'));

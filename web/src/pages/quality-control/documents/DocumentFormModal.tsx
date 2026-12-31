@@ -7,7 +7,15 @@ import {
   type QualityDocument,
   type QualityDocumentMeta,
 } from '@/api/quality-control/documents';
-import { errorMessage, FaIcon, FileDropInput, FormModal, ModalSection, notify } from '@/ui';
+import {
+  DateField,
+  errorMessage,
+  FaIcon,
+  FileDropInput,
+  FormModal,
+  ModalSection,
+  notify,
+} from '@/ui';
 
 const REQUIRED = 'Bu alan gereklidir';
 
@@ -130,11 +138,7 @@ export function DocumentFormModal({ document, onClose, onCreated }: DocumentForm
             <TextInput label="Revizyon" {...form.getInputProps('revision')} />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6 }}>
-            <TextInput
-              label="Geçerlilik Tarihi"
-              type="date"
-              {...form.getInputProps('valid_until')}
-            />
+            <DateField label="Geçerlilik Tarihi" {...form.getInputProps('valid_until')} />
           </Grid.Col>
           <Grid.Col span={12}>
             <TextInput
