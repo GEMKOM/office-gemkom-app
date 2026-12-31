@@ -27,6 +27,7 @@ import {
   AMOUNT_FIELD,
   ambiguousAmountMessage,
   isAmbiguousAmount,
+  isUnanswered,
   saveErrorMessage,
 } from './amounts';
 import { parseDestination, useDestinations } from './destinations';
@@ -83,6 +84,8 @@ export function HandOutModal({ onClose }: { onClose: () => void }) {
   // One per opened form, also when it is sent again: the backend keeps one slip per key.
   const [requestKey] = useState(() => crypto.randomUUID());
   const [saving, setSaving] = useState(false);
+  // A save went unanswered: it may be booked, and only this form's key says which.
+  const [lost, setLost] = useState(false);
   const handOut = useMutation({ mutationFn: handOutConsumables });
 
   const update = (key: number, patch: Partial<DraftLine>) =>
@@ -102,7 +105,9 @@ export function HandOutModal({ onClose }: { onClose: () => void }) {
       !(await confirm({
         title: 'Form Kapatılsın mı?',
         icon: 'fas fa-exclamation-triangle',
-        message: 'Yazdıklarınız kaydedilmedi. Kapatırsanız silinir.',
+        message: lost
+          ? 'Bu çıkış kaydedilmiş olabilir. Forma dönüp tekrar Kaydet deyin; iki kez kaydedilmez. Kapatırsanız yeniden girmeden önce listeye bakın.'
+          : 'Yazdıklarınız kaydedilmedi. Kapatırsanız silinir.',
         confirmLabel: 'Kapat',
         cancelLabel: 'Forma Dön',
         danger: true,
@@ -183,6 +188,7 @@ export function HandOutModal({ onClose }: { onClose: () => void }) {
     } catch (error) {
       // It may be in the list after all (a lost answer, or a form saved before).
       refresh();
+      if (isUnanswered(error)) setLost(true);
       notify.error(
         saveErrorMessage(
           error,

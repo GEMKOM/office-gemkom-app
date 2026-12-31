@@ -261,8 +261,15 @@ it('does not book a return twice when the first answer is lost', async () => {
 });
 
 it('knows which amounts read two ways', () => {
-  expect(['1.500', '1,500', 1.255, '120.000'].filter(isAmbiguousAmount)).toHaveLength(4);
-  expect(['', 5, 1.5, '1.50', 0.125, '0.500', 1500, '1500'].filter(isAmbiguousAmount)).toEqual([]);
+  expect(
+    ['1.500', '1,500', 1.255, '120.000', '01.500'].filter((v) => isAmbiguousAmount(v)),
+  ).toHaveLength(5);
+  expect(
+    ['', 5, 1.5, '1.50', 0.125, '0.500', 1500, '1500'].filter((v) => isAmbiguousAmount(v)),
+  ).toEqual([]);
+  // Only 2 are out: 1875 cannot be meant.
+  expect(isAmbiguousAmount(1.875, 2)).toBe(false);
+  expect(isAmbiguousAmount(1.875, 5000)).toBe(true);
 });
 
 it.each(['1,500', '1,255'])('asks again about %s instead of guessing', async (typed) => {
@@ -293,6 +300,9 @@ it('says a hand-out may be saved when the answer is lost, and keeps the form and
   await waitFor(() =>
     expect(notify.error).toHaveBeenCalledWith(expect.stringContaining('iki kez kaydedilmez')),
   );
+  fireEvent.click(within(dialog).getByRole('button', { name: 'İptal' }));
+  expect(await screen.findByText(/Bu çıkış kaydedilmiş olabilir/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Forma Dön' }));
   save(dialog);
   await waitFor(() => expect(notify.success).toHaveBeenCalled());
   const posts = calls('POST', BASE);

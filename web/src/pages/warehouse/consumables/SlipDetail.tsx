@@ -58,7 +58,7 @@ function ReturnModal({ slip: current, onClose }: { slip: ConsumableSlip; onClose
       );
       return;
     }
-    const unclear = lines.find((line) => isAmbiguousAmount(amounts[line.id]!));
+    const unclear = lines.find((line) => isAmbiguousAmount(amounts[line.id]!, stillOut(line)));
     if (unclear) {
       notify.warning(ambiguousAmountMessage(unclear.item_name, amounts[unclear.id]!));
       return;
