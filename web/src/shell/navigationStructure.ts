@@ -581,6 +581,13 @@ export const NAVIGATION_STRUCTURE: NavTree = {
             icon: 'fas fa-puzzle-piece',
             children: {},
           },
+          // Finished goods standing in the yard, loaded from the count list: a
+          // list of pieces and packages, not a stock card balance.
+          '/warehouse/finished-goods': {
+            label: 'Mamul',
+            icon: 'fas fa-dolly-flatbed',
+            children: {},
+          },
           '/warehouse/equipment': {
             label: 'Ekipman',
             icon: 'fas fa-toolbox',

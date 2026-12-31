@@ -67,6 +67,8 @@ export function WarehouseHubPage() {
         },
         // Made-to-order parts kept per job: not a view of the stock cards, a row of its own.
         { label: 'İş Emri Parçaları', icon: 'fas fa-puzzle-piece', link: '/warehouse/job-parts' },
+        // Finished goods in the yard, as loaded from the count list.
+        { label: 'Mamul', icon: 'fas fa-dolly-flatbed', link: '/warehouse/finished-goods' },
         { label: 'Ekipman', icon: 'fas fa-toolbox', link: EQUIPMENT },
         { label: 'Konumlar', icon: 'fas fa-map-marker-alt', link: '/warehouse/locations' },
         { label: 'Makineler', icon: 'fas fa-cogs', link: '/warehouse/machines' },
