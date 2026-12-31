@@ -25,7 +25,7 @@ const USERS = [
     first_name: 'Ali',
     last_name: 'Veli',
     email: 'ali@example.test',
-    personel_kodu: 'P0007',
+    personel_kodu: 'P-7',
     birth_date: '1986-05-15',
     position_title: 'Kaynakçı',
     is_active: true,
@@ -259,15 +259,10 @@ async function openEdit() {
   return screen.findByRole('dialog', { name: 'Çalışan Düzenle' });
 }
 
-it('edits the personel kodu: tidied, or null when emptied', async () => {
+it('edits the personel kodu: tidied on save', async () => {
   const dialog = await openEdit();
   const input = within(dialog).getByLabelText('Personel Kodu');
-  expect(input).toHaveValue('P0007');
-  fireEvent.change(input, { target: { value: '394' } });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
-  expect(await within(dialog).findByText(/P ve 4 rakam girin/)).toBeInTheDocument();
-  expect(callTo('PATCH', '/users/7/')).toBeUndefined();
-
+  expect(input).toHaveValue('P-7');
   fireEvent.change(input, { target: { value: ' p0394 ' } });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
   await waitFor(() => expect(callTo('PATCH', '/users/7/')).toBeDefined());

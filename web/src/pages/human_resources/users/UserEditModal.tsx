@@ -26,24 +26,14 @@ import { AttendanceTab } from './tabs/AttendanceTab';
 import { LeaveTab } from './tabs/LeaveTab';
 import { PermissionsTab } from './tabs/PermissionsTab';
 import { WagesTab } from './tabs/WagesTab';
-import {
-  EMAIL_RE,
-  FIELD_HELP,
-  PERSONEL_KODU_ERROR,
-  PERSONEL_KODU_RE,
-  REQUIRED,
-  todayIso,
-  userDisplayName,
-} from './userForm';
+import { EMAIL_RE, FIELD_HELP, REQUIRED, todayIso, userDisplayName } from './userForm';
 
 const schema = z.object({
   username: z.string().min(1, REQUIRED),
   email: z.string().refine((v) => v === '' || EMAIL_RE.test(v), 'Geçerli bir e-posta adresi girin'),
   first_name: z.string().min(1, REQUIRED),
   last_name: z.string().min(1, REQUIRED),
-  personel_kodu: z
-    .string()
-    .refine((v) => v.trim() === '' || PERSONEL_KODU_RE.test(v.trim()), PERSONEL_KODU_ERROR),
+  personel_kodu: z.string(),
   tc_kimlik_no: z.string(),
   gender: z.string(),
   sigorta_yuzde_grubu: z.string(),
@@ -166,7 +156,7 @@ export function UserEditModal({
       void queryClient.invalidateQueries({ queryKey: qk.users.all });
       onClose();
     } catch (error) {
-      // A code someone else has: say so on the field, which names them.
+      // Wrong shape, or someone else's code: the backend's words go on the field.
       const taken = isApiError(error)
         ? (error.data as { personel_kodu?: string[] } | null)?.personel_kodu?.[0]
         : undefined;
