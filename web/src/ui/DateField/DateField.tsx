@@ -40,6 +40,9 @@ function dropThisClick() {
   );
 }
 
+/** On a phone the focus would bring its keyboard up over the calendar. */
+const byTouch = () => window.matchMedia?.('(pointer: coarse)').matches ?? false;
+
 const today = () => dayjs().format('YYYY-MM-DD');
 
 function EntryField({
@@ -125,11 +128,20 @@ function EntryField({
   const pick = (day: string | null) => {
     if (!day) return;
     setOpened(false);
-    const time = entry === dateTimeEntry ? / (\d{1,2}:\d{2})$/.exec(text)?.[1] : undefined;
-    // A date and time without its time yet: the day goes in, the time is typed on.
-    if (entry === dateTimeEntry && !time) type(`${entry.mask(day)} `);
-    else type(entry.mask([day, time?.padStart(5, '0')].filter(Boolean).join(' ')));
-    input.current?.focus();
+    let next = day;
+    if (entry === dateTimeEntry) {
+      const time = / (\d{1,2}:\d{2})$/.exec(text)?.[1];
+      if (!time) {
+        // The day goes in, the time is typed on.
+        type(`${entry.mask(day)} `);
+        input.current?.focus();
+        return;
+      }
+      next = `${day}T${time.padStart(5, '0')}`;
+    }
+    setDraft(null);
+    if (next !== current) setCurrent(next);
+    if (!byTouch()) input.current?.focus();
   };
 
   const keyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -203,7 +215,7 @@ function EntryField({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={(event) => {
                   event.stopPropagation();
-                  input.current?.focus();
+                  if (!byTouch()) input.current?.focus();
                   setOpened((was) => !was);
                 }}
               >
