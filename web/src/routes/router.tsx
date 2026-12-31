@@ -263,6 +263,13 @@ export const appRoutes: RouteObject[] = [
       Component: (await import('@/pages/warehouse/job-parts/JobPartsPage')).JobPartsPage,
     }),
   },
+  // Sarf Çıkışı: consumables handed out without a request.
+  {
+    path: '/warehouse/consumables',
+    lazy: async () => ({
+      Component: (await import('@/pages/warehouse/consumables/ConsumablesPage')).ConsumablesPage,
+    }),
+  },
   {
     path: '/warehouse/transfers',
     lazy: async () => ({

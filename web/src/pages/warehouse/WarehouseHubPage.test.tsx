@@ -69,6 +69,7 @@ it('groups Depo into Stoklar, Giriş / Çıkış, Sayım and Raporlar', async ()
     expect.arrayContaining([
       'Mal Kabul',
       'İmalata Çıkış Talepleri',
+      'Sarf Çıkışı',
       'İmalattan İade',
       'Depo Transferi',
     ]),

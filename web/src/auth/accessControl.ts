@@ -132,6 +132,8 @@ const ROUTE_ACCESS_INHERITS: Record<string, string[]> = {
   '/warehouse/count-approvals': ['/warehouse'],
   '/warehouse/production-slips': ['/warehouse'],
   '/warehouse/transfers': ['/warehouse'],
+  // Sarf Çıkışı: the warehouse hands out; whoever follows material in İmalat reads it.
+  '/warehouse/consumables': ['/warehouse', '/manufacturing/material-tracking'],
   '/warehouse/raw-materials': ['/warehouse'],
   '/warehouse/job-stock': ['/warehouse'],
   '/warehouse/job-parts': ['/warehouse'],

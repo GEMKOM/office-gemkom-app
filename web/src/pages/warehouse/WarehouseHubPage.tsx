@@ -13,6 +13,7 @@ const EQUIPMENT = '/warehouse/equipment';
 const MIKRO_COMPARISON = '/warehouse/mikro-comparison';
 const RECEIPTS = '/warehouse/goods-receipts';
 const PULLS = '/warehouse/pull-requests';
+const CONSUMABLES = '/warehouse/consumables';
 const SLIPS = '/warehouse/production-slips';
 const TRANSFERS = '/warehouse/transfers';
 const COUNTS = '/warehouse/counts';
@@ -83,6 +84,7 @@ export function WarehouseHubPage() {
         { label: 'Stok Kontrolü', icon: 'fas fa-clipboard-check', link: '/warehouse/stock-check' },
         { label: 'Mal Kabul', icon: 'fas fa-truck-loading', link: RECEIPTS },
         { label: 'İmalata Çıkış Talepleri', icon: 'fas fa-dolly', link: PULLS },
+        { label: 'Sarf Çıkışı', icon: 'fas fa-hand-holding', link: CONSUMABLES },
         {
           label: 'Kesim Planı Çıkışı',
           icon: 'fas fa-ruler-horizontal',

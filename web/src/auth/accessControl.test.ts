@@ -83,6 +83,7 @@ describe('hasRouteAccess', () => {
       '/warehouse/pull-requests',
       '/warehouse/production-slips',
       '/warehouse/transfers',
+      '/warehouse/consumables',
       '/warehouse/cutting-plans',
       '/warehouse/fason',
       '/warehouse/stock',
