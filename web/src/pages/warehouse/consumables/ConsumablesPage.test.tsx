@@ -3,6 +3,7 @@ import { ModalsProvider } from '@mantine/modals';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@/test/render';
 import { notify } from '@/ui';
+import { isAmbiguousAmount } from './amounts';
 import { ConsumablesPage } from './ConsumablesPage';
 
 let canWrite = true;
@@ -141,7 +142,10 @@ async function fill(dialog: HTMLElement, who: string, quantity: string) {
   product.focus();
   fireEvent.change(product, { target: { value: 'gaz altı' } });
   fireEvent.click(await screen.findByRole('option', { name: /9999 K1 030/, hidden: true }));
-  fireEvent.change(within(dialog).getByLabelText('Miktar 1'), { target: { value: quantity } });
+  const amount = within(dialog).getByLabelText('Miktar 1');
+  fireEvent.focus(amount);
+  fireEvent.change(amount, { target: { value: quantity } });
+  fireEvent.blur(amount);
 }
 
 const save = (dialog: HTMLElement) =>
@@ -184,6 +188,7 @@ it('asks once more over the stock, and sends the same form key again', async () 
   await fill(dialog, 'TAŞERON B', '25');
   save(dialog);
   expect(await screen.findByText('Stokta bu kadar yok')).toBeInTheDocument();
+  expect(screen.getByText('25 kg')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Yine de Kaydet' }));
   await waitFor(() => expect(notify.success).toHaveBeenCalled());
   const posts = calls('POST', BASE);
@@ -221,6 +226,86 @@ it('takes back at most what is still out', async () => {
     lines: [{ line: 91, quantity: '4' }],
     seen: { '91': '5.000' },
   });
+});
+
+it('does not book a return twice when the first answer is lost', async () => {
+  const answer = fetchMock.getMockImplementation()!;
+  let returned = '5.000';
+  fetchMock.mockImplementation((url, init) => {
+    const u = new URL(String(url), 'https://api.test');
+    const now = { ...SLIP, lines: [{ ...LINES[0], returned_quantity: returned }] };
+    if (u.pathname === `${BASE}4/return/`) {
+      returned = '9.000'; // booked, but the connection drops
+      return Promise.reject(new TypeError('Failed to fetch'));
+    }
+    if (u.pathname === BASE) return json({ count: 1, results: [now] });
+    return answer(url, init);
+  });
+  renderPage('/warehouse/consumables?slip=4');
+  fireEvent.click(await screen.findByRole('button', { name: 'İade Al' }));
+  fireEvent.change(await screen.findByLabelText('GAZ ALTI TELİ 1,2 MM iade miktarı'), {
+    target: { value: '4' },
+  });
+  const press = () => fireEvent.click(screen.getByRole('button', { name: 'İadeyi Kaydet' }));
+  const lists = calls('GET', BASE).length;
+  press();
+  await waitFor(() =>
+    expect(notify.error).toHaveBeenCalledWith(expect.stringContaining('kaydedilmiş olabilir')),
+  );
+  await screen.findByText('(9 kg iade)'); // the list under the form is refetched
+  expect(calls('GET', BASE).length).toBeGreaterThan(lists);
+  press();
+  await waitFor(() => expect(calls('POST', `${BASE}4/return/`)).toHaveLength(2));
+  // What this form showed, so the backend refuses the second one.
+  expect(calls('POST', `${BASE}4/return/`)[1]!.body.seen).toEqual({ '91': '5.000' });
+});
+
+it('knows which amounts read two ways', () => {
+  expect(['1.500', '1,500', 1.255, '120.000'].filter(isAmbiguousAmount)).toHaveLength(4);
+  expect(['', 5, 1.5, '1.50', 0.125, '0.500', 1500, '1500'].filter(isAmbiguousAmount)).toEqual([]);
+});
+
+it.each(['1,500', '1,255'])('asks again about %s instead of guessing', async (typed) => {
+  renderPage();
+  const dialog = await openForm();
+  await fill(dialog, 'EKİP A', typed);
+  save(dialog);
+  expect(notify.warning).toHaveBeenCalledWith(
+    expect.stringContaining(`${typed.replace(',', '')} mı, ${typed} mı`),
+  );
+  expect(calls('POST', BASE)).toHaveLength(0);
+});
+
+it('says a hand-out may be saved when the answer is lost, and keeps the form and its key', async () => {
+  const answer = fetchMock.getMockImplementation()!;
+  let lost = true;
+  fetchMock.mockImplementation((url, init) => {
+    if (init?.method === 'POST' && lost) {
+      lost = false;
+      return Promise.reject(new TypeError('Failed to fetch'));
+    }
+    return answer(url, init);
+  });
+  renderPage();
+  const dialog = await openForm();
+  await fill(dialog, 'EKİP A', '5');
+  save(dialog);
+  await waitFor(() =>
+    expect(notify.error).toHaveBeenCalledWith(expect.stringContaining('iki kez kaydedilmez')),
+  );
+  save(dialog);
+  await waitFor(() => expect(notify.success).toHaveBeenCalled());
+  const posts = calls('POST', BASE);
+  expect(posts[1]!.body.request_key).toBe(posts[0]!.body.request_key);
+});
+
+it('asks before a filled form is closed', async () => {
+  renderPage();
+  const dialog = await openForm();
+  await fill(dialog, 'EKİP A', '5');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'İptal' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Forma Dön' }));
+  expect(within(dialog).getByLabelText('Miktar 1')).toHaveValue('5');
 });
 
 it('cancels after the confirm', async () => {

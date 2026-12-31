@@ -10,9 +10,14 @@ import {
   type ConsumableReturnInput,
   type ConsumableSlip,
 } from '@/api/warehouse/consumables';
-import { countErrorMessage } from '@/api/warehouse/counts';
 import { formatDateTime, formatQuantity, round3 } from '@/lib/format';
 import { confirm, DetailModal, FaIcon, FormModal, notify } from '@/ui';
+import {
+  AMOUNT_FIELD,
+  ambiguousAmountMessage,
+  isAmbiguousAmount,
+  saveErrorMessage,
+} from './amounts';
 
 /** Still with whoever took it. */
 const stillOut = (line: ConsumableLine) =>
@@ -28,8 +33,12 @@ function useRefresh() {
 }
 
 /** İade: what came back unused, per line, never more than is still out. */
-function ReturnModal({ slip, onClose }: { slip: ConsumableSlip; onClose: () => void }) {
+function ReturnModal({ slip: current, onClose }: { slip: ConsumableSlip; onClose: () => void }) {
   const refresh = useRefresh();
+  // The slip as it was when this form opened, not as refetched under it: the
+  // backend compares `seen` with what is returned by now, so a return booked
+  // while this form is open (its own lost answer too) is refused, not doubled.
+  const [slip] = useState(current);
   const [amounts, setAmounts] = useState<Record<number, string | number>>({});
   const open = slip.lines.filter((line) => stillOut(line) > 0);
   const takeBack = useMutation({
@@ -49,6 +58,11 @@ function ReturnModal({ slip, onClose }: { slip: ConsumableSlip; onClose: () => v
       );
       return;
     }
+    const unclear = lines.find((line) => isAmbiguousAmount(amounts[line.id]!));
+    if (unclear) {
+      notify.warning(ambiguousAmountMessage(unclear.item_name, amounts[unclear.id]!));
+      return;
+    }
     try {
       await takeBack.mutateAsync({
         lines: lines.map((line) => ({ line: line.id, quantity: String(amounts[line.id]) })),
@@ -59,7 +73,13 @@ function ReturnModal({ slip, onClose }: { slip: ConsumableSlip; onClose: () => v
       onClose();
     } catch (error) {
       refresh();
-      notify.error(countErrorMessage(error, 'İade kaydedilemedi'));
+      notify.error(
+        saveErrorMessage(
+          error,
+          'İade kaydedilemedi',
+          'Yanıt alınamadı, iade kaydedilmiş olabilir. Bu pencereyi kapatıp İade sütununa bakın.',
+        ),
+      );
     }
   };
 
@@ -92,11 +112,7 @@ function ReturnModal({ slip, onClose }: { slip: ConsumableSlip; onClose: () => v
             <Group gap={6} wrap="nowrap">
               <NumberInput
                 w={110}
-                min={0}
-                decimalScale={3}
-                decimalSeparator=","
-                allowedDecimalSeparators={[',', '.']}
-                hideControls
+                {...AMOUNT_FIELD}
                 placeholder="0"
                 aria-label={`${line.item_name} iade miktarı`}
                 value={amounts[line.id] ?? ''}
@@ -144,7 +160,13 @@ export function SlipDetail({
       onClose();
     } catch (error) {
       refresh();
-      notify.error(countErrorMessage(error, 'İptal edilemedi'));
+      notify.error(
+        saveErrorMessage(
+          error,
+          'İptal edilemedi',
+          'Yanıt alınamadı, iptal edilmiş olabilir. Listede durumuna bakın.',
+        ),
+      );
     }
   };
 

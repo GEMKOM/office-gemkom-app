@@ -20,10 +20,15 @@ import {
   type ConsumableInput,
   type ConsumableSlip,
 } from '@/api/warehouse/consumables';
-import { countErrorMessage } from '@/api/warehouse/counts';
 import { transferShortages, type TransferShortage } from '@/api/warehouse/transfers';
 import { formatQuantity } from '@/lib/format';
 import { confirm, FaIcon, FormModal, notify, SelectRemote } from '@/ui';
+import {
+  AMOUNT_FIELD,
+  ambiguousAmountMessage,
+  isAmbiguousAmount,
+  saveErrorMessage,
+} from './amounts';
 import { parseDestination, useDestinations } from './destinations';
 
 interface DraftLine {
@@ -52,12 +57,18 @@ function InStock({ code, quantity }: { code: string; quantity: number }) {
 function shortageList(shortages: TransferShortage[]) {
   return (
     <Stack gap={2}>
-      {shortages.map((s) => (
-        <Text key={s.item} size="sm">
-          <strong>{s.item_name}</strong> ({s.item_code}): verilen {formatQuantity(s.quantity)},
-          stokta {formatQuantity(s.available)}
-        </Text>
-      ))}
+      {shortages.map((s) => {
+        const unit = cardFromSearch(s.item_code)?.unit ?? '';
+        return (
+          <Text key={s.item} size="sm">
+            <strong>{s.item_name}</strong> ({s.item_code}): verilen{' '}
+            <strong>
+              {formatQuantity(s.quantity)} {unit}
+            </strong>
+            , stokta {formatQuantity(s.available)} {unit}
+          </Text>
+        );
+      })}
     </Stack>
   );
 }
@@ -77,6 +88,31 @@ export function HandOutModal({ onClose }: { onClose: () => void }) {
   const update = (key: number, patch: Partial<DraftLine>) =>
     setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: consumableKeys.all });
+    void queryClient.invalidateQueries({ queryKey: stockKeys.all });
+    void queryClient.invalidateQueries({ queryKey: ['procurementItems'] });
+  };
+
+  // Escape or a tap outside must not throw away a filled form.
+  const close = async () => {
+    const typed = note !== '' || lines.some((l) => l.code || l.quantity !== '');
+    if (
+      typed &&
+      !(await confirm({
+        title: 'Form Kapatılsın mı?',
+        icon: 'fas fa-exclamation-triangle',
+        message: 'Yazdıklarınız kaydedilmedi. Kapatırsanız silinir.',
+        confirmLabel: 'Kapat',
+        cancelLabel: 'Forma Dön',
+        danger: true,
+      }))
+    ) {
+      return;
+    }
+    onClose();
+  };
+
   const save = async () => {
     const target = parseDestination(destination);
     if (!target) {
@@ -95,6 +131,12 @@ export function HandOutModal({ onClose }: { onClose: () => void }) {
     }
     if (new Set(used.map((l) => l.code)).size !== used.length) {
       notify.warning('Aynı ürün iki satırda; miktarı tek satırda yazın');
+      return;
+    }
+    const unclear = used.find((l) => isAmbiguousAmount(l.quantity));
+    if (unclear) {
+      const name = cardFromSearch(unclear.code!)?.name ?? unclear.code!;
+      notify.warning(ambiguousAmountMessage(name, unclear.quantity));
       return;
     }
     const rows = used.map((l) => ({
@@ -120,6 +162,8 @@ export function HandOutModal({ onClose }: { onClose: () => void }) {
       } catch (error) {
         const shortages = transferShortages(error);
         if (!shortages) throw error;
+        // The stock shown in the form was older than this answer.
+        void queryClient.invalidateQueries({ queryKey: stockKeys.all });
         const ok = await confirm({
           title: 'Stokta bu kadar yok',
           icon: 'fas fa-exclamation-triangle',
@@ -133,13 +177,19 @@ export function HandOutModal({ onClose }: { onClose: () => void }) {
         if (!ok) return;
         slip = await handOut.mutateAsync({ ...input, allow_negative: true });
       }
-      void queryClient.invalidateQueries({ queryKey: consumableKeys.all });
-      void queryClient.invalidateQueries({ queryKey: stockKeys.all });
-      void queryClient.invalidateQueries({ queryKey: ['procurementItems'] });
+      refresh();
       notify.success(`${slip.number} kaydedildi: ${slip.destination_name}`);
       onClose();
     } catch (error) {
-      notify.error(countErrorMessage(error, 'Sarf çıkışı kaydedilemedi'));
+      // It may be in the list after all (a lost answer, or a form saved before).
+      refresh();
+      notify.error(
+        saveErrorMessage(
+          error,
+          'Sarf çıkışı kaydedilemedi',
+          'Yanıt alınamadı, çıkış kaydedilmiş olabilir. Formu kapatmadan tekrar Kaydet deyin; iki kez kaydedilmez.',
+        ),
+      );
     } finally {
       setSaving(false);
     }
@@ -148,7 +198,7 @@ export function HandOutModal({ onClose }: { onClose: () => void }) {
   return (
     <FormModal
       opened
-      onClose={onClose}
+      onClose={() => void close()}
       title="Yeni Sarf Çıkışı"
       icon="fas fa-hand-holding"
       size="lg"
@@ -188,11 +238,7 @@ export function HandOutModal({ onClose }: { onClose: () => void }) {
                 <Group gap={6} wrap="nowrap">
                   <NumberInput
                     w={110}
-                    min={0}
-                    decimalScale={3}
-                    decimalSeparator=","
-                    allowedDecimalSeparators={[',', '.']}
-                    hideControls
+                    {...AMOUNT_FIELD}
                     placeholder="Miktar"
                     aria-label={`Miktar ${index + 1}`}
                     value={line.quantity}
