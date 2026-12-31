@@ -213,6 +213,7 @@
   "/warehouse/raw-materials",
   "/warehouse/job-stock",
   "/warehouse/job-parts",
+  "/warehouse/consumables",
   "/warehouse/transfers",
   "/warehouse/goods-receipts",
   "/warehouse/pieces",

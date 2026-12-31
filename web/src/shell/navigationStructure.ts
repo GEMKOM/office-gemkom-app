@@ -627,6 +627,12 @@ export const NAVIGATION_STRUCTURE: NavTree = {
             icon: 'fas fa-dolly',
             children: {},
           },
+          // Consumables handed to a team or a subcontractor without a request.
+          '/warehouse/consumables': {
+            label: 'Sarf Çıkışı',
+            icon: 'fas fa-hand-holding',
+            children: {},
+          },
           '/warehouse/production-slips': {
             label: 'İmalattan İade',
             icon: 'fas fa-undo',

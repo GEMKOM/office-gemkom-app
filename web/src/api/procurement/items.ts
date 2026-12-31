@@ -321,6 +321,11 @@ export function searchMaterialCards(term: string, signal?: AbortSignal) {
   return searchCards(term, signal, { material_only: 'true' });
 }
 
+/** Sarf Çıkışı's search: only the families the warehouse hands out without a request. */
+export function searchConsumableCards(term: string, signal?: AbortSignal) {
+  return searchCards(term, signal, { direct_handout: 'true' });
+}
+
 async function searchCards(term: string, signal: AbortSignal | undefined, extra: QueryParams) {
   const page = (is_active: 'true' | 'false', page_size: number) =>
     apiFetch<unknown>(BASE, {
