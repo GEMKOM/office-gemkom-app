@@ -16,6 +16,10 @@ export const REQUIRED = 'Bu alan gereklidir';
 // Same check as the legacy EditModal (email fields, only when filled in).
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** P and four digits, as the backend checks; upper case is put right on save. */
+export const PERSONEL_KODU_RE = /^[Pp][0-9]{4}$/;
+export const PERSONEL_KODU_ERROR = 'P ve 4 rakam girin (örnek: P0123)';
+
 /** Legacy HR_USER_FIELD_HELP_TR: username and name rules. */
 export const FIELD_HELP = {
   username:

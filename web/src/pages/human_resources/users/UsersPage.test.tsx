@@ -25,7 +25,7 @@ const USERS = [
     first_name: 'Ali',
     last_name: 'Veli',
     email: 'ali@example.test',
-    personel_kodu: 'P-7',
+    personel_kodu: 'P0007',
     birth_date: '1986-05-15',
     position_title: 'Kaynakçı',
     is_active: true,
@@ -250,6 +250,50 @@ it('edits an employee: patches the fields, then assigns the shift rule', async (
     shift_rule_id: 3,
   });
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Çalışan Düzenle' })).toBeNull());
+});
+
+async function openEdit() {
+  renderPage();
+  await screen.findByText('aliveli');
+  fireEvent.click(screen.getAllByRole('button', { name: 'Düzenle' })[0]!);
+  return screen.findByRole('dialog', { name: 'Çalışan Düzenle' });
+}
+
+it('edits the personel kodu: tidied, or null when emptied', async () => {
+  const dialog = await openEdit();
+  const input = within(dialog).getByLabelText('Personel Kodu');
+  expect(input).toHaveValue('P0007');
+  fireEvent.change(input, { target: { value: '394' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+  expect(await within(dialog).findByText(/P ve 4 rakam girin/)).toBeInTheDocument();
+  expect(callTo('PATCH', '/users/7/')).toBeUndefined();
+
+  fireEvent.change(input, { target: { value: ' p0394 ' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(callTo('PATCH', '/users/7/')).toBeDefined());
+  expect(callTo('PATCH', '/users/7/')!.body).toMatchObject({ personel_kodu: 'P0394' });
+});
+
+it('clears the personel kodu with null', async () => {
+  const dialog = await openEdit();
+  fireEvent.change(within(dialog).getByLabelText('Personel Kodu'), { target: { value: '' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(callTo('PATCH', '/users/7/')).toBeDefined());
+  expect(callTo('PATCH', '/users/7/')!.body).toMatchObject({ personel_kodu: null });
+});
+
+it('shows on the field who already has the personel kodu, and stays open', async () => {
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) =>
+    init?.method === 'PATCH'
+      ? json({ personel_kodu: ['Bu personel kodu başka bir çalışanda kayıtlı: Ayşe Kara.'] }, 400)
+      : base(url, init),
+  );
+  const dialog = await openEdit();
+  fireEvent.change(within(dialog).getByLabelText('Personel Kodu'), { target: { value: 'P0394' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+  expect(await within(dialog).findByText(/Ayşe Kara/)).toBeInTheDocument();
+  expect(notify.error).not.toHaveBeenCalled();
 });
 
 it('the İzinler tab loads lazily, saves itself and hides the footer Kaydet', async () => {
