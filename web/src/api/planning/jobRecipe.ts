@@ -57,6 +57,25 @@ export interface RecipeReceipt {
   kind: 'receipt' | 'manual';
   quantity: string;
   date: string | null;
+  /** Teslim Al only: what "Teslimatı Geri Al" names (absent on an older backend). */
+  delivery_id?: number;
+  by?: string;
+  /**
+   * What taking it back does to the stock: 'back' its amount leaves again,
+   * 'unchanged' it was booked before stock was kept, 'none' the card is not
+   * kept in stock, 'pieces' its sheets / bars are in piece stock: refused.
+   */
+  stock?: 'back' | 'unchanged' | 'none' | 'pieces';
+}
+
+/** A Teslim Al that was taken back, with who did it and why. */
+export interface RecipeUndoneReceipt {
+  id: number;
+  quantity: string;
+  date: string | null;
+  undone_at: string | null;
+  undone_by: string;
+  reason: string;
 }
 
 export interface RecipePull extends RecipeDocRef {
@@ -116,6 +135,7 @@ export interface RecipeLine {
   purchase_requests: RecipeDocRef[];
   purchase_orders: RecipePurchaseOrder[];
   receipts: RecipeReceipt[];
+  undone_receipts?: RecipeUndoneReceipt[];
   pulls: RecipePull[];
   pieces: RecipePiece[];
 }
@@ -194,5 +214,16 @@ export function jobRecipeQueryOptions(jobNo: string, children = true) {
         params: { job_no: jobNo, children: children ? 'true' : 'false' },
         signal,
       }),
+  });
+}
+
+/**
+ * Teslimatı Geri Al: takes one Teslim Al back (warehouse grant; a reason is
+ * required). The receipt is named, so the same click twice takes one back.
+ */
+export function undoDelivery(planningItemId: number, deliveryId: number, reason: string) {
+  return apiFetch<unknown>(`/planning/items/${planningItemId}/unmark_delivered/`, {
+    method: 'POST',
+    body: { delivery: deliveryId, reason },
   });
 }

@@ -6,7 +6,12 @@ import type { JobRecipe, RecipeLine } from '@/api/planning/jobRecipe';
 import { renderWithProviders } from '@/test/render';
 import { JobRecipePage } from './JobRecipePage';
 
-vi.mock('@/auth/authService', () => ({ authedFetch: vi.fn(), hasPerm: () => false }));
+const grants = vi.hoisted(() => ({ warehouse: false }));
+vi.mock('@/auth/authService', () => ({
+  authedFetch: vi.fn(),
+  isAdmin: () => false,
+  hasPerm: (code: string) => code === 'access_warehouse' && grants.warehouse,
+}));
 vi.mock('@/lib/backend', () => ({ backendBase: 'https://api.test' }));
 const writeFile = vi.fn<(book: WorkBook, name: string) => void>();
 vi.mock('xlsx', async (importOriginal) => {
@@ -219,6 +224,7 @@ function renderPage(route = `${ROUTE}?job=035-172`) {
 }
 
 beforeEach(() => {
+  grants.warehouse = false;
   writeFile.mockReset();
   fetchMock.mockReset();
   fetchMock.mockImplementation((url) => {
@@ -303,6 +309,115 @@ it('opens a plate line with its sheets and the cut that took them', async () => 
   );
   expect(within(drawer).getByText('Kullanıldı')).toBeInTheDocument();
   expect(within(drawer).getByText('Şarj H-77')).toBeInTheDocument();
+});
+
+// ---- Teslimatı Geri Al ----
+
+const TESLIM_AL = line({
+  item: { id: 9, code: 'F004 0000', name: 'MALZEMELİ İMALAT TALEBİ', unit: 'adet', kind: null },
+  description: 'ÖRNEK PARÇA',
+  receipts: [
+    ...line({}).receipts,
+    {
+      id: null,
+      number: '',
+      kind: 'manual',
+      quantity: '4.000',
+      date: '2026-11-26T09:00:00Z',
+      delivery_id: 77,
+      by: 'Depo Bir',
+      stock: 'none',
+    },
+  ],
+  undone_receipts: [
+    {
+      id: 3,
+      quantity: '2.000',
+      date: '2026-11-08T08:00:00Z',
+      undone_at: '2026-11-09T08:00:00Z',
+      undone_by: 'Depo İki',
+      reason: 'Yanlış satır seçildi',
+    },
+  ],
+});
+
+/** The recipe with only the Teslim Al line; the undo answers as given. */
+function teslimAl(
+  answer: () => Promise<Response> = () => json({}),
+  receipt = TESLIM_AL.receipts[1]!,
+) {
+  const lines = [{ ...TESLIM_AL, receipts: [TESLIM_AL.receipts[0]!, receipt] }];
+  fetchMock.mockImplementation((url) =>
+    Promise.resolve(
+      String(url).includes('/unmark_delivered/') ? answer() : json({ ...RECIPE, lines }),
+    ),
+  );
+  renderPage();
+}
+const openLine = async () => {
+  fireEvent.click(await screen.findByText('MALZEMELİ İMALAT TALEBİ'));
+  return screen.findByRole('dialog');
+};
+const undoCalls = () =>
+  fetchMock.mock.calls.filter(([url]) => String(url).includes('/unmark_delivered/'));
+
+it('takes back a Teslim Al by its id, with a reason, and reads the recipe again', async () => {
+  grants.warehouse = true;
+  teslimAl();
+  const drawer = await openLine();
+  // Only the Teslim Al row has the button; the Mal Kabul slip is cancelled on its page.
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Teslimatı Geri Al' }));
+  const modal = await screen.findByRole('dialog', { name: /Teslimatı Geri Al/ });
+  expect(modal).toHaveTextContent('Depo Bir tarafından teslim alınan 4 adet geri alınacak');
+  expect(modal).toHaveTextContent('Bu kart stokta tutulmuyor');
+  const submit = within(modal).getByRole('button', { name: 'Geri Al' });
+  expect(submit).toBeDisabled();
+  fireEvent.change(within(modal).getByLabelText(/Neden/), { target: { value: ' Parça gelmedi ' } });
+  const before = recipeCalls().length;
+  fireEvent.click(submit);
+  await waitFor(() => expect(undoCalls()).toHaveLength(1));
+  const [url, init] = undoCalls()[0]!;
+  expect(new URL(String(url)).pathname).toBe('/planning/items/1/unmark_delivered/');
+  expect(JSON.parse(String(init?.body))).toEqual({ delivery: 77, reason: 'Parça gelmedi' });
+  await waitFor(() => expect(recipeCalls().length).toBeGreaterThan(before));
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: /Teslimatı Geri Al/ })).not.toBeInTheDocument(),
+  );
+});
+
+it('keeps the window open with the reason of a refusal', async () => {
+  grants.warehouse = true;
+  teslimAl(() => json({ detail: 'Önce imalata çıkış talebini iptal edin.' }, 400));
+  const drawer = await openLine();
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Teslimatı Geri Al' }));
+  const modal = await screen.findByRole('dialog', { name: /Teslimatı Geri Al/ });
+  fireEvent.change(within(modal).getByLabelText(/Neden/), { target: { value: 'x' } });
+  fireEvent.click(within(modal).getByRole('button', { name: 'Geri Al' }));
+  expect(
+    await within(modal).findByText('Önce imalata çıkış talebini iptal edin.'),
+  ).toBeInTheDocument();
+  // Someone else may have taken it back: the recipe is read again.
+  await waitFor(() => expect(recipeCalls().length).toBeGreaterThan(1));
+});
+
+it('offers no undo for a line whose sheets are in piece stock', async () => {
+  grants.warehouse = true;
+  teslimAl(undefined, { ...TESLIM_AL.receipts[1]!, stock: 'pieces' });
+  const drawer = await openLine();
+  expect(within(drawer).getByText('Parçaları stokta, geri alınamaz')).toBeInTheDocument();
+  expect(
+    within(drawer).queryByRole('button', { name: 'Teslimatı Geri Al' }),
+  ).not.toBeInTheDocument();
+});
+
+it('shows what was taken back to everyone, the button only to the warehouse', async () => {
+  teslimAl();
+  const drawer = await openLine();
+  expect(within(drawer).getByText('Yanlış satır seçildi')).toBeInTheDocument();
+  expect(within(drawer).getByText(/Depo İki/)).toBeInTheDocument();
+  expect(
+    within(drawer).queryByRole('button', { name: 'Teslimatı Geri Al' }),
+  ).not.toBeInTheDocument();
 });
 
 it('shows the cuts and fason jobs of the job', async () => {

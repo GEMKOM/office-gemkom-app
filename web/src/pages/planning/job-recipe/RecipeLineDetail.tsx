@@ -1,8 +1,9 @@
-import { Drawer, Group, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core';
-import type { ReactNode } from 'react';
-import type { RecipeLine } from '@/api/planning/jobRecipe';
-import { formatDate } from '@/lib/format';
-import { SizeNote, StatusBadge } from '@/ui';
+import { Button, Drawer, Group, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core';
+import { useState, type ReactNode } from 'react';
+import type { RecipeLine, RecipeReceipt } from '@/api/planning/jobRecipe';
+import { hasPerm, isAdmin } from '@/auth/authService';
+import { formatDate, formatDateTime } from '@/lib/format';
+import { FaIcon, SizeNote, StatusBadge } from '@/ui';
 import {
   DocLink,
   pieceLabel,
@@ -11,10 +12,14 @@ import {
   SOURCE_LABELS,
   STATUS_COLORS,
 } from './recipeShared';
+import { UndoDeliveryModal } from './UndoDeliveryModal';
 
 // One material line of the reçete: its quantities, every document along the
 // chain with status, quantity and date, and for plates / bars the sheets and
 // lots that arrived for it and what took them.
+
+/** Who may take a Teslim Al back (the backend checks the same, as for a Mal Kabul). */
+const canUndoDelivery = () => isAdmin() || hasPerm('access_warehouse');
 
 const day = (value: string | null) => (value ? formatDate(value) : '-');
 
@@ -61,21 +66,34 @@ export function RecipeLineDetail({
   row: RecipeLine | null;
   onClose: () => void;
 }) {
+  const [undoing, setUndoing] = useState<RecipeReceipt | null>(null);
   return (
     <Drawer
       opened={row !== null}
       onClose={onClose}
+      closeOnEscape={undoing === null}
       position="right"
       size="xl"
       title={row ? `${row.item.code || '-'} · ${row.item.name || '-'}` : ''}
     >
-      {row ? <DetailBody row={row} /> : null}
+      {row ? <DetailBody row={row} onUndo={setUndoing} /> : null}
+      {row && undoing ? (
+        <UndoDeliveryModal row={row} receipt={undoing} onClose={() => setUndoing(null)} />
+      ) : null}
     </Drawer>
   );
 }
 
-function DetailBody({ row }: { row: RecipeLine }) {
+function DetailBody({
+  row,
+  onUndo,
+}: {
+  row: RecipeLine;
+  onUndo: (receipt: RecipeReceipt) => void;
+}) {
   const unit = row.item.unit;
+  const undone = row.undone_receipts ?? [];
+  const mayUndo = canUndoDelivery();
   return (
     <Stack gap="md">
       <Group gap="xs">
@@ -163,11 +181,55 @@ function DetailBody({ row }: { row: RecipeLine }) {
               {x.id !== null ? (
                 <DocLink to={recipeUrls.receipt(x.id)}>{x.number}</DocLink>
               ) : (
-                'Teslim Al (Mal Kabul dışı)'
+                <>
+                  Teslim Al (Mal Kabul dışı)
+                  {x.by ? (
+                    <Text size="xs" c="dimmed">
+                      {x.by}
+                    </Text>
+                  ) : null}
+                </>
               )}
             </Table.Td>
             <Table.Td>{qtyText(x.quantity, unit)}</Table.Td>
             <Table.Td>{day(x.date)}</Table.Td>
+            {mayUndo ? (
+              <Table.Td ta="right">
+                {x.stock === 'pieces' ? (
+                  <Text size="xs" c="dimmed">
+                    Parçaları stokta, geri alınamaz
+                  </Text>
+                ) : x.delivery_id !== undefined && row.planning_item_id !== null ? (
+                  <Button
+                    size="compact-xs"
+                    variant="light"
+                    color="red"
+                    leftSection={<FaIcon icon="fas fa-undo" />}
+                    onClick={() => onUndo(x)}
+                  >
+                    Teslimatı Geri Al
+                  </Button>
+                ) : null}
+              </Table.Td>
+            ) : null}
+          </Table.Tr>
+        ))}
+      </Section>
+
+      <Section title="Geri Alınan Teslimatlar" count={undone.length}>
+        {undone.map((x) => (
+          <Table.Tr key={x.id}>
+            <Table.Td>
+              {x.reason || '-'}
+              <Text size="xs" c="dimmed">
+                {day(x.date)} tarihli Teslim Al
+              </Text>
+            </Table.Td>
+            <Table.Td>{qtyText(x.quantity, unit)}</Table.Td>
+            <Table.Td>
+              {x.undone_at ? formatDateTime(x.undone_at) : '-'}
+              {x.undone_by ? ` · ${x.undone_by}` : ''}
+            </Table.Td>
           </Table.Tr>
         ))}
       </Section>
