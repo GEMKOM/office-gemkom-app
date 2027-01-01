@@ -486,6 +486,35 @@ describe('plate / boy sizes', () => {
 });
 
 describe('bar rows in metres', () => {
+  it('refuses a bar longer than 20 m unless the card name says KANGAL', () => {
+    const tooLong = itemRow({
+      item_code: 'B',
+      item_name: '114,3*15 BORU',
+      kind: 'boy',
+      size_mode: 'custom',
+      piece_length: 100000,
+      piece_count: 1,
+    });
+    expect(sizeOf(tooLong)).toEqual({
+      ok: false,
+      error:
+        'B: Boy 100 m olamaz; en fazla 20 m girilebilir. Boy metre girilir: 100 mm ise 0,1 yazın. ' +
+        'Kangal ise stok kartının adında "KANGAL" yazmalı.',
+    });
+    expect(
+      sizeOf(
+        itemRow({
+          item_code: 'C',
+          item_name: '8*1 BORU (KANGAL)',
+          kind: 'boy',
+          size_mode: 'custom',
+          piece_length: 100000,
+          piece_count: 1,
+        }),
+      ).ok,
+    ).toBe(true);
+  });
+
   it('names a missing bar length in metres, before the quantity a size would give', () => {
     const bar = itemRow({
       item_code: '0010 0114 0015 000 000',

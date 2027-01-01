@@ -247,6 +247,20 @@ it("returns from the job's handed-over lines: by quantity, and bars by length ×
   fireEvent.click(within(dialog).getByRole('button', { name: 'Başka boy' }));
   // Typed in metres with a comma; sent in mm.
   fireEvent.change(within(dialog).getByLabelText(`${pipe} boy 2 uzunluk`), {
+    target: { value: '100' },
+  });
+  fireEvent.change(within(dialog).getByLabelText(`${pipe} boy 2 adet`), {
+    target: { value: '1' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve İşle' }));
+  expect(notify.warning).toHaveBeenCalledWith(
+    expect.stringContaining('Boy 100 m olamaz; en fazla 20 m girilebilir'),
+  );
+  expect(
+    calls().some((c) => c.method === 'POST' && c.url.pathname === '/warehouse/production-slips/'),
+  ).toBe(false);
+
+  fireEvent.change(within(dialog).getByLabelText(`${pipe} boy 2 uzunluk`), {
     target: { value: '2,5' },
   });
   fireEvent.change(within(dialog).getByLabelText(`${pipe} boy 2 adet`), {

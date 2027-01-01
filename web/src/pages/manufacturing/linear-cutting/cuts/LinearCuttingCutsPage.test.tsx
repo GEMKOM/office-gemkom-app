@@ -229,6 +229,14 @@ it('saves the plan details', async () => {
   fireEvent.change(await screen.findByDisplayValue('Korkuluk'), {
     target: { value: 'Korkuluk B' },
   });
+  fireEvent.change(screen.getByLabelText('Stok Boyu (m)'), { target: { value: '100' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+  expect(notify.warning).toHaveBeenCalledWith(
+    'Boy 100 m olamaz; en fazla 20 m girilebilir. Boy metre girilir: 100 mm ise 0,1 yazın.',
+  );
+  expect(callsTo('PATCH', '/linear_cutting/sessions/LC-0001/')).toHaveLength(0);
+
+  fireEvent.change(screen.getByLabelText('Stok Boyu (m)'), { target: { value: '6' } });
   fireEvent.change(screen.getByLabelText('Kerf (mm)'), { target: { value: '' } });
   fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
   await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Plan kaydedildi.'));
@@ -780,7 +788,9 @@ describe('cutting plan flow (bars from stock, backend linear_cutting/plans.py)',
     fireEvent.click(screen.getByRole('button', { name: 'Planı Onayla' }));
     const dialog = await screen.findByRole('dialog');
     expect(
-      await within(dialog).findByText('Talep, depo planı onaylayınca bu tarih ve öncelikle açılır.'),
+      await within(dialog).findByText(
+        'Talep, depo planı onaylayınca bu tarih ve öncelikle açılır.',
+      ),
     ).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Onayla' }));
     await waitFor(() =>

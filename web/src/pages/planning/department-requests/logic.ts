@@ -9,6 +9,7 @@ import type {
 } from '@/api/planning/planningRequests';
 import type { PlanningRequestDraft } from '@/api/planning/planningRequestDrafts';
 import type { Item } from '@/api/procurement/items';
+import { barMetresProblem } from '@/lib/format';
 import type { StatusFamily } from '@/ui';
 import { UNIT_CHOICES } from '../../general/department-requests/list/constants';
 
@@ -514,6 +515,10 @@ export function sizeOf(row: ItemRow): Built<Partial<PlanningRequestItemInput>> {
   }
   if (!Number.isInteger(count) || count < 1) {
     return { ok: false, error: `${label}: adet girilmeli` };
+  }
+  if (row.kind === 'boy') {
+    const problem = barMetresProblem(length / 1000, row.item_name);
+    if (problem) return { ok: false, error: `${label}: ${problem}` };
   }
   return {
     ok: true,

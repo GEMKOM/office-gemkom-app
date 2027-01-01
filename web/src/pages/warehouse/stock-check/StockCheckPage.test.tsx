@@ -277,8 +277,18 @@ it('books bars found on the rack into Hammadde (Kontrol) and picks what the line
   expect(bars).toHaveTextContent('Hammadde’de bu karttan boy yok');
   fireEvent.click(within(bars).getByRole('button', { name: 'Depoda buldum' }));
   const found = await screen.findByRole('dialog', { name: /Depoda buldum/ });
-  fireEvent.change(within(found).getByLabelText('Boy (m)'), { target: { value: '6' } });
+  fireEvent.change(within(found).getByLabelText('Boy (m)'), { target: { value: '100' } });
   fireEvent.change(within(found).getByLabelText('Adet (boy)'), { target: { value: '4' } });
+  fireEvent.click(within(found).getByRole('button', { name: 'Hammadde’ye ekle' }));
+  expect(notify.warning).toHaveBeenCalledWith(
+    'Boy 100 m olamaz; en fazla 20 m girilebilir. Boy metre girilir: 100 mm ise 0,1 yazın. ' +
+      'Kangal ise stok kartının adında "KANGAL" yazmalı.',
+  );
+  expect(calls().some((c) => c.method === 'POST' && c.url.pathname === '/warehouse/pieces/')).toBe(
+    false,
+  );
+
+  fireEvent.change(within(found).getByLabelText('Boy (m)'), { target: { value: '6' } });
   fireEvent.click(within(found).getByRole('button', { name: 'Hammadde’ye ekle' }));
 
   await waitFor(() =>

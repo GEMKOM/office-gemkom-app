@@ -294,6 +294,11 @@ function NewReturnModal({ onClose }: { onClose: () => void }) {
       if (takesBars(line)) {
         const bars = filledBars(draft);
         if (bars.length > 0) {
+          const tooLong = bars.map((b) => barMetresProblem(b.length, line.item_name)).find(Boolean);
+          if (tooLong) {
+            notify.warning(`${line.item_code}: ${tooLong}`);
+            return;
+          }
           payload.push({
             pull_item: line.id,
             pieces: bars.map((b) => ({

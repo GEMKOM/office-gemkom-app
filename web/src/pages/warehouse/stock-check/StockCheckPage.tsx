@@ -777,6 +777,11 @@ function FoundBarsModal({
       notify.warning('Boyu metre olarak girin');
       return;
     }
+    const tooLong = barMetresProblem(length, item.item_name ?? '');
+    if (tooLong) {
+      notify.warning(tooLong);
+      return;
+    }
     if (!(Math.trunc(num(count)) >= 1)) {
       notify.warning('Kaç boy bulunduğunu girin');
       return;

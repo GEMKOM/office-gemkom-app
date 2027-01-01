@@ -386,6 +386,11 @@ export function DeliveryDialog({ task, onClose }: Props & { task: DepartmentTask
       receipt.quantity = value;
     }
     if (asksBars) {
+      const tooLong = bars.map((row) => barMetresProblem(row.length_m, task.title)).find(Boolean);
+      if (tooLong) {
+        notify.error(tooLong);
+        return;
+      }
       const picked = draftBars(bars);
       const problem = barsProblem(picked, unit, Number(receipt.quantity ?? remaining));
       if (problem) {

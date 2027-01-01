@@ -227,6 +227,11 @@ export function LinearCuttingCutsPage() {
   // ---- plan actions ----
   const saveSession = async () => {
     if (!sessionKey) return;
+    const tooLong = barMetresProblem(details.stock);
+    if (tooLong) {
+      notify.warning(tooLong);
+      return;
+    }
     setBusy('save');
     try {
       const saved = await patchLinearSession(sessionKey, {
@@ -257,6 +262,11 @@ export function LinearCuttingCutsPage() {
     }
     if (serverParts.some((p) => !p.item)) {
       notify.warning('Optimizasyon için tüm parçalarda profil (malzeme kartı) seçilmelidir.');
+      return;
+    }
+    const tooLong = barMetresProblem(details.stock);
+    if (tooLong) {
+      notify.warning(tooLong);
       return;
     }
     setBusy('optimize');

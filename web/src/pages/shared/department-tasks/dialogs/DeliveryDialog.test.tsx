@@ -90,7 +90,12 @@ it('shows a 100 m length as a mistake unless the card is a coil (KANGAL)', async
     'Kangal ise stok kartının adında "KANGAL" yazmalı.';
   const first = renderDialog({ ...TASK, quantity: 100 } as DepartmentTask);
   fireEvent.change(await screen.findByLabelText('Boy 1 uzunluk'), { target: { value: '100' } });
+  fireEvent.change(screen.getByLabelText('Boy 1 adet'), { target: { value: '1' } });
   expect(screen.getByText(problem)).toBeInTheDocument();
+  // The red input is not the gate: confirm used to POST 100000 mm anyway.
+  fireEvent.click(screen.getByRole('button', { name: 'Evet, Teslim Alındı' }));
+  expect(notify.error).toHaveBeenCalledWith(problem);
+  expect(posted()).toEqual([]);
   first.unmount();
 
   renderDialog({
@@ -107,6 +112,33 @@ it('shows a 100 m length as a mistake unless the card is a coil (KANGAL)', async
     quantity: '100',
     bars: [{ length_mm: 100000, quantity: 1 }],
   });
+});
+
+it('does not take a coil over 200 m, and a job named KANGAL is not a coil', async () => {
+  const coilOver =
+    'Boy 200,1 m olamaz; en fazla 200 m girilebilir. Boy metre girilir: 200,1 mm ise 0,2001 yazın.';
+  const coil = renderDialog({
+    ...TASK,
+    title: '0011 0008 0001 000 000 - 8*1 BORU (KANGAL)',
+    quantity: 200.1,
+  } as DepartmentTask);
+  fireEvent.change(await screen.findByLabelText('Boy 1 uzunluk'), { target: { value: '200,1' } });
+  fireEvent.change(screen.getByLabelText('Boy 1 adet'), { target: { value: '1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Evet, Teslim Alındı' }));
+  expect(notify.error).toHaveBeenCalledWith(coilOver);
+  expect(posted()).toEqual([]);
+  coil.unmount();
+
+  // job_order_title is the job, not the card: "KANGAL" there must not raise the bar limit.
+  renderDialog({
+    ...TASK,
+    job_order_title: 'KANGAL teslimatı 254-07',
+    quantity: 100,
+  } as DepartmentTask);
+  fireEvent.change(await screen.findByLabelText('Boy 1 uzunluk'), { target: { value: '100' } });
+  fireEvent.change(screen.getByLabelText('Boy 1 adet'), { target: { value: '1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Evet, Teslim Alındı' }));
+  expect(posted()).toEqual([]);
 });
 
 it('a line ordered in sizes says its bars and asks nothing', async () => {
