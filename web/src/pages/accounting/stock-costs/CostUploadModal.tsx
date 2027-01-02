@@ -11,7 +11,7 @@ import {
 import { DateInput } from '@mantine/dates';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   previewCosts,
   saveCosts,
@@ -95,21 +95,26 @@ export function CostUploadModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
   const [rows, setRows] = useState<CostRow[] | null>(null);
+  // The newest pick wins, however long an older file takes to read.
+  const picked = useRef(0);
   const [problem, setProblem] = useState('');
   const [date, setDate] = useState(() => dayjs().format('YYYY-MM-DD'));
   const [note, setNote] = useState('');
   const [show, setShow] = useState<Show>('all');
 
   const pick = async (next: File | null) => {
+    picked.current += 1;
+    const mine = picked.current;
     setFile(next);
     setRows(null);
     setProblem('');
     setShow('all');
     if (!next) return;
     try {
-      setRows(await readCostFile(next));
+      const found = await readCostFile(next);
+      if (mine === picked.current) setRows(found);
     } catch (error) {
-      setProblem(errorMessage(error));
+      if (mine === picked.current) setProblem(errorMessage(error));
     }
   };
 

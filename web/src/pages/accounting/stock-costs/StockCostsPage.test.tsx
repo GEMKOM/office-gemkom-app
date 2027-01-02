@@ -1,14 +1,21 @@
 import { authedFetch } from '@/auth/authService';
 import { ModalsProvider } from '@mantine/modals';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { utils, write } from 'xlsx';
+import type { CostRow } from '@/api/warehouse/stockValue';
 import { renderWithProviders } from '@/test/render';
+import { readCostFile } from './costFile';
 import { StockCostsPage } from './StockCostsPage';
 
 vi.mock('@/auth/authService', () => ({ authedFetch: vi.fn() }));
 vi.mock('@/lib/backend', () => ({ backendBase: 'https://api.test' }));
+vi.mock('./costFile', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./costFile')>();
+  return { ...actual, readCostFile: vi.fn((file: File) => actual.readCostFile(file)) };
+});
 
 const fetchMock = vi.mocked(authedFetch);
+const readFileMock = vi.mocked(readCostFile);
 const UPLOAD = {
   id: 7,
   file_name: 'maliyetler.xlsx',
@@ -43,18 +50,23 @@ const bodyOf = (path: string) => {
 beforeEach(() => {
   canManage = true;
   fetchMock.mockReset();
+  readFileMock.mockClear();
   fetchMock.mockImplementation((url, init) => {
     const path = new URL(String(url)).pathname;
     const post = init?.method === 'POST';
     let body: unknown = {};
-    if (path.endsWith('/preview/'))
+    if (path.endsWith('/preview/')) {
+      const posted = JSON.parse(String(init?.body ?? '{}')) as { rows?: CostRow[] };
+      const rows = (posted.rows ?? []).map((row) =>
+        checked(row.row, row.code, row.currency ? [] : ['Para birimi boş.']),
+      );
       body = {
-        rows: [checked(2, '0001', []), checked(3, '0002', ['Para birimi boş.'])],
-        ok: 1,
-        errors: 1,
+        rows,
+        ok: rows.filter((row) => row.errors.length === 0).length,
+        errors: rows.filter((row) => row.errors.length > 0).length,
         warnings: 0,
       };
-    else if (path === '/warehouse/stock-costs/')
+    } else if (path === '/warehouse/stock-costs/')
       body = post
         ? { ...UPLOAD, saved: 1, skipped: 1 }
         : { count: 1, results: [UPLOAD], can_manage: canManage };
@@ -117,4 +129,54 @@ it('leaves out the buttons for someone who can only read', async () => {
   expect(await screen.findByText('maliyetler.xlsx')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Maliyet Yükle' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Geri Al' })).not.toBeInTheDocument();
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((next) => {
+    resolve = next;
+  });
+  return { promise, resolve };
+}
+
+const costRow = (code: string, unitCost: string): CostRow => ({
+  row: 2,
+  sheet: 'Liste',
+  code,
+  unit_cost: unitCost,
+  currency: 'TRY',
+  unit: 'adet',
+  source: '',
+  note: '',
+});
+
+it('saves the last chosen file, not a slower first pick that finishes later', async () => {
+  const first = deferred<CostRow[]>();
+  const second = deferred<CostRow[]>();
+  readFileMock.mockImplementationOnce(() => first.promise);
+  readFileMock.mockImplementationOnce(() => second.promise);
+
+  renderWithProviders(<StockCostsPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Maliyet Yükle' }));
+  await screen.findByText(/Kaydedene kadar/);
+  const input = document.querySelector('input[type="file"]')!;
+  fireEvent.change(input, { target: { files: [new File(['a'], 'eski.xlsx')] } });
+  fireEvent.change(input, { target: { files: [new File(['b'], 'yeni.xlsx')] } });
+
+  second.resolve([costRow('BBBB', '20')]);
+  expect(await screen.findByText('BBBB')).toBeInTheDocument();
+  first.resolve([costRow('AAAA', '10')]);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(screen.getByText('BBBB')).toBeInTheDocument();
+  expect(screen.queryByText('AAAA')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '1 maliyeti kaydet' }));
+  await waitFor(() =>
+    expect(bodyOf('/warehouse/stock-costs/')).toMatchObject({
+      file_name: 'yeni.xlsx',
+      rows: [expect.objectContaining({ code: 'BBBB', unit_cost: '20' })],
+    }),
+  );
 });
